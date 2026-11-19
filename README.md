@@ -1,0 +1,28 @@
+# Audio Player (Windows + macOS)
+
+## Run it
+1. Install Node.js 20 or newer from https://nodejs.org
+2. Open a terminal in this folder and run:
+   ```
+   npm install
+   npm start
+   ```
+
+## Build an installer
+- Windows (run on a PC): `npm run dist:win`. This makes an installer and a portable .exe in `dist/`.
+- macOS (run on a Mac): `npm run dist:mac`. This makes a .dmg in `dist/`.
+
+## Features
+- **Left box:** library folders at the top. Tick a folder to include it in search, click it to browse only that folder, use ⟳ to rescan it or ✕ to remove it. The search box is at the bottom.
+- **Right box:** the queue at the top and the player controls at the bottom.
+- **Resizing:** the window resizes freely (minimum 360×300). Drag the bar between the two boxes, or the bar inside the left box. Double-click a bar to reset it. If the window is narrower than 640 px, the two boxes stack on top of each other.
+- **Themes:** Midnight, Studio, Serene and Serene Dark. Pick one from the toolbar or in Settings.
+- **Loop:** use **All** to repeat the whole queue or **One** to repeat the current song. Press L to switch between off, all and one.
+- **Shuffle, stop, and fade out and stop:** set the fade length in Settings.
+- **Sound output:** choose which sound card or speaker plays the audio. The list updates when devices are plugged in or removed.
+- **Playlists:** save and load named playlists, or import and export `.m3u` files.
+- **Keyboard:** Space, the arrow keys, M, L and S work in the app. Ctrl/⌘+Alt shortcuts work while the app is in the background, and the keyboard media keys also work.
+- **Drag and drop:** reorder the queue, or drag songs from the results into the queue. You can also drop folders or audio files onto the window from Explorer or Finder.
+- **Saved settings:** the app remembers your folders, queue, playback position, theme, sound output, volume and layout.
+
+**Supported formats:** MP3, M4A/AAC, WAV, FLAC, OGG, OPUS, WEBM.

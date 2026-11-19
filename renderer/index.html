@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' file: blob:; img-src 'self' data: file:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Audio Player</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app" class="theme-midnight">
+
+  <header class="toolbar">
+    <div class="brand"><i data-icon="note"></i><span>Audio Player</span></div>
+    <div class="spacer"></div>
+    <label class="theme-pick" title="Change the look of the player">
+      <span>Theme</span>
+      <select id="themeSelect">
+        <option value="midnight">Midnight</option>
+        <option value="studio">Studio</option>
+        <option value="serene">Serene</option>
+        <option value="serene-dark">Serene Dark</option>
+      </select>
+    </label>
+    <button id="settingsBtn" class="icon-btn" title="Settings"><i data-icon="gear"></i></button>
+  </header>
+
+  <main id="split" class="split">
+    <!-- LEFT BOX: folders (top) + search (bottom) -->
+    <section class="box left" id="leftBox">
+      <div class="pane folders-pane" id="foldersPane">
+        <div class="hdr">
+          <span class="hdr-title">Library Folders</span>
+          <div class="hdr-actions">
+            <button id="rescanBtn" class="icon-btn" title="Rescan all folders"><i data-icon="refresh"></i></button>
+            <button id="addFolderBtn" class="text-btn" title="Add folders"><i data-icon="plus"></i><span>Add</span></button>
+          </div>
+        </div>
+        <div class="list" id="folderList"></div>
+      </div>
+
+      <div class="splitter h" id="leftSplitter" title="Drag to resize"></div>
+
+      <div class="pane search-pane">
+        <div class="hdr">
+          <span class="hdr-title" id="resultsTitle">Songs</span>
+          <div class="hdr-actions">
+            <button id="addAllBtn" class="text-btn" title="Add every song shown to the queue"><i data-icon="plus"></i><span>Add all</span></button>
+          </div>
+        </div>
+        <div class="list" id="resultsList"></div>
+        <div class="search">
+          <i data-icon="search"></i>
+          <input id="searchInput" type="search" placeholder="Search songs in selected folders…" spellcheck="false">
+        </div>
+      </div>
+    </section>
+
+    <div class="splitter v" id="mainSplitter" title="Drag to resize"></div>
+
+    <!-- RIGHT BOX: queue (top) + player controls (bottom) -->
+    <section class="box right" id="rightBox">
+      <div class="pane queue-pane">
+        <div class="hdr">
+          <span class="hdr-title" id="queueTitle">Queue</span>
+          <div class="hdr-actions">
+            <button id="savePlBtn" class="icon-btn" title="Save queue as playlist"><i data-icon="save"></i></button>
+            <button id="loadPlBtn" class="icon-btn" title="Playlists"><i data-icon="list"></i></button>
+            <button id="clearBtn" class="icon-btn" title="Clear queue"><i data-icon="trash"></i></button>
+          </div>
+        </div>
+        <div class="list" id="queueList"></div>
+      </div>
+
+      <div class="ctrl">
+        <div class="np">
+          <div class="art" id="art"><i data-icon="note"></i></div>
+          <div class="np-text">
+            <div id="npTitle" class="np-title">Nothing playing</div>
+            <div id="npSub" class="sub">Add songs from the left to start</div>
+          </div>
+          <span class="fmt" id="npFmt"></span>
+        </div>
+
+        <div class="seek-row">
+          <span id="curTime" class="time">0:00</span>
+          <input type="range" id="seek" class="range" min="0" max="1000" value="0" step="1">
+          <span id="durTime" class="time">0:00</span>
+        </div>
+
+        <div class="btn-row">
+          <div class="group mode-g">
+            <button id="shuffleBtn" class="icon-btn toggle" title="Shuffle (S)"><i data-icon="shuffle"></i></button>
+            <button id="loopAllBtn" class="mode-btn toggle" title="Loop all (repeat the whole queue)"><i data-icon="repeat"></i><span>All</span></button>
+            <button id="loopOneBtn" class="mode-btn toggle" title="Loop one (repeat the current song)"><i data-icon="repeat1"></i><span>One</span></button>
+          </div>
+          <div class="group transport">
+            <button id="prevBtn" class="icon-btn" title="Previous (Ctrl/⌘ + ←)"><i data-icon="prev"></i></button>
+            <button id="stopBtn" class="icon-btn" title="Stop"><i data-icon="stop"></i></button>
+            <button id="playBtn" class="play" title="Play / Pause (Space)"><i data-icon="play"></i></button>
+            <button id="fadeBtn" class="icon-btn" title="Fade out and stop"><i data-icon="fade"></i></button>
+            <button id="nextBtn" class="icon-btn" title="Next (Ctrl/⌘ + →)"><i data-icon="next"></i></button>
+          </div>
+          <div class="group vol-g">
+            <button id="muteBtn" class="icon-btn" title="Mute (M)"><i data-icon="vol"></i></button>
+            <input type="range" id="volume" class="range vol" min="0" max="100" value="80">
+          </div>
+        </div>
+
+        <div class="out-row">
+          <i data-icon="speaker"></i>
+          <span class="out-label">Sound output</span>
+          <select id="outputSelect" title="Choose which sound card / speaker plays the audio"></select>
+          <button id="refreshDevBtn" class="icon-btn small" title="Refresh device list"><i data-icon="refresh"></i></button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Settings -->
+  <div class="modal" id="settingsModal" hidden>
+    <div class="dialog">
+      <div class="dlg-hdr"><span>Settings</span><button class="icon-btn" data-close><i data-icon="x"></i></button></div>
+      <div class="dlg-body">
+        <h4>Theme</h4>
+        <div class="theme-cards" id="themeCards">
+          <button data-theme="midnight"><div class="sw sw-midnight"><b></b><b></b></div><span>Midnight</span><small>Modern dark</small></button>
+          <button data-theme="studio"><div class="sw sw-studio"><b></b><b></b></div><span>Studio</span><small>Pro / broadcast</small></button>
+          <button data-theme="serene"><div class="sw sw-serene"><b></b><b></b></div><span>Serene</span><small>Soft light</small></button>
+          <button data-theme="serene-dark"><div class="sw sw-serene-dark"><b></b><b></b></div><span>Serene Dark</span><small>Soft dark</small></button>
+        </div>
+
+        <h4>Sound output</h4>
+        <div class="set-row"><select id="outputSelect2"></select></div>
+
+        <h4>Playback</h4>
+        <label class="set-row">Fade-out length
+          <select id="fadeLen"><option value="2">2 s</option><option value="3">3 s</option><option value="5">5 s</option><option value="8">8 s</option></select>
+        </label>
+        <label class="set-row check"><input type="checkbox" id="globalKeys"> Global shortcuts (work while the app is in the background)</label>
+
+        <h4>Keyboard shortcuts</h4>
+        <table class="keys">
+          <tr><td>Space</td><td>Play / pause</td></tr>
+          <tr><td>← / →</td><td>Seek 5 seconds</td></tr>
+          <tr><td><span class="mod">Ctrl</span> + ← / →</td><td>Previous / next song</td></tr>
+          <tr><td>↑ / ↓</td><td>Volume</td></tr>
+          <tr><td>M</td><td>Mute</td></tr>
+          <tr><td>L</td><td>Loop: off → all → one</td></tr>
+          <tr><td>S</td><td>Shuffle</td></tr>
+          <tr><td><span class="mod">Ctrl</span> + F</td><td>Search</td></tr>
+          <tr><td>Delete</td><td>Remove selected song from queue</td></tr>
+          <tr><td><span class="mod">Ctrl</span> + Alt + Space / ← / → / ↑ / ↓</td><td>Global: play-pause / prev / next / volume</td></tr>
+          <tr><td>Media keys</td><td>Play-pause / previous / next</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Playlists -->
+  <div class="modal" id="playlistModal" hidden>
+    <div class="dialog">
+      <div class="dlg-hdr"><span>Playlists</span><button class="icon-btn" data-close><i data-icon="x"></i></button></div>
+      <div class="dlg-body">
+        <h4>Save current queue</h4>
+        <div class="set-row inline">
+          <input id="plName" type="text" placeholder="Playlist name">
+          <button id="plSaveBtn" class="primary">Save</button>
+        </div>
+        <h4>Saved playlists</h4>
+        <div id="plList" class="pl-list"></div>
+        <h4>M3U files</h4>
+        <div class="set-row inline">
+          <button id="m3uImportBtn">Import .m3u…</button>
+          <button id="m3uExportBtn">Export queue as .m3u…</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="drop-hint" id="dropHint"><div>Drop folders to add to the library<br>Drop audio files to add to the queue</div></div>
+  <div class="toast" id="toast"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

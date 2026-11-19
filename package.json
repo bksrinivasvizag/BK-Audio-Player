@@ -1,7 +1,7 @@
 {
   "name": "audio-player",
   "productName": "Audio Player",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Desktop audio player for Windows and macOS with folder library, search, queue, themes and sound-card selection",
   "main": "main.js",
   "scripts": {
@@ -33,7 +33,14 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "installerIcon": "build/icon.ico",
-      "uninstallerIcon": "build/icon.ico"
+      "uninstallerIcon": "build/icon.ico",
+      "perMachine": false,
+      "allowElevation": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Audio Player",
+      "runAfterFinish": true,
+      "include": "build/installer.nsh"
     },
     "mac": {
       "target": [

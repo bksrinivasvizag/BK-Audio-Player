@@ -165,6 +165,37 @@ ipcMain.handle('paths:classify', async (_e, paths) => {
 });
 
 ipcMain.handle('shell:reveal', (_e, p) => shell.showItemInFolder(p));
+ipcMain.handle('shell:openFolder', (_e, p) => shell.openPath(p));
+
+// start with Windows / open at login (same registry name the installer uses)
+const LOGIN_OPTS = process.platform === 'win32' ? { name: 'Audio Player' } : {};
+ipcMain.handle('login:get', () => app.getLoginItemSettings(LOGIN_OPTS).openAtLogin);
+ipcMain.handle('login:set', (_e, on) => { app.setLoginItemSettings({ ...LOGIN_OPTS, openAtLogin: !!on }); return true; });
+
+// watch library folders so new / removed songs show up without a manual rescan
+const watchers = new Map();
+const watchTimers = new Map();
+ipcMain.handle('library:watch', (_e, roots) => {
+  roots = Array.isArray(roots) ? roots : [];
+  for (const [r, w] of watchers) if (!roots.includes(r)) { try { w.close(); } catch {} watchers.delete(r); }
+  for (const r of roots) {
+    if (watchers.has(r)) continue;
+    try {
+      const w = fs.watch(r, { recursive: true }, (_type, file) => {
+        const f = file ? String(file) : '';
+        if (f && path.extname(f) && !isAudio(f)) return;   // ignore non-audio files (folders have no extension)
+        clearTimeout(watchTimers.get(r));
+        watchTimers.set(r, setTimeout(() => {
+          watchTimers.delete(r);
+          if (win && !win.isDestroyed()) win.webContents.send('library:changed', r);
+        }, 2000));
+      });
+      w.on('error', () => { try { w.close(); } catch {} watchers.delete(r); });
+      watchers.set(r, w);
+    } catch { /* folder missing or not watchable (e.g. some network drives) */ }
+  }
+  return true;
+});
 ipcMain.handle('shortcuts:set', (_e, enabled) => { applyGlobalShortcuts(enabled); return true; });
 
 // playlists (stored as JSON in the app's data folder)

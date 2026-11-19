@@ -31,6 +31,19 @@ const ICONS = {
   trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
   note: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3" fill="currentColor"/><circle cx="18" cy="16" r="3" fill="currentColor"/>',
   grip: '<circle cx="9" cy="6" r="1.3" fill="currentColor"/><circle cx="15" cy="6" r="1.3" fill="currentColor"/><circle cx="9" cy="12" r="1.3" fill="currentColor"/><circle cx="15" cy="12" r="1.3" fill="currentColor"/><circle cx="9" cy="18" r="1.3" fill="currentColor"/><circle cx="15" cy="18" r="1.3" fill="currentColor"/>',
+  headphones: '<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z" fill="currentColor"/>',
+  heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/>',
+  heartFill: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z" fill="currentColor"/>',
+  top: '<path d="M5 4h14"/><path d="M12 20V9"/><path d="M7 13l5-5 5 5"/>',
+  bottom: '<path d="M5 20h14"/><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/>',
+  playNext: '<path d="M3 6h12M3 12h8M3 18h8"/><path d="M15 12v8l6-4z" fill="currentColor"/>',
+  speed: '<path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/>',
+  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  folderOpen: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H7l-4 9z"/><path d="M3 19l3-8h16l-3 8z"/>',
+  dot: '',
+  chev: '<path d="M9 6l6 6-6 6" stroke-width="2.5"/>',
   playSmall: '<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>',
   reveal: '<path d="M14 3h7v7"/><path d="M10 14 21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/>',
 };
@@ -67,11 +80,21 @@ const S = {
   outputDeviceId: 'default',
   fadeLen: 3,
   globalShortcuts: true,
-  scope: null,          // folder path to limit search to
+  scope: null,          // {root, key} — library folder (key '') or subfolder (key 'A/B') to browse
+  expanded: new Set(),  // open folders in the tree: 'root|key'
+  queueDblClick: 'top', // 'top' = play and move to top, 'inplace' = play where it is
+  favs: [],             // favourite tracks (newest first)
+  recent: [],           // [{track, ts}] recently played (newest first)
+  counts: {},           // path -> {track, n, last} play counts
+  resume: {},           // path -> seconds, for long tracks
+  resumeLong: true,
+  speed: 1,
+  cueDeviceId: 'default', cueVolume: 80,
   layout: { leftPct: 38, leftPctStacked: 45, foldersPct: 45 },
   shuffleHistory: [],
 };
 const durations = new Map(); // path -> seconds
+let favSet = new Set();       // favourite paths
 const audio = new Audio();
 audio.preload = 'auto';
 let fading = false;
@@ -81,7 +104,9 @@ const save = debounce(() => {
     folders: S.folders.map(f => ({ path: f.path, enabled: f.enabled })),
     queue: S.queue.map(t => t.path), current: S.current, position: audio.currentTime || 0,
     loopMode: S.loopMode, shuffle: S.shuffle, volume: S.volume, muted: S.muted, theme: S.theme,
-    outputDeviceId: S.outputDeviceId, fadeLen: S.fadeLen, globalShortcuts: S.globalShortcuts, layout: S.layout,
+    outputDeviceId: S.outputDeviceId, fadeLen: S.fadeLen, queueDblClick: S.queueDblClick, expanded: [...S.expanded],
+    favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed,
+    cueDeviceId: S.cueDeviceId, cueVolume: S.cueVolume, globalShortcuts: S.globalShortcuts, layout: S.layout,
   });
 }, 300);
 
@@ -155,41 +180,114 @@ async function addFolders(paths) {
     S.folders.push(f); added++;
     scan(f);
   }
-  renderFolders(); save();
+  renderFolders(); save(); syncWatchers();
   if (added) toast(`Added ${added} folder${added > 1 ? 's' : ''}`);
 }
 async function scan(f) {
   f.scanning = true; renderFolders();
   try { f.tracks = await api.scanFolder(f.path); } catch { f.tracks = []; }
+  f.tree = buildTree(f.tracks);
   f.scanning = false;
+  if (S.scope && S.scope.root === f.path && S.scope.key && !findNode(f.tree, S.scope.key)) S.scope = null;
   renderFolders(); renderResults();
+}
+// ---- subfolder tree (built from the scanned song paths) ----
+const coll = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const relShow = (t) => (t.rel || '').split(/[\\/]/).filter(Boolean).join(' › ');
+const relKey = (t) => (t.rel || '').split(/[\\/]/).filter(Boolean).join('/');
+const expKey = (root, key) => root + '|' + key;
+const isScoped = (root, key) => !!S.scope && S.scope.root === root && S.scope.key === key;
+function buildTree(tracks) {
+  const root = { name: '', key: '', count: 0, children: new Map() };
+  for (const t of tracks) {
+    root.count++;
+    let node = root;
+    for (const part of relKey(t).split('/').filter(Boolean)) {
+      if (!node.children.has(part)) node.children.set(part, { name: part, key: node.key ? node.key + '/' + part : part, count: 0, children: new Map() });
+      node = node.children.get(part);
+      node.count++;
+    }
+  }
+  return root;
+}
+function findNode(tree, key) {
+  let node = tree;
+  for (const part of key.split('/').filter(Boolean)) { node = node?.children.get(part); if (!node) return null; }
+  return node;
+}
+const kids = (n) => [...n.children.values()].sort((a, b) => coll.compare(a.name, b.name));
+const folderName = (p) => p.split(/[\\/]/).filter(Boolean).pop() || p;
+
+function renderSubfolders(f, i, node, depth) {
+  return kids(node).map(n => {
+    const has = n.children.size > 0;
+    const open = has && S.expanded.has(expKey(f.path, n.key));
+    return `
+    <div class="row subf ${f.enabled ? '' : 'off'} ${isScoped(f.path, n.key) ? 'scoped' : ''}" data-i="${i}" data-key="${esc(n.key)}"
+         style="padding-left:${6 + depth * 18}px" title="${esc(n.key.replace(/\//g, ' › '))}\nClick to see the songs in this folder">
+      <span class="tw ${has ? '' : 'none'} ${open ? 'open' : ''}" data-act="expand" title="${has ? 'Show subfolders' : ''}">${has ? icon('chev') : ''}</span>
+      <span class="ficon">${icon('folder')}</span>
+      <div class="t"><div>${esc(n.name)}</div></div>
+      <span class="count">${n.count}</span>
+    </div>` + (open ? renderSubfolders(f, i, n, depth + 1) : '');
+  }).join('');
 }
 function renderFolders() {
   const el = $('#folderList');
+  const keepScroll = el.scrollTop;
+  const collRow = (c, ic, label, n) => `
+    <div class="row coll ${S.scope?.coll === c ? 'scoped' : ''}" data-coll="${c}" title="Click to see ${label.toLowerCase()}">
+      <span class="tw none"></span><span class="ficon coll-ic">${icon(ic)}</span>
+      <div class="t"><div>${label}</div></div><span class="count">${n}</span>
+    </div>`;
+  const colls = collRow('fav', 'heartFill', 'Favourites', S.favs.length) +
+    collRow('recent', 'clock', 'Recently played', S.recent.length) +
+    collRow('most', 'chart', 'Most played', Object.keys(S.counts).length) + `<div class="coll-sep"></div>`;
   if (!S.folders.length) {
-    el.innerHTML = `<div class="empty">No folders yet.<br>Click <b>Add</b> or drop a folder here.</div>`;
+    el.innerHTML = colls + `<div class="empty">No folders yet.<br>Click <b>Add</b> or drop a folder here.</div>`;
     return;
   }
-  el.innerHTML = S.folders.map((f, i) => `
-    <div class="row folder ${f.enabled ? '' : 'off'} ${S.scope === f.path ? 'scoped' : ''}" data-i="${i}" title="${esc(f.path)}\nClick to browse only this folder">
+  el.innerHTML = colls + S.folders.map((f, i) => {
+    const has = !!f.tree && f.tree.children.size > 0;
+    const open = has && S.expanded.has(expKey(f.path, ''));
+    return `
+    <div class="row folder ${f.enabled ? '' : 'off'} ${isScoped(f.path, '') ? 'scoped' : ''}" data-i="${i}" data-key="" title="${esc(f.path)}\nClick to see only this folder's songs">
+      <span class="tw ${has ? '' : 'none'} ${open ? 'open' : ''}" data-act="expand" title="${has ? 'Show subfolders' : ''}">${has ? icon('chev') : ''}</span>
       <span class="chk ${f.enabled ? 'on' : ''}" data-act="toggle" title="Include in search">${f.enabled ? icon('check') : ''}</span>
       <span class="ficon">${icon('folder')}</span>
-      <div class="t"><div>${esc(f.path.split(/[\\/]/).filter(Boolean).pop() || f.path)}</div><div class="sub">${esc(f.path)}</div></div>
+      <div class="t"><div>${esc(folderName(f.path))}</div><div class="sub">${esc(f.path)}</div></div>
       ${f.scanning ? `<span class="count"><i data-icon="refresh" class="spin" style="width:11px;height:11px">${svg('refresh')}</i></span>` : `<span class="count">${f.tracks.length}</span>`}
       <span class="acts">
         <button class="icon-btn" data-act="rescan" title="Rescan">${icon('refresh')}</button>
         <button class="icon-btn" data-act="remove" title="Remove from library (files are not deleted)">${icon('x')}</button>
       </span>
-    </div>`).join('');
+    </div>` + (open ? renderSubfolders(f, i, f.tree, 1) : '');
+  }).join('');
+  el.scrollTop = keepScroll;
 }
 $('#folderList').addEventListener('click', (e) => {
-  const row = e.target.closest('.folder'); if (!row) return;
-  const f = S.folders[+row.dataset.i];
+  const cr = e.target.closest('.coll');
+  if (cr) { S.scope = S.scope?.coll === cr.dataset.coll ? null : { coll: cr.dataset.coll }; renderFolders(); renderResults(); return; }
+  const row = e.target.closest('.folder, .subf'); if (!row) return;
+  const i = +row.dataset.i, f = S.folders[i], key = row.dataset.key || '';
   const act = e.target.closest('[data-act]')?.dataset.act;
-  if (act === 'toggle') { f.enabled = !f.enabled; if (!f.enabled && S.scope === f.path) S.scope = null; }
+  if (act === 'expand') {
+    if (e.target.closest('.tw.none')) return;
+    const k = expKey(f.path, key);
+    S.expanded.has(k) ? S.expanded.delete(k) : S.expanded.add(k);
+    renderFolders(); save(); return;
+  }
+  if (act === 'toggle') { f.enabled = !f.enabled; if (!f.enabled && S.scope?.root === f.path) S.scope = null; }
   else if (act === 'rescan') { scan(f); return; }
-  else if (act === 'remove') { S.folders.splice(+row.dataset.i, 1); if (S.scope === f.path) S.scope = null; toast('Folder removed from library'); }
-  else { S.scope = S.scope === f.path ? null : f.path; if (S.scope) f.enabled = true; }
+  else if (act === 'remove') { removeFolder(i); return; }
+  else {
+    S.scope = isScoped(f.path, key) ? null : { root: f.path, key };
+    if (S.scope) {
+      f.enabled = true;
+      // opening a folder to browse it also shows its subfolders
+      if (row.querySelector('.tw:not(.none)')) S.expanded.add(expKey(f.path, key));
+    }
+  }
   renderFolders(); renderResults(); save();
 });
 $('#addFolderBtn').onclick = async () => addFolders(await api.pickFolders());
@@ -201,10 +299,14 @@ let results = [];
 function computeResults() {
   const q = $('#searchInput').value.trim().toLowerCase();
   const terms = q.split(/\s+/).filter(Boolean);
+  const matches = (t) => !terms.length || terms.every(w => (t.name + ' ' + t.rel + ' ' + t.rootName + ' ' + t.ext).toLowerCase().includes(w));
+  if (S.scope?.coll) return collTracks(S.scope.coll).filter(matches);
   const out = [];
   for (const f of S.folders) {
-    if (!f.enabled || (S.scope && S.scope !== f.path)) continue;
+    if (!f.enabled || (S.scope && S.scope.root !== f.path)) continue;
+    const sk = S.scope?.key || '';
     for (const t of f.tracks) {
+      if (sk) { const rk = relKey(t); if (rk !== sk && !rk.startsWith(sk + '/')) continue; }
       if (terms.length) {
         const hay = (t.name + ' ' + t.rel + ' ' + t.rootName + ' ' + t.ext).toLowerCase();
         if (!terms.every(w => hay.includes(w))) continue;
@@ -218,20 +320,26 @@ function renderResults() {
   results = computeResults();
   const q = $('#searchInput').value.trim();
   const total = S.folders.filter(f => f.enabled).reduce((n, f) => n + f.tracks.length, 0);
-  const scopeF = S.scope && S.folders.find(f => f.path === S.scope);
-  const scopeName = scopeF ? scopeF.path.split(/[\\/]/).filter(Boolean).pop() : '';
-  $('#resultsTitle').innerHTML = (q ? `Results (${results.length})` : `Songs (${results.length})`) +
-    (scopeF ? `<span class="scope-chip" id="scopeChip" title="Show all folders">in ${esc(scopeName)} ✕</span>` : '');
+  const scopeF = S.scope && S.folders.find(f => f.path === S.scope.root);
+  const scopeName = scopeF ? [folderName(scopeF.path), ...S.scope.key.split('/').filter(Boolean)].join(' › ') : '';
+  const collName = { fav: 'Favourites', recent: 'Recently played', most: 'Most played' }[S.scope?.coll];
+  $('#resultsTitle').innerHTML = (collName ? `${collName} (${results.length})` : q ? `Results (${results.length})` : `Songs (${results.length})`) +
+    (scopeF ? `<span class="scope-chip" id="scopeChip" title="Show all folders">in ${esc(scopeName)} ✕</span>` : '') +
+    (collName ? `<span class="scope-chip" id="scopeChip" title="Back to all folders">✕</span>` : '');
   $('#searchInput').placeholder = `Search ${total} song${total === 1 ? '' : 's'} in selected folders…`;
   const el = $('#resultsList');
-  if (!S.folders.length) { el.innerHTML = `<div class="empty">Add a music folder to see songs here.</div>`; return; }
+  if (collName && !results.length) {
+    el.innerHTML = `<div class="empty">${q ? `No songs match <b>${esc(q)}</b>.` : { fav: 'No favourites yet.<br>Right-click a song or press ♡ on the player to add one.', recent: 'Nothing played yet.', most: 'Nothing played yet.' }[S.scope.coll]}</div>`; return;
+  }
+  if (!S.folders.length && !collName) { el.innerHTML = `<div class="empty">Add a music folder to see songs here.</div>`; return; }
   if (!results.length) { el.innerHTML = `<div class="empty">${q ? `No songs match <b>${esc(q)}</b>.` : 'No songs in the selected folders.'}</div>`; return; }
   const shown = results.slice(0, RESULT_LIMIT);
   el.innerHTML = shown.map((t, i) => `
     <div class="row res" data-i="${i}" draggable="true" title="${esc(t.path)}\nDouble-click to play · drag to the queue">
-      <div class="t"><div>${esc(t.name)}</div><div class="sub">${esc(t.rootName)}${t.rel ? ' › ' + esc(t.rel) : ''}</div></div>
+      <div class="t"><div>${esc(t.name)}${favMark(t)}</div><div class="sub">${esc(t.rootName)}${t.rel ? ' › ' + esc(relShow(t)) : ''}${extraInfo(t)}</div></div>
       <span class="fmt">${esc(t.ext)}</span>
       <span class="acts">
+        <button class="icon-btn" data-act="cue" title="Pre-listen (headphones)">${icon('headphones')}</button>
         <button class="icon-btn" data-act="play" title="Play now">${icon('playSmall')}</button>
         <button class="icon-btn" data-act="add" title="Add to queue">${icon('plus')}</button>
       </span>
@@ -243,13 +351,14 @@ $('#searchInput').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && results[0]) { e.shiftKey ? addToQueue(results) : playNow(results[0]); }
   if (e.key === 'Escape') { e.target.value = ''; renderResults(); }
 });
-$('#resultsTitle').addEventListener('click', (e) => { if (e.target.id === 'scopeChip') { S.scope = null; renderFolders(); renderResults(); } });
+$('#resultsTitle').addEventListener('click', (e) => { if (e.target.closest('#scopeChip')) { S.scope = null; renderFolders(); renderResults(); } });
 $('#resultsList').addEventListener('click', (e) => {
   const row = e.target.closest('.res'); if (!row) return;
   const t = results[+row.dataset.i];
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'add') { addToQueue([t]); }
   else if (act === 'play') playNow(t);
+  else if (act === 'cue') prelisten(t);
 });
 $('#resultsList').addEventListener('dblclick', (e) => {
   const row = e.target.closest('.res'); if (!row || e.target.closest('[data-act]')) return;
@@ -267,7 +376,7 @@ function addToQueue(tracks, at) {
   toast(tracks.length === 1 ? `Added “${tracks[0].name}”` : `Added ${tracks.length} songs to the queue`);
 }
 function playNow(t) {
-  const at = S.current >= 0 ? S.current + 1 : S.queue.length;
+  const at = S.queueDblClick === 'top' ? 0 : (S.current >= 0 ? S.current + 1 : S.queue.length);
   S.queue.splice(at, 0, t);
   renderQueue(); probeDurations();
   playIndex(at);
@@ -299,9 +408,10 @@ function renderQueue() {
     return `
     <div class="row q ${cur ? 'cur' : ''} ${i === S.selected ? 'sel' : ''} ${S.current > i && !S.shuffle ? 'played' : ''}" data-i="${i}" draggable="true" title="${esc(t.path)}">
       <span class="grip">${icon('grip')}</span>${lead}
-      <div class="t"><div>${esc(t.name)}</div><div class="sub">${esc(t.rootName)}${t.rel ? ' › ' + esc(t.rel) : ''}</div></div>
+      <div class="t"><div>${esc(t.name)}${favMark(t)}</div><div class="sub">${esc(t.rootName)}${t.rel ? ' › ' + esc(relShow(t)) : ''}</div></div>
       ${studio ? `<span class="fmt">${esc(t.ext)}</span>` : ''}
       <span class="acts">
+        <button class="icon-btn" data-act="cue" title="Pre-listen (headphones)">${icon('headphones')}</button>
         <button class="icon-btn" data-act="reveal" title="Show in ${isMac ? 'Finder' : 'Explorer'}">${icon('reveal')}</button>
         <button class="icon-btn" data-act="remove" title="Remove from queue">${icon('x')}</button>
       </span>
@@ -315,11 +425,28 @@ $('#queueList').addEventListener('click', (e) => {
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'remove') return removeFromQueue(i);
   if (act === 'reveal') return api.reveal(S.queue[i].path);
-  S.selected = i; renderQueue();
+  if (act === 'cue') return prelisten(S.queue[i]);
+  // update the selection without redrawing the list (a redraw would swallow double-clicks)
+  S.selected = i;
+  qList.querySelectorAll('.q.sel').forEach(r => r.classList.remove('sel'));
+  row.classList.add('sel');
 });
+// double-click in the queue: play it (and, by default, move it to the top of the queue)
+function playFromQueue(i) {
+  if (!Number.isInteger(i) || i < 0 || i >= S.queue.length) return;
+  if (S.queueDblClick === 'top' && i > 0) {
+    const [t] = S.queue.splice(i, 1);
+    S.queue.unshift(t);
+    S.shuffleHistory = [];
+    i = 0;
+  }
+  S.selected = i;
+  playIndex(i);
+  if (i === 0) qList.scrollTop = 0;
+}
 $('#queueList').addEventListener('dblclick', (e) => {
   const row = e.target.closest('.q'); if (!row || e.target.closest('[data-act]')) return;
-  playIndex(+row.dataset.i);
+  playFromQueue(+row.dataset.i);
 });
 $('#clearBtn').onclick = () => {
   if (!S.queue.length) return;
@@ -391,7 +518,6 @@ function probeDurations() {
   const finish = (d) => {
     if (done) return; done = true;
     durations.set(t.path, isFinite(d) ? d : 0);
-    probe.removeAttribute('src'); probe.load();
     probing = false; renderQueueDebounced(); setTimeout(probeDurations, 0);
   };
   probe.onloadedmetadata = () => finish(probe.duration);
@@ -403,13 +529,19 @@ const renderQueueDebounced = debounce(renderQueue, 150);
 
 // ================= PLAYBACK =================
 async function playIndex(i, { autoplay = true, startAt = 0 } = {}) {
-  if (i < 0 || i >= S.queue.length) return;
-  cancelFade();
+  if (!Number.isInteger(i) || i < 0 || i >= S.queue.length || !S.queue[i]) return;
+  cancelFade(); sleepStopping = false;
   S.current = i;
   const t = S.queue[i];
+  counted = false;
   audio.src = t.url;
-  audio.loop = S.loopMode === 'one';
-  if (startAt) audio.addEventListener('loadedmetadata', () => { audio.currentTime = Math.min(startAt, audio.duration - 1 || 0); }, { once: true });
+  audio.defaultPlaybackRate = audio.playbackRate = S.speed;
+  audio.loop = S.loopMode === 'one' && S.sleep?.mode !== 'end';
+  const resumeAt = !startAt && S.resumeLong ? (S.resume[t.path] || 0) : 0;
+  if (startAt || resumeAt) audio.addEventListener('loadedmetadata', () => {
+    if (startAt) audio.currentTime = Math.min(startAt, audio.duration - 1 || 0);
+    else if (audio.duration >= LONG_TRACK && resumeAt < audio.duration - 15) { audio.currentTime = resumeAt; toast(`Resuming “${t.name}” at ${fmtTime(resumeAt)}`); }
+  }, { once: true });
   showNowPlaying();
   renderQueue();
   scrollCurrentIntoView();
@@ -461,7 +593,13 @@ function prev() {
   if (j < 0) j = S.loopMode === 'all' ? S.queue.length - 1 : 0;
   playIndex(j);
 }
-audio.addEventListener('ended', () => next(true));
+audio.addEventListener('ended', () => {
+  const t = S.queue[S.current];
+  if (t && S.resume[t.path] !== undefined) { delete S.resume[t.path]; save(); }
+  if (S.sleep?.mode === 'end') { stop(); setSleep('0'); toast('Sleep timer: stopped at the end of the song'); return; }
+  if (sleepStopping) { sleepStopping = false; stop(); return; }
+  next(true);
+});
 audio.addEventListener('play', updatePlayState);
 audio.addEventListener('pause', updatePlayState);
 let errorRun = 0;
@@ -479,10 +617,24 @@ audio.addEventListener('loadedmetadata', () => {
   updateTime();
 });
 let lastSave = 0;
+let counted = false;
+const LONG_TRACK = 600; // seconds — tracks this long remember where you stopped
+function rememberPosition() {
+  const t = S.queue[S.current];
+  if (!t || !S.resumeLong || !(audio.duration >= LONG_TRACK)) return;
+  const c = audio.currentTime;
+  if (c > 5 && c < audio.duration - 15) {
+    delete S.resume[t.path]; S.resume[t.path] = Math.floor(c);   // re-insert = most recent
+    const keys = Object.keys(S.resume);
+    if (keys.length > 300) for (const k of keys.slice(0, keys.length - 300)) delete S.resume[k];
+  } else delete S.resume[t.path];
+}
 audio.addEventListener('timeupdate', () => {
   updateTime();
-  if (Date.now() - lastSave > 5000) { lastSave = Date.now(); save(); }
+  if (!counted && audio.currentTime >= Math.min(10, (audio.duration || 20) / 2)) { counted = true; recordPlay(S.queue[S.current]); }
+  if (Date.now() - lastSave > 5000) { lastSave = Date.now(); rememberPosition(); save(); }
 });
+audio.addEventListener('pause', () => { rememberPosition(); save(); });
 
 function updatePlayState() {
   setIcon($('#playBtn'), audio.paused ? 'play' : 'pause');
@@ -510,8 +662,9 @@ seek.addEventListener('change', () => {
 function showNowPlaying() {
   const t = S.queue[S.current];
   $('#npTitle').textContent = t ? t.name : 'Nothing playing';
-  $('#npSub').textContent = t ? t.rootName + (t.rel ? ' › ' + t.rel : '') : 'Add songs from the left to start';
+  $('#npSub').textContent = t ? t.rootName + (t.rel ? ' › ' + relShow(t) : '') : 'Add songs from the left to start';
   $('#npFmt').textContent = t ? t.ext : '';
+  updateFavBtn();
   const art = $('#art');
   if (t && S.theme !== 'studio') {
     const h = hashHue(t.name);
@@ -519,7 +672,7 @@ function showNowPlaying() {
   } else art.style.background = '';
   document.title = t ? `${t.name} — Audio Player` : 'Audio Player';
   if ('mediaSession' in navigator) {
-    navigator.mediaSession.metadata = t ? new MediaMetadata({ title: t.name, artist: t.rootName, album: t.rel || t.rootName }) : null;
+    navigator.mediaSession.metadata = t ? new MediaMetadata({ title: t.name, artist: t.rootName, album: t.rel ? relShow(t) : t.rootName }) : null;
   }
   if (!t) updateTime();
 }
@@ -527,7 +680,7 @@ function showNowPlaying() {
 // ---- loop / shuffle ----
 function setLoop(mode) {
   S.loopMode = mode;
-  audio.loop = mode === 'one';
+  audio.loop = mode === 'one' && S.sleep?.mode !== 'end';
   $('#loopAllBtn').classList.toggle('on', mode === 'all');
   $('#loopOneBtn').classList.toggle('on', mode === 'one');
   save();
@@ -551,15 +704,16 @@ function cancelFade() {
   clearInterval(fadeTimer); fadeTimer = null; fading = false;
   applyVolume();
 }
-$('#fadeBtn').onclick = () => {
+function fadeOut(seconds = S.fadeLen) {
   if (audio.paused || fading) return;
   fading = true;
-  const start = audio.volume, steps = S.fadeLen * 20; let k = 0;
+  const start = audio.volume, steps = Math.max(1, seconds * 20); let k = 0;
   fadeTimer = setInterval(() => {
     k++; audio.volume = Math.max(0, start * (1 - k / steps));
-    if (k >= steps) { clearInterval(fadeTimer); fadeTimer = null; fading = false; audio.pause(); applyVolume(); }
+    if (k >= steps) { clearInterval(fadeTimer); fadeTimer = null; fading = false; sleepStopping = false; audio.pause(); applyVolume(); }
   }, 50);
-};
+}
+$('#fadeBtn').onclick = () => fadeOut();
 
 // ---- volume ----
 const vol = $('#volume');
@@ -590,7 +744,9 @@ async function refreshDevices() {
   if (!opts.some(o => o.id === 'default')) opts.unshift({ id: 'default', label: 'System default' });
   const missing = S.outputDeviceId !== 'default' && !opts.some(o => o.id === S.outputDeviceId);
   const html = opts.map(o => `<option value="${esc(o.id)}">${esc(o.label)}</option>`).join('');
-  for (const sel of [$('#outputSelect'), $('#outputSelect2')]) { sel.innerHTML = html; }
+  for (const sel of [$('#outputSelect'), $('#outputSelect2'), $('#cueSelect')]) { sel.innerHTML = html; }
+  if (S.cueDeviceId !== 'default' && !opts.some(o => o.id === S.cueDeviceId)) S.cueDeviceId = 'default';
+  $('#cueSelect').value = S.cueDeviceId;
   if (missing) {
     toast('Saved sound output not found — using system default');
     await setOutput('default', false);
@@ -671,6 +827,7 @@ $('#settingsBtn').onclick = () => { refreshDevices(); openModal('#settingsModal'
 $('#themeSelect').addEventListener('change', (e) => applyTheme(e.target.value));
 $('#themeCards').addEventListener('click', (e) => { const b = e.target.closest('[data-theme]'); if (b) applyTheme(b.dataset.theme); });
 $('#fadeLen').addEventListener('change', (e) => { S.fadeLen = +e.target.value; save(); });
+$('#dblMode').addEventListener('change', (e) => { S.queueDblClick = e.target.value; save(); });
 $('#globalKeys').addEventListener('change', (e) => { S.globalShortcuts = e.target.checked; api.setGlobalShortcuts(S.globalShortcuts); save(); });
 if (isMac) document.querySelectorAll('.mod').forEach(m => m.textContent = '⌘');
 
@@ -679,7 +836,7 @@ document.addEventListener('keydown', (e) => {
   const typing = e.target.matches('input[type=text], input[type=search], textarea, select');
   const mod = isMac ? e.metaKey : e.ctrlKey;
   if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); $('#searchInput').focus(); $('#searchInput').select(); return; }
-  if (e.key === 'Escape') { closeModals(); if (typing) e.target.blur(); return; }
+  if (e.key === 'Escape') { hideMenu(); closeModals(); if (typing) e.target.blur(); return; }
   if (typing || !$('#settingsModal').hidden || !$('#playlistModal').hidden) return;
   switch (e.key) {
     case ' ': e.preventDefault(); togglePlay(); break;
@@ -689,9 +846,10 @@ document.addEventListener('keydown', (e) => {
     case 'ArrowDown': e.preventDefault(); changeVolume(-5); break;
     case 'm': case 'M': S.muted = !S.muted; applyVolume(); save(); break;
     case 'l': case 'L': cycleLoop(); break;
+    case 'f': case 'F': if (!mod && S.queue[S.current]) toggleFav(S.queue[S.current]); break;
     case 's': case 'S': if (!mod) { setShuffle(!S.shuffle); toast(S.shuffle ? 'Shuffle: on' : 'Shuffle: off'); } break;
     case 'Delete': case 'Backspace': if (S.selected >= 0) removeFromQueue(S.selected); break;
-    case 'Enter': if (S.selected >= 0) playIndex(S.selected); break;
+    case 'Enter': if (S.selected >= 0) playFromQueue(S.selected); break;
   }
 });
 // global shortcuts from the main process
@@ -708,6 +866,284 @@ if ('mediaSession' in navigator) {
   ms.setActionHandler('nexttrack', () => next(false));
   try { ms.setActionHandler('seekto', (d) => { audio.currentTime = d.seekTime; }); } catch {}
 }
+
+
+// ================= FAVOURITES & HISTORY =================
+const isFav = (t) => !!t && favSet.has(t.path);
+const favMark = (t) => isFav(t) ? `<span class="favmark" title="Favourite">${icon('heartFill')}</span>` : '';
+const slim = (t) => ({ path: t.path, url: t.url, name: t.name, ext: t.ext, root: t.root, rootName: t.rootName, rel: t.rel });
+function refreshLists() { renderQueue(); renderResults(); renderFolders(); updateFavBtn(); }
+function toggleFav(t) {
+  if (!t) return;
+  if (favSet.has(t.path)) {
+    S.favs = S.favs.filter(x => x.path !== t.path); favSet.delete(t.path);
+    toast(`Removed “${t.name}” from favourites`);
+  } else {
+    S.favs.unshift(slim(t)); favSet.add(t.path);
+    toast(`Added “${t.name}” to favourites`);
+  }
+  refreshLists(); save();
+}
+function updateFavBtn() {
+  const t = S.queue[S.current], b = $('#favBtn');
+  b.disabled = !t;
+  b.classList.toggle('on', isFav(t));
+  setIcon(b, isFav(t) ? 'heartFill' : 'heart');
+}
+$('#favBtn').onclick = () => toggleFav(S.queue[S.current]);
+function recordPlay(t) {
+  if (!t) return;
+  const now = Date.now();
+  S.recent = [{ track: slim(t), ts: now }, ...S.recent.filter(r => r.track.path !== t.path)].slice(0, 100);
+  const c = S.counts[t.path] || { n: 0 };
+  c.n++; c.last = now; c.track = slim(t);
+  S.counts[t.path] = c;
+  const keys = Object.keys(S.counts);
+  if (keys.length > 1000) keys.sort((a, b) => S.counts[a].last - S.counts[b].last).slice(0, keys.length - 1000).forEach(k => delete S.counts[k]);
+  renderFolders();
+  if (S.scope?.coll) renderResults();
+  save();
+}
+function collTracks(c) {
+  if (c === 'fav') return S.favs;
+  if (c === 'recent') return S.recent.map(r => r.track);
+  if (c === 'most') return Object.values(S.counts).sort((a, b) => b.n - a.n || b.last - a.last).slice(0, 300).map(x => x.track);
+  return [];
+}
+function timeAgo(ts) {
+  const m = Math.round((Date.now() - ts) / 60000);
+  if (m < 1) return 'just now'; if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60); if (h < 24) return `${h} h ago`;
+  const d = Math.round(h / 24); return `${d} day${d > 1 ? 's' : ''} ago`;
+}
+function extraInfo(t) {
+  if (S.scope?.coll === 'most') { const n = S.counts[t.path]?.n || 0; return ` · ${n} play${n === 1 ? '' : 's'}`; }
+  if (S.scope?.coll === 'recent') { const r = S.recent.find(r => r.track.path === t.path); return r ? ' · ' + timeAgo(r.ts) : ''; }
+  return '';
+}
+function clearColl(c) {
+  if (c === 'fav') { S.favs = []; favSet.clear(); toast('Favourites cleared'); }
+  if (c === 'recent') { S.recent = []; toast('History cleared'); }
+  if (c === 'most') { S.counts = {}; toast('Play counts reset'); }
+  refreshLists(); save();
+}
+
+// ================= SPEED & SLEEP TIMER =================
+function setSpeed(v, notify = true) {
+  S.speed = clamp(+v || 1, 0.5, 2);
+  audio.preservesPitch = true;
+  audio.defaultPlaybackRate = audio.playbackRate = S.speed;
+  $('#speedSel').value = String(S.speed);
+  $('#speedSel').closest('.mini').classList.toggle('on', S.speed !== 1);
+  if (notify) { toast(`Speed: ${S.speed}×`); save(); }
+}
+$('#speedSel').addEventListener('change', (e) => setSpeed(e.target.value));
+let sleepTick = null, sleepStopping = false;
+function setSleep(v) {
+  clearInterval(sleepTick); sleepTick = null;
+  S.sleep = v === 'end' ? { mode: 'end' } : (+v > 0 ? { mode: 'time', until: Date.now() + v * 60000 } : null);
+  audio.loop = S.loopMode === 'one' && S.sleep?.mode !== 'end';
+  $('#sleepSel').value = v === 'end' ? 'end' : String(+v || 0);
+  $('#sleepSel').closest('.mini').classList.toggle('on', !!S.sleep);
+  if (S.sleep?.mode === 'time') sleepTick = setInterval(updateSleepLeft, 1000);
+  updateSleepLeft();
+  if (S.sleep) toast(S.sleep.mode === 'end' ? 'Sleep timer: stop after this song' : `Sleep timer: ${v} min`);
+}
+function updateSleepLeft() {
+  const el = $('#sleepLeft');
+  if (S.sleep?.mode !== 'time') { el.textContent = S.sleep?.mode === 'end' ? 'after song' : ''; return; }
+  const left = (S.sleep.until - Date.now()) / 1000;
+  if (left <= 0) {
+    setSleep('0');
+    if (!audio.paused) { sleepStopping = true; fadeOut(Math.max(S.fadeLen, 5)); }
+    toast('Sleep timer: playback stopped');
+    return;
+  }
+  el.textContent = fmtTime(left);
+}
+$('#sleepSel').addEventListener('change', (e) => setSleep(e.target.value));
+
+// ================= PRE-LISTEN (second sound card, e.g. headphones) =================
+const cue = new Audio(); cue.preload = 'auto';
+let cueTrack = null, cueWarned = false;
+function applyCueVolume() {
+  cue.volume = Math.pow(S.cueVolume / 100, 2);
+  $('#cueVol').value = S.cueVolume;
+  $('#cueVol').style.setProperty('--p', S.cueVolume + '%');
+}
+async function setCueOutput(id, notify = true) {
+  try {
+    if (typeof cue.setSinkId === 'function') await cue.setSinkId(id === 'default' ? '' : id);
+    S.cueDeviceId = id;
+    if (notify) toast('Pre-listen output: ' + ($('#cueSelect').selectedOptions[0]?.textContent || id));
+  } catch { toast("Couldn't switch pre-listen to that device"); S.cueDeviceId = 'default'; }
+  $('#cueSelect').value = S.cueDeviceId;
+  save();
+}
+$('#cueSelect').addEventListener('change', (e) => setCueOutput(e.target.value));
+function prelisten(t) {
+  if (!t) return;
+  cueTrack = t;
+  cue.src = t.url;
+  cue.play().catch(() => toast(`Can't pre-listen “${t.name}”`));
+  $('#cueName').textContent = t.name;
+  $('#cueRow').hidden = false;
+  if (S.cueDeviceId === S.outputDeviceId && !cueWarned) {
+    cueWarned = true;
+    toast('Pre-listen is using the same speakers — pick your headphones in Settings');
+  }
+}
+function stopCue() { cue.pause(); cue.removeAttribute('src'); cue.load(); cueTrack = null; $('#cueRow').hidden = true; }
+$('#cueStop').onclick = stopCue;
+$('#cueAdd').onclick = () => { if (cueTrack) addToQueue([cueTrack]); };
+cue.addEventListener('ended', stopCue);
+const cueSeek = $('#cueSeek'); let cueSeeking = false;
+cue.addEventListener('timeupdate', () => {
+  $('#cueTime').textContent = fmtTime(cue.currentTime) + ' / ' + fmtTime(cue.duration);
+  if (!cueSeeking) { const p = cue.duration ? cue.currentTime / cue.duration * 1000 : 0; cueSeek.value = p; cueSeek.style.setProperty('--p', p / 10 + '%'); }
+});
+cueSeek.addEventListener('input', () => { cueSeeking = true; cueSeek.style.setProperty('--p', cueSeek.value / 10 + '%'); });
+cueSeek.addEventListener('change', () => { if (cue.duration) cue.currentTime = cueSeek.value / 1000 * cue.duration; cueSeeking = false; });
+$('#cueVol').addEventListener('input', (e) => { S.cueVolume = +e.target.value; applyCueVolume(); save(); });
+
+// ================= RIGHT-CLICK MENUS =================
+const ctx = $('#ctxMenu');
+let ctxItems = [];
+function hideMenu() { ctx.hidden = true; }
+function showMenu(e, items) {
+  e.preventDefault();
+  ctxItems = items.filter(Boolean);
+  ctx.innerHTML = ctxItems.map((it, k) => it === '-' ? '<div class="ctx-sep"></div>' :
+    `<button data-k="${k}" class="${it.danger ? 'danger' : ''}" ${it.disabled ? 'disabled' : ''}>${icon(it.icon || 'dot')}<span>${esc(it.label)}</span></button>`).join('');
+  ctx.style.left = '0px'; ctx.style.top = '0px';
+  ctx.hidden = false;
+  const r = ctx.getBoundingClientRect();
+  ctx.style.left = Math.max(4, Math.min(e.clientX, innerWidth - r.width - 6)) + 'px';
+  ctx.style.top = Math.max(4, Math.min(e.clientY, innerHeight - r.height - 6)) + 'px';
+}
+ctx.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-k]'); if (!b) return;
+  const it = ctxItems[+b.dataset.k]; hideMenu(); it.action();
+});
+ctx.addEventListener('contextmenu', (e) => e.preventDefault());
+document.addEventListener('mousedown', (e) => { if (!ctx.hidden && !ctx.contains(e.target)) hideMenu(); });
+document.addEventListener('scroll', hideMenu, true);
+window.addEventListener('blur', hideMenu);
+window.addEventListener('resize', hideMenu);
+const revealLabel = `Show in ${isMac ? 'Finder' : 'Explorer'}`;
+const sepFor = (p) => (p.includes('\\') ? '\\' : '/');
+const favItem = (t) => ({ label: isFav(t) ? 'Remove from favourites' : 'Add to favourites', icon: isFav(t) ? 'heartFill' : 'heart', action: () => toggleFav(t) });
+
+function moveInQueue(from, to) {
+  if (from < 0 || from >= S.queue.length) return;
+  const cur = S.queue[S.current];
+  const [t] = S.queue.splice(from, 1);
+  to = clamp(to, 0, S.queue.length);
+  S.queue.splice(to, 0, t);
+  S.current = cur ? S.queue.indexOf(cur) : -1;
+  S.selected = to; S.shuffleHistory = [];
+  renderQueue(); save();
+}
+function playNextTrack(t) { addToQueue([t], S.current >= 0 ? S.current + 1 : 0); }
+function playAll(list) {
+  if (!list.length) return;
+  stop(true);
+  S.queue = list.slice(); S.current = -1; S.selected = -1; S.shuffleHistory = [];
+  renderQueue(); probeDurations();
+  playIndex(S.shuffle ? Math.floor(Math.random() * S.queue.length) : 0);
+  toast(`Playing ${list.length} song${list.length > 1 ? 's' : ''}`);
+}
+function tracksIn(f, key) { return key ? f.tracks.filter(t => { const k = relKey(t); return k === key || k.startsWith(key + '/'); }) : f.tracks; }
+function removeFolder(i) {
+  const f = S.folders[i]; if (!f) return;
+  S.folders.splice(i, 1);
+  if (S.scope?.root === f.path) S.scope = null;
+  for (const k of [...S.expanded]) if (k.startsWith(f.path + '|')) S.expanded.delete(k);
+  toast('Folder removed from library (files are not deleted)');
+  syncWatchers(); renderFolders(); renderResults(); save();
+}
+
+qList.addEventListener('contextmenu', (e) => {
+  const row = e.target.closest('.q'); if (!row) return;
+  const i = +row.dataset.i, t = S.queue[i];
+  S.selected = i;
+  qList.querySelectorAll('.q.sel').forEach(r => r.classList.remove('sel')); row.classList.add('sel');
+  showMenu(e, [
+    { label: 'Play', icon: 'playSmall', action: () => playFromQueue(i) },
+    i !== S.current && { label: 'Play next', icon: 'playNext', action: () => moveInQueue(i, S.current < 0 ? 0 : (i < S.current ? S.current : S.current + 1)) },
+    { label: 'Move to top', icon: 'top', disabled: i === 0, action: () => moveInQueue(i, 0) },
+    { label: 'Move to bottom', icon: 'bottom', disabled: i === S.queue.length - 1, action: () => moveInQueue(i, S.queue.length) },
+    '-',
+    { label: 'Pre-listen', icon: 'headphones', action: () => prelisten(t) },
+    favItem(t),
+    { label: revealLabel, icon: 'reveal', action: () => api.reveal(t.path) },
+    '-',
+    { label: 'Remove from queue', icon: 'x', danger: true, action: () => removeFromQueue(i) },
+  ]);
+});
+$('#resultsList').addEventListener('contextmenu', (e) => {
+  const row = e.target.closest('.res'); if (!row) return;
+  const t = results[+row.dataset.i];
+  const c = S.scope?.coll;
+  showMenu(e, [
+    { label: 'Play now', icon: 'playSmall', action: () => playNow(t) },
+    { label: 'Play next', icon: 'playNext', action: () => playNextTrack(t) },
+    { label: 'Add to queue', icon: 'plus', action: () => addToQueue([t]) },
+    '-',
+    { label: 'Pre-listen', icon: 'headphones', action: () => prelisten(t) },
+    favItem(t),
+    { label: revealLabel, icon: 'reveal', action: () => api.reveal(t.path) },
+    c === 'recent' && '-',
+    c === 'recent' && { label: 'Remove from history', icon: 'x', danger: true, action: () => { S.recent = S.recent.filter(r => r.track.path !== t.path); refreshLists(); save(); } },
+    c === 'most' && '-',
+    c === 'most' && { label: 'Reset play count', icon: 'x', danger: true, action: () => { delete S.counts[t.path]; refreshLists(); save(); } },
+  ]);
+});
+$('#folderList').addEventListener('contextmenu', (e) => {
+  const cr = e.target.closest('.coll');
+  if (cr) {
+    const c = cr.dataset.coll, list = collTracks(c);
+    showMenu(e, [
+      { label: 'Play all (replace queue)', icon: 'playSmall', disabled: !list.length, action: () => playAll(list) },
+      { label: 'Add all to queue', icon: 'plus', disabled: !list.length, action: () => addToQueue(list) },
+      '-',
+      { label: { fav: 'Clear favourites', recent: 'Clear history', most: 'Reset play counts' }[c], icon: 'trash', danger: true, disabled: !list.length, action: () => clearColl(c) },
+    ]);
+    return;
+  }
+  const row = e.target.closest('.folder, .subf'); if (!row) return;
+  const i = +row.dataset.i, f = S.folders[i], key = row.dataset.key || '';
+  const list = tracksIn(f, key);
+  const sep = sepFor(f.path);
+  const full = key ? f.path.replace(/[\\/]+$/, '') + sep + key.split('/').join(sep) : f.path;
+  showMenu(e, [
+    { label: 'Play all (replace queue)', icon: 'playSmall', disabled: !list.length, action: () => playAll(list) },
+    { label: `Add all ${list.length} to queue`, icon: 'plus', disabled: !list.length, action: () => addToQueue(list) },
+    { label: 'Browse this folder', icon: 'search', action: () => { S.scope = { root: f.path, key }; f.enabled = true; renderFolders(); renderResults(); } },
+    { label: `Open in ${isMac ? 'Finder' : 'Explorer'}`, icon: 'folderOpen', action: () => api.openFolder(full) },
+    !key && '-',
+    !key && { label: 'Rescan', icon: 'refresh', action: () => scan(f) },
+    !key && { label: 'Remove from library', icon: 'x', danger: true, action: () => removeFolder(i) },
+  ]);
+});
+
+// ================= AUTO-DETECT NEW FILES =================
+function syncWatchers() { api.watchFolders?.(S.folders.map(f => f.path)); }
+api.onLibraryChanged?.((root) => {
+  const f = S.folders.find(x => x.path === root);
+  if (!f || f.scanning) return;
+  const before = f.tracks.length;
+  scan(f).then(() => {
+    const d = f.tracks.length - before;
+    if (d > 0) toast(`${d} new song${d > 1 ? 's' : ''} found in ${folderName(f.path)}`);
+  });
+});
+
+// ================= MORE SETTINGS =================
+$('#resumeLong').addEventListener('change', (e) => { S.resumeLong = e.target.checked; if (!S.resumeLong) S.resume = {}; save(); });
+(async () => { try { $('#startLogin').checked = !!(await api.getOpenAtLogin()); } catch {} })();
+$('#startLogin').addEventListener('change', (e) => { api.setOpenAtLogin(e.target.checked); toast(e.target.checked ? 'Audio Player will start when you sign in' : 'Audio Player won’t start automatically'); });
+if (!isMac) $('#startLoginLabel').textContent = 'Start Audio Player when Windows starts';
 
 // ================= OS DRAG & DROP (folders / files) =================
 let dragDepth = 0;
@@ -731,6 +1167,16 @@ window.addEventListener('drop', async (e) => {
   Object.assign(S.layout, cfg.layout || {});
   S.volume = cfg.volume ?? 80; S.muted = !!cfg.muted;
   S.fadeLen = cfg.fadeLen || 3; $('#fadeLen').value = String(S.fadeLen);
+  S.queueDblClick = cfg.queueDblClick === 'inplace' ? 'inplace' : 'top'; $('#dblMode').value = S.queueDblClick;
+  S.expanded = new Set(cfg.expanded || []);
+  S.favs = Array.isArray(cfg.favs) ? cfg.favs : []; favSet = new Set(S.favs.map(t => t.path));
+  S.recent = Array.isArray(cfg.recent) ? cfg.recent : [];
+  S.counts = cfg.counts && typeof cfg.counts === 'object' ? cfg.counts : {};
+  S.resume = cfg.resume && typeof cfg.resume === 'object' ? cfg.resume : {};
+  S.resumeLong = cfg.resumeLong !== false; $('#resumeLong').checked = S.resumeLong;
+  setSpeed(cfg.speed || 1, false);
+  S.cueDeviceId = cfg.cueDeviceId || 'default';
+  S.cueVolume = cfg.cueVolume ?? 80; applyCueVolume();
   S.globalShortcuts = cfg.globalShortcuts !== false; $('#globalKeys').checked = S.globalShortcuts;
   S.outputDeviceId = cfg.outputDeviceId || 'default';
   applyLayout();
@@ -739,9 +1185,10 @@ window.addEventListener('drop', async (e) => {
   setShuffle(!!cfg.shuffle);
   applyVolume();
 
-  S.folders = (cfg.folders || []).map(f => ({ path: f.path, enabled: f.enabled !== false, tracks: [], scanning: true }));
+  S.folders = (cfg.folders || []).map(f => ({ path: f.path, enabled: f.enabled !== false, tracks: [], tree: null, scanning: true }));
   renderFolders(); renderResults();
   S.folders.forEach(scan);
+  syncWatchers();
 
   if (cfg.queue?.length) {
     S.queue = await api.tracksFromPaths(cfg.queue);
@@ -752,5 +1199,6 @@ window.addEventListener('drop', async (e) => {
 
   await refreshDevices();
   if (S.outputDeviceId !== 'default') await setOutput(S.outputDeviceId, false);
+  if (S.cueDeviceId !== 'default') await setCueOutput(S.cueDeviceId, false);
 })();
 window.addEventListener('beforeunload', () => save());

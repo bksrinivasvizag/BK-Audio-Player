@@ -80,6 +80,7 @@
             <div id="npSub" class="sub">Add songs from the left to start</div>
           </div>
           <span class="fmt" id="npFmt"></span>
+          <button id="favBtn" class="icon-btn toggle fav-btn" title="Favourite (F)" disabled><i data-icon="heart"></i></button>
         </div>
 
         <div class="seek-row">
@@ -112,6 +113,31 @@
           <span class="out-label">Sound output</span>
           <select id="outputSelect" title="Choose which sound card / speaker plays the audio"></select>
           <button id="refreshDevBtn" class="icon-btn small" title="Refresh device list"><i data-icon="refresh"></i></button>
+          <span class="out-sep"></span>
+          <label class="mini" title="Playback speed (pitch stays the same)"><i data-icon="speed"></i>
+            <select id="speedSel">
+              <option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="0.9">0.9×</option><option value="1" selected>1×</option>
+              <option value="1.1">1.1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option>
+            </select>
+          </label>
+          <label class="mini" title="Sleep timer"><i data-icon="moon"></i>
+            <select id="sleepSel">
+              <option value="0">Off</option><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option>
+              <option value="30">30 min</option><option value="45">45 min</option><option value="60">1 hour</option><option value="90">1½ hours</option>
+              <option value="120">2 hours</option><option value="end">After this song</option>
+            </select>
+            <span id="sleepLeft" class="sleep-left"></span>
+          </label>
+        </div>
+
+        <div class="cue-row" id="cueRow" hidden>
+          <span class="cue-badge"><i data-icon="headphones"></i>Pre-listen</span>
+          <span id="cueName" class="cue-name"></span>
+          <span id="cueTime" class="time cue-time"></span>
+          <input type="range" id="cueSeek" class="range" min="0" max="1000" value="0" title="Seek pre-listen">
+          <input type="range" id="cueVol" class="range vol cue-vol" min="0" max="100" value="80" title="Pre-listen volume">
+          <button id="cueAdd" class="icon-btn small" title="Add to queue"><i data-icon="plus"></i></button>
+          <button id="cueStop" class="icon-btn small" title="Stop pre-listen"><i data-icon="x"></i></button>
         </div>
       </div>
     </section>
@@ -132,11 +158,19 @@
 
         <h4>Sound output</h4>
         <div class="set-row"><select id="outputSelect2"></select></div>
+        <label class="set-row">Pre-listen (headphones)
+          <select id="cueSelect" title="Second sound card used to preview songs"></select>
+        </label>
 
         <h4>Playback</h4>
         <label class="set-row">Fade-out length
           <select id="fadeLen"><option value="2">2 s</option><option value="3">3 s</option><option value="5">5 s</option><option value="8">8 s</option></select>
         </label>
+        <label class="set-row">Double-click a song in the queue
+          <select id="dblMode"><option value="top">Play it and move it to the top</option><option value="inplace">Play it where it is</option></select>
+        </label>
+        <label class="set-row check"><input type="checkbox" id="resumeLong" checked> Remember where I stopped in long tracks (10 min or more)</label>
+        <label class="set-row check"><input type="checkbox" id="startLogin"> <span id="startLoginLabel">Open Audio Player when I log in</span></label>
         <label class="set-row check"><input type="checkbox" id="globalKeys"> Global shortcuts (work while the app is in the background)</label>
 
         <h4>Keyboard shortcuts</h4>
@@ -148,7 +182,10 @@
           <tr><td>M</td><td>Mute</td></tr>
           <tr><td>L</td><td>Loop: off → all → one</td></tr>
           <tr><td>S</td><td>Shuffle</td></tr>
+          <tr><td>F</td><td>Favourite the playing song</td></tr>
+          <tr><td>Right-click</td><td>More options on songs and folders</td></tr>
           <tr><td><span class="mod">Ctrl</span> + F</td><td>Search</td></tr>
+          <tr><td>Enter</td><td>Play the selected queue song</td></tr>
           <tr><td>Delete</td><td>Remove selected song from queue</td></tr>
           <tr><td><span class="mod">Ctrl</span> + Alt + Space / ← / → / ↑ / ↓</td><td>Global: play-pause / prev / next / volume</td></tr>
           <tr><td>Media keys</td><td>Play-pause / previous / next</td></tr>
@@ -178,6 +215,7 @@
     </div>
   </div>
 
+  <div class="ctx" id="ctxMenu" hidden></div>
   <div class="drop-hint" id="dropHint"><div>Drop folders to add to the library<br>Drop audio files to add to the queue</div></div>
   <div class="toast" id="toast"></div>
 </div>

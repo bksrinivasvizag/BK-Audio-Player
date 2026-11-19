@@ -11,6 +11,11 @@ contextBridge.exposeInMainWorld('api', {
   classifyPaths: (paths) => ipcRenderer.invoke('paths:classify', paths),
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   reveal: (p) => ipcRenderer.invoke('shell:reveal', p),
+  openFolder: (p) => ipcRenderer.invoke('shell:openFolder', p),
+  getOpenAtLogin: () => ipcRenderer.invoke('login:get'),
+  setOpenAtLogin: (on) => ipcRenderer.invoke('login:set', on),
+  watchFolders: (roots) => ipcRenderer.invoke('library:watch', roots),
+  onLibraryChanged: (cb) => ipcRenderer.on('library:changed', (_e, root) => cb(root)),
   setGlobalShortcuts: (on) => ipcRenderer.invoke('shortcuts:set', on),
   playlists: {
     list: () => ipcRenderer.invoke('playlists:list'),

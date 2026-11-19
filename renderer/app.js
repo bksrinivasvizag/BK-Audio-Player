@@ -46,6 +46,7 @@ const ICONS = {
   folderOpen: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H7l-4 9z"/><path d="M3 19l3-8h16l-3 8z"/>',
   dot: '',
   stopEach: '<path d="M5 5v14l9-7z" fill="currentColor" stroke="none"/><rect x="16" y="5" width="3" height="14" rx="1" fill="currentColor" stroke="none"/>',
+  sidebar: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="M5 8h2M5 11h2" stroke-width="1.6"/>',
   more: '<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>',
   mini: '<rect x="2" y="4" width="20" height="16" rx="2"/><rect x="11" y="12" width="9" height="6" rx="1" fill="currentColor"/>',
   expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
@@ -1017,7 +1018,13 @@ if (isMac) document.querySelectorAll('.mod').forEach(m => m.textContent = '⌘')
 document.addEventListener('keydown', (e) => {
   const typing = e.target.matches('input[type=text], input[type=search], textarea, select');
   const mod = isMac ? e.metaKey : e.ctrlKey;
-  if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); $('#searchInput').focus(); $('#searchInput').select(); return; }
+  if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); setLeftHidden(!S.layout.leftHidden, true); return; }
+  if (mod && e.key.toLowerCase() === 'f') {
+    e.preventDefault();
+    if (S.layout.leftHidden || S.layout.resultsCollapsed) { S.layout.leftHidden = false; S.layout.resultsCollapsed = false; applyPanels(); save(); }
+    setTimeout(() => { $('#searchInput').focus(); $('#searchInput').select(); }, 30);
+    return;
+  }
   if (mod && e.shiftKey && (e.key === '+' || e.key === '=')) { e.preventDefault(); stepText(1); return; }
   if (mod && e.shiftKey && (e.key === '_' || e.key === '-')) { e.preventDefault(); stepText(-1); return; }
   if (mod && (e.key === '+' || e.key === '=')) { e.preventDefault(); stepZoom(1); return; }
@@ -1375,7 +1382,7 @@ const SHOW_ITEMS = [
   ['Queue', [['queueTools', 'Save / playlists / clear buttons'], ['queueMore', 'Queue tools (⋯) button']]],
   ['Player', [['art', 'Album art'], ['favBtn', 'Favourite (♡) button'], ['times', 'Time counters'], ['shuffle', 'Shuffle'], ['loopAll', 'Loop all'], ['loopOne', 'Loop one'],
               ['stop', 'Stop'], ['fade', 'Fade out'], ['stopEachBtn', 'Stop after each song'], ['volume', 'Volume'], ['output', 'Sound output'], ['speed', 'Speed'], ['sleep', 'Sleep timer']]],
-  ['Top bar', [['tbNow', 'Name of the playing file'], ['miniBtn', 'Mini player button'], ['themePick', 'Theme picker']]],
+  ['Top bar', [['tbNow', 'Name of the playing file'], ['libBtn', 'Library panel button'], ['miniBtn', 'Mini player button'], ['themePick', 'Theme picker']]],
 ];
 const isShown = (k) => S.show[k] !== false;
 function buildShowChecks() {
@@ -1403,7 +1410,7 @@ buildShowChecks();
 // right-click a control → "Hide"
 const HIDE_TARGETS = [['.theme-pick', 'themePick'], ['#addAllBtn', 'addAll'], ['#rescanBtn', 'rescan'], ['.queue-pane .q-tools', 'queueTools'],
   ['.art', 'art'], ['#favBtn', 'favBtn'], ['.seek-row .time', 'times'], ['#shuffleBtn', 'shuffle'], ['#loopAllBtn', 'loopAll'], ['#loopOneBtn', 'loopOne'],
-  ['#stopBtn', 'stop'], ['#fadeBtn', 'fade'], ['#stopEachBtn', 'stopEachBtn'], ['#queueMoreBtn', 'queueMore'], ['#miniBtn', 'miniBtn'], ['.vol-g', 'volume'], ['.out-dev', 'output'], ['#speedMini', 'speed'], ['#sleepMini', 'sleep']];
+  ['#stopBtn', 'stop'], ['#fadeBtn', 'fade'], ['#stopEachBtn', 'stopEachBtn'], ['#queueMoreBtn', 'queueMore'], ['#miniBtn', 'miniBtn'], ['#libBtn', 'libBtn'], ['.vol-g', 'volume'], ['.out-dev', 'output'], ['#speedMini', 'speed'], ['#sleepMini', 'sleep']];
 const showLabel = (k) => SHOW_ITEMS.flatMap(g => g[1]).find(([kk]) => kk === k)?.[1] || k;
 function hidePart(k) {
   S.show[k] = false; applyShow(); renderFolders(); renderResults(); save();
@@ -1771,6 +1778,56 @@ $('#remoteLan').addEventListener('change', (e) => setRemote({ lan: e.target.chec
 $('#remoteNewKey').onclick = () => setRemote({ newKey: true, on: $('#remoteOn').checked });
 (async () => { try { showRemote(await api.remote.get()); } catch {} })();
 
+
+// ================= HIDE / SHOW THE LIBRARY PANEL & FOLD ITS SECTIONS =================
+function applyPanels() {
+  const L = S.layout, app = $('#app');
+  app.classList.toggle('left-hidden', !!L.leftHidden);
+  app.classList.toggle('folders-collapsed', !!L.foldersCollapsed);
+  app.classList.toggle('results-collapsed', !!L.resultsCollapsed);
+  const b = $('#libBtn');
+  b.classList.toggle('on', !L.leftHidden);
+  b.title = (L.leftHidden ? 'Show' : 'Hide') + ' the library panel (Ctrl+B)';
+  $('#pLeft').checked = !L.leftHidden;
+  $('#pFolders').checked = !L.foldersCollapsed;
+  $('#pResults').checked = !L.resultsCollapsed;
+  document.querySelector('[data-collapse="folders"]').title = L.foldersCollapsed ? 'Show the library folders' : 'Fold away the library folders';
+  document.querySelector('[data-collapse="results"]').title = L.resultsCollapsed ? 'Show the song list' : 'Fold away the song list';
+  requestAnimationFrame(() => { applyLayout(); fitControls(); });
+}
+function setLeftHidden(hidden, notify) {
+  S.layout.leftHidden = !!hidden;
+  applyPanels(); save();
+  if (notify) toast(hidden ? 'Library panel hidden — click “Library” or press Ctrl+B to bring it back' : 'Library panel shown');
+}
+function setSection(which, collapsed) {
+  S.layout[which === 'folders' ? 'foldersCollapsed' : 'resultsCollapsed'] = !!collapsed;
+  applyPanels(); save();
+}
+const toggleSection = (which) => setSection(which, !S.layout[which === 'folders' ? 'foldersCollapsed' : 'resultsCollapsed']);
+$('#libBtn').onclick = () => setLeftHidden(!S.layout.leftHidden, true);
+$('#libTab').onclick = () => setLeftHidden(false, false);
+document.querySelectorAll('[data-collapse]').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); toggleSection(b.dataset.collapse); }));
+document.querySelectorAll('[data-collapse-title]').forEach(t => t.addEventListener('dblclick', (e) => {
+  if (e.target.closest('#scopeChip')) return;
+  toggleSection(t.dataset.collapseTitle);
+}));
+$('#pLeft').addEventListener('change', (e) => setLeftHidden(!e.target.checked));
+$('#pFolders').addEventListener('change', (e) => setSection('folders', !e.target.checked));
+$('#pResults').addEventListener('change', (e) => setSection('results', !e.target.checked));
+// right-click a section header
+document.addEventListener('contextmenu', (e) => {
+  if (e.defaultPrevented) return;
+  const hdr = e.target.closest('.folders-pane > .hdr, .search-pane > .hdr');
+  if (!hdr || e.target.closest('button')) return;
+  const which = hdr.parentElement.classList.contains('folders-pane') ? 'folders' : 'results';
+  const folded = S.layout[which === 'folders' ? 'foldersCollapsed' : 'resultsCollapsed'];
+  showMenu(e, [
+    { label: folded ? 'Show this section' : 'Fold away this section', icon: 'chev', action: () => toggleSection(which) },
+    { label: 'Hide the library panel (Ctrl+B)', icon: 'sidebar', action: () => setLeftHidden(true, true) },
+  ]);
+}, true);
+
 // ================= DRAG & DROP FROM FILE EXPLORER / FINDER =================
 //   left box  → folders are added to the library, audio files go to the end of the queue
 //   right box → audio files (and the songs inside dropped folders) go into the queue where you drop them
@@ -1853,6 +1910,7 @@ const appReady = (async function init() {
   S.globalShortcuts = cfg.globalShortcuts !== false; $('#globalKeys').checked = S.globalShortcuts;
   S.outputDeviceId = cfg.outputDeviceId || 'default';
   applyLayout();
+  applyPanels();
   applyTheme(cfg.theme || 'midnight');
   setLoop(cfg.loopMode || 'off');
   setShuffle(!!cfg.shuffle);

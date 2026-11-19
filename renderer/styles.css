@@ -472,3 +472,28 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .mini .play { width: 36px; height: 36px; margin: 0 2px; }
 .mini button, .mini input { -webkit-app-region: no-drag; }
 @media (max-width: 360px) { .mini-art { display: none; } }
+
+/* ===== hide / fold the library panel ===== */
+#app.left-hidden #leftBox, #app.left-hidden #mainSplitter { display: none !important; }
+.lib-tab { display: none; flex: none; align-items: center; justify-content: center; gap: 6px; width: 24px; margin-right: var(--gap);
+  border-radius: var(--radius); background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+  font-size: calc(11px * var(--fs)); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; writing-mode: vertical-rl; cursor: pointer; }
+.lib-tab:hover { color: var(--accent); border-color: var(--accent); }
+.lib-tab i { width: 12px; height: 12px; transform: rotate(90deg); }
+#app.left-hidden .lib-tab { display: flex; }
+.split.stacked .lib-tab { width: auto; height: 26px; margin: 0 0 var(--gap) 0; writing-mode: horizontal-tb; }
+.split.stacked .lib-tab i { transform: rotate(90deg); }
+
+.collapse-btn { margin-left: -8px; margin-right: -2px; }
+.collapse-btn i { width: 12px; height: 12px; transform: rotate(90deg); transition: transform .15s; }
+[data-collapse-title] { cursor: default; }
+#app.folders-collapsed .folders-pane { flex: 0 0 auto !important; }
+#app.folders-collapsed #folderList, #app.folders-collapsed #leftSplitter { display: none; }
+#app.folders-collapsed [data-collapse="folders"] i { transform: rotate(0deg); }
+#app.results-collapsed .search-pane { flex: 0 0 auto !important; }
+#app.results-collapsed #resultsList, #app.results-collapsed .search, #app.results-collapsed #leftSplitter { display: none; }
+#app.results-collapsed [data-collapse="results"] i { transform: rotate(0deg); }
+#app.results-collapsed:not(.folders-collapsed) .folders-pane { flex: 1 1 auto !important; }
+#app.folders-collapsed .search-pane { border-top: 1px solid var(--border); }
+#app.hide-libBtn #libBtn { display: none !important; }
+.hdr > .hdr-title { flex: 1 1 auto; }

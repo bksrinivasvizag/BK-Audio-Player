@@ -21,16 +21,20 @@
         <option value="serene-dark">Serene Dark</option>
       </select>
     </label>
+    <button id="libBtn" class="icon-btn toggle on" title="Hide the library panel (Ctrl+B)"><i data-icon="sidebar"></i></button>
     <button id="miniBtn" class="icon-btn" title="Mini player (small window that stays on top)"><i data-icon="mini"></i></button>
     <button id="settingsBtn" class="icon-btn" title="Settings"><i data-icon="gear"></i></button>
   </header>
 
   <main id="split" class="split">
+    <!-- shown only while the library panel is hidden -->
+    <button class="lib-tab" id="libTab" title="Show the library panel (Ctrl+B)"><i data-icon="chev"></i><span>Library</span></button>
     <!-- LEFT BOX: folders (top) + search (bottom) -->
     <section class="box left" id="leftBox">
       <div class="pane folders-pane" id="foldersPane">
         <div class="hdr">
-          <span class="hdr-title">Library Folders</span>
+          <button class="icon-btn small collapse-btn" data-collapse="folders" title="Fold away the library folders"><i data-icon="chev"></i></button>
+          <span class="hdr-title" data-collapse-title="folders">Library Folders</span>
           <div class="hdr-actions">
             <button id="rescanBtn" class="icon-btn" title="Rescan all folders"><i data-icon="refresh"></i></button>
             <button id="addFolderBtn" class="text-btn" title="Add folders"><i data-icon="plus"></i><span>Add</span></button>
@@ -43,7 +47,8 @@
 
       <div class="pane search-pane">
         <div class="hdr">
-          <span class="hdr-title" id="resultsTitle">Songs</span>
+          <button class="icon-btn small collapse-btn" data-collapse="results" title="Fold away the song list"><i data-icon="chev"></i></button>
+          <span class="hdr-title" id="resultsTitle" data-collapse-title="results">Songs</span>
           <div class="hdr-actions">
             <button id="addAllBtn" class="text-btn" title="Add every song shown to the queue"><i data-icon="plus"></i><span>Add all</span></button>
           </div>
@@ -184,6 +189,12 @@
         </div>
 
         <h4>Show / hide</h4>
+        <div class="show-checks">
+          <div class="show-group">Panels</div>
+          <label><input type="checkbox" id="pLeft"> Library panel (left side)</label>
+          <label><input type="checkbox" id="pFolders"> Library folders section</label>
+          <label><input type="checkbox" id="pResults"> Song list / search results</label>
+        </div>
         <div id="showChecks" class="show-checks"></div>
         <div class="set-row"><button id="showAllBtn" class="link-btn">Show everything</button></div>
 
@@ -238,6 +249,7 @@
           <tr><td><span class="mod">Ctrl</span> + ← / →</td><td>Previous / next song</td></tr>
           <tr><td>↑ / ↓</td><td>Volume</td></tr>
           <tr><td>M</td><td>Mute</td></tr>
+          <tr><td><span class="mod">Ctrl</span> + B</td><td>Hide / show the library panel</td></tr>
           <tr><td>L</td><td>Loop: off → all → one</td></tr>
           <tr><td>S</td><td>Shuffle</td></tr>
           <tr><td>F</td><td>Favourite the playing song</td></tr>

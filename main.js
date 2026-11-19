@@ -1,5 +1,5 @@
 // Audio Player — Electron main process (Windows + macOS)
-const { app, BrowserWindow, ipcMain, dialog, shell, session, globalShortcut, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, session, globalShortcut, screen, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -84,8 +84,8 @@ function createWindow() {
 
   win = new BrowserWindow({
     ...bounds,
-    minWidth: 360,
-    minHeight: 300,
+    minWidth: 340,
+    minHeight: 260,
     resizable: true,
     maximizable: true,
     fullscreenable: true,
@@ -165,6 +165,10 @@ ipcMain.handle('paths:classify', async (_e, paths) => {
 });
 
 ipcMain.handle('shell:reveal', (_e, p) => shell.showItemInFolder(p));
+ipcMain.handle('display:info', () => {
+  const d = win ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay();
+  return { width: d.workAreaSize.width, height: d.workAreaSize.height, scale: d.scaleFactor };
+});
 ipcMain.handle('shell:openFolder', (_e, p) => shell.openPath(p));
 
 // start with Windows / open at login (same registry name the installer uses)
@@ -259,6 +263,8 @@ ipcMain.handle('m3u:import', async () => {
 // ---------- app lifecycle ----------
 app.whenReady().then(() => {
   loadConfig();
+  // no menu bar on Windows/Linux (keeps Ctrl +/- free for the app's own interface size)
+  if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
 
   // allow the page to see audio output device names and switch sound cards
   session.defaultSession.setPermissionCheckHandler(() => true);

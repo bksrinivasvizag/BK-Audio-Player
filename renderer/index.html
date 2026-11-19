@@ -109,18 +109,20 @@
         </div>
 
         <div class="out-row">
-          <i data-icon="speaker"></i>
-          <span class="out-label">Sound output</span>
-          <select id="outputSelect" title="Choose which sound card / speaker plays the audio"></select>
-          <button id="refreshDevBtn" class="icon-btn small" title="Refresh device list"><i data-icon="refresh"></i></button>
-          <span class="out-sep"></span>
-          <label class="mini" title="Playback speed (pitch stays the same)"><i data-icon="speed"></i>
+          <span class="out-dev">
+            <i data-icon="speaker"></i>
+            <span class="out-label">Sound output</span>
+            <select id="outputSelect" title="Choose which sound card / speaker plays the audio"></select>
+            <button id="refreshDevBtn" class="icon-btn small" title="Refresh device list"><i data-icon="refresh"></i></button>
+          </span>
+          <span class="out-sep" id="outSep"></span>
+          <label class="mini" id="speedMini" title="Playback speed (pitch stays the same)"><i data-icon="speed"></i>
             <select id="speedSel">
               <option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="0.9">0.9×</option><option value="1" selected>1×</option>
               <option value="1.1">1.1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option>
             </select>
           </label>
-          <label class="mini" title="Sleep timer"><i data-icon="moon"></i>
+          <label class="mini" id="sleepMini" title="Sleep timer"><i data-icon="moon"></i>
             <select id="sleepSel">
               <option value="0">Off</option><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option>
               <option value="30">30 min</option><option value="45">45 min</option><option value="60">1 hour</option><option value="90">1½ hours</option>
@@ -156,6 +158,19 @@
           <button data-theme="serene-dark"><div class="sw sw-serene-dark"><b></b><b></b></div><span>Serene Dark</span><small>Soft dark</small></button>
         </div>
 
+        <h4>Display</h4>
+        <label class="set-row">Interface size
+          <select id="uiZoom" title="Make everything smaller or larger (Ctrl + / Ctrl − / Ctrl 0)">
+            <option value="auto">Auto (fit my screen)</option>
+            <option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option>
+            <option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option>
+          </select>
+        </label>
+
+        <h4>Show / hide</h4>
+        <div id="showChecks" class="show-checks"></div>
+        <div class="set-row"><button id="showAllBtn" class="link-btn">Show everything</button></div>
+
         <h4>Sound output</h4>
         <div class="set-row"><select id="outputSelect2"></select></div>
         <label class="set-row">Pre-listen (headphones)
@@ -183,6 +198,7 @@
           <tr><td>L</td><td>Loop: off → all → one</td></tr>
           <tr><td>S</td><td>Shuffle</td></tr>
           <tr><td>F</td><td>Favourite the playing song</td></tr>
+          <tr><td><span class="mod">Ctrl</span> + / − / 0</td><td>Interface size bigger / smaller / auto</td></tr>
           <tr><td>Right-click</td><td>More options on songs and folders</td></tr>
           <tr><td><span class="mod">Ctrl</span> + F</td><td>Search</td></tr>
           <tr><td>Enter</td><td>Play the selected queue song</td></tr>

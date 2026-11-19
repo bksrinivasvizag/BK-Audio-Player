@@ -1,8 +1,10 @@
 // Safe bridge between the window and the main process
-const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const { contextBridge, ipcRenderer, webUtils, webFrame } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
   platform: process.platform,
+  setZoom: (z) => webFrame.setZoomFactor(z),
+  displayInfo: () => ipcRenderer.invoke('display:info'),
   getConfig: () => ipcRenderer.invoke('config:get'),
   setConfig: (partial) => ipcRenderer.send('config:set', partial),
   pickFolders: () => ipcRenderer.invoke('folders:pick'),

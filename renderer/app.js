@@ -14,7 +14,7 @@ const ICONS = {
   fade: '<path d="M3 6h3l4 4 4 4h7"/><path d="M17 10l4 4-4 4"/>',
   shuffle: '<path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/>',
   repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
-  repeat1: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/><path d="M11 10h1.5v5" stroke-width="2"/>',
+  repeat1: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/><path d="M10.6 10.2 12.4 9v6.2" stroke-width="2.4"/>',
   vol: '<path d="M11 5 6 9H2v6h4l5 4z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/>',
   volLow: '<path d="M11 5 6 9H2v6h4l5 4z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>',
   mute: '<path d="M11 5 6 9H2v6h4l5 4z" fill="currentColor"/><path d="M22 9l-6 6"/><path d="M16 9l6 6"/>',
@@ -89,6 +89,8 @@ const S = {
   resume: {},           // path -> seconds, for long tracks
   resumeLong: true,
   speed: 1,
+  show: {},             // key -> false when hidden in Settings > Show / hide
+  uiZoom: 'auto',
   cueDeviceId: 'default', cueVolume: 80,
   layout: { leftPct: 38, leftPctStacked: 45, foldersPct: 45 },
   shuffleHistory: [],
@@ -105,7 +107,7 @@ const save = debounce(() => {
     queue: S.queue.map(t => t.path), current: S.current, position: audio.currentTime || 0,
     loopMode: S.loopMode, shuffle: S.shuffle, volume: S.volume, muted: S.muted, theme: S.theme,
     outputDeviceId: S.outputDeviceId, fadeLen: S.fadeLen, queueDblClick: S.queueDblClick, expanded: [...S.expanded],
-    favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed,
+    favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed, show: S.show, uiZoom: S.uiZoom,
     cueDeviceId: S.cueDeviceId, cueVolume: S.cueVolume, globalShortcuts: S.globalShortcuts, layout: S.layout,
   });
 }, 300);
@@ -113,7 +115,9 @@ const save = debounce(() => {
 // ================= THEME =================
 function applyTheme(t) {
   S.theme = t;
-  $('#app').className = 'theme-' + t;
+  const app = $('#app');
+  [...app.classList].filter(c => c.startsWith('theme-')).forEach(c => app.classList.remove(c));
+  app.classList.add('theme-' + t);
   $('#themeSelect').value = t;
   document.querySelectorAll('#themeCards button').forEach(b => b.classList.toggle('on', b.dataset.theme === t));
   renderQueue(); // studio shows numbers differently
@@ -125,7 +129,7 @@ function applyTheme(t) {
 const split = $('#split'), leftBox = $('#leftBox'), foldersPane = $('#foldersPane');
 let stacked = false;
 function applyLayout() {
-  stacked = window.innerWidth < 640;
+  stacked = window.innerWidth < 480 || (window.innerWidth < 640 && window.innerHeight > window.innerWidth);
   split.classList.toggle('stacked', stacked);
   leftBox.style.flexBasis = (stacked ? S.layout.leftPctStacked : S.layout.leftPct) + '%';
   foldersPane.style.flexBasis = S.layout.foldersPct + '%';
@@ -240,9 +244,12 @@ function renderFolders() {
       <span class="tw none"></span><span class="ficon coll-ic">${icon(ic)}</span>
       <div class="t"><div>${label}</div></div><span class="count">${n}</span>
     </div>`;
-  const colls = collRow('fav', 'heartFill', 'Favourites', S.favs.length) +
-    collRow('recent', 'clock', 'Recently played', S.recent.length) +
-    collRow('most', 'chart', 'Most played', Object.keys(S.counts).length) + `<div class="coll-sep"></div>`;
+  const parts = [
+    isShown('fav') && collRow('fav', 'heartFill', 'Favourites', S.favs.length),
+    isShown('recent') && collRow('recent', 'clock', 'Recently played', S.recent.length),
+    isShown('most') && collRow('most', 'chart', 'Most played', Object.keys(S.counts).length),
+  ].filter(Boolean);
+  const colls = parts.length ? parts.join('') + `<div class="coll-sep"></div>` : '';
   if (!S.folders.length) {
     el.innerHTML = colls + `<div class="empty">No folders yet.<br>Click <b>Add</b> or drop a folder here.</div>`;
     return;
@@ -836,6 +843,9 @@ document.addEventListener('keydown', (e) => {
   const typing = e.target.matches('input[type=text], input[type=search], textarea, select');
   const mod = isMac ? e.metaKey : e.ctrlKey;
   if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); $('#searchInput').focus(); $('#searchInput').select(); return; }
+  if (mod && (e.key === '+' || e.key === '=')) { e.preventDefault(); stepZoom(1); return; }
+  if (mod && (e.key === '-' || e.key === '_')) { e.preventDefault(); stepZoom(-1); return; }
+  if (mod && e.key === '0') { e.preventDefault(); S.uiZoom = 'auto'; applyZoom(true); save(); return; }
   if (e.key === 'Escape') { hideMenu(); closeModals(); if (typing) e.target.blur(); return; }
   if (typing || !$('#settingsModal').hidden || !$('#playlistModal').hidden) return;
   switch (e.key) {
@@ -1108,6 +1118,7 @@ $('#folderList').addEventListener('contextmenu', (e) => {
       { label: 'Add all to queue', icon: 'plus', disabled: !list.length, action: () => addToQueue(list) },
       '-',
       { label: { fav: 'Clear favourites', recent: 'Clear history', most: 'Reset play counts' }[c], icon: 'trash', danger: true, disabled: !list.length, action: () => clearColl(c) },
+      { label: 'Hide from this list', icon: 'x', action: () => hidePart(c) },
     ]);
     return;
   }
@@ -1145,6 +1156,81 @@ $('#resumeLong').addEventListener('change', (e) => { S.resumeLong = e.target.che
 $('#startLogin').addEventListener('change', (e) => { api.setOpenAtLogin(e.target.checked); toast(e.target.checked ? 'Audio Player will start when you sign in' : 'Audio Player won’t start automatically'); });
 if (!isMac) $('#startLoginLabel').textContent = 'Start Audio Player when Windows starts';
 
+
+// ================= DISPLAY: interface size & what to show =================
+const ZOOMS = [0.75, 0.8, 0.85, 0.9, 1, 1.1, 1.25, 1.5];
+let autoZoomValue = 1;
+async function computeAutoZoom() {
+  try {
+    const d = await api.displayInfo();
+    // small / low-resolution screens get a slightly smaller interface so everything fits
+    autoZoomValue = (d.height < 700 || d.width < 1150) ? 0.85 : (d.height < 850 || d.width < 1400) ? 0.9 : 1;
+  } catch { autoZoomValue = 1; }
+}
+const currentZoom = () => (S.uiZoom === 'auto' ? autoZoomValue : +S.uiZoom || 1);
+function applyZoom(notify) {
+  api.setZoom?.(currentZoom());
+  $('#uiZoom').value = String(S.uiZoom);
+  if (notify) toast(`Interface size: ${Math.round(currentZoom() * 100)}%${S.uiZoom === 'auto' ? ' (auto)' : ''}`);
+  setTimeout(applyLayout, 50);
+}
+function stepZoom(dir) {
+  const z = currentZoom();
+  const next = dir > 0 ? ZOOMS.find(v => v > z + 0.001) : [...ZOOMS].reverse().find(v => v < z - 0.001);
+  if (next) { S.uiZoom = String(next); applyZoom(true); save(); }
+}
+$('#uiZoom').addEventListener('change', (e) => { S.uiZoom = e.target.value; applyZoom(true); save(); });
+
+// every part of the window that can be hidden
+const SHOW_ITEMS = [
+  ['Library list', [['fav', 'Favourites'], ['recent', 'Recently played'], ['most', 'Most played'], ['addAll', '“Add all” button'], ['rescan', 'Rescan button']]],
+  ['Songs', [['sub', 'Folder name under each song'], ['fmt', 'Format tags (MP3, FLAC…)'], ['dur', 'Song lengths in the queue'], ['acts', 'Quick buttons on hover'], ['cueBtn', 'Pre-listen buttons']]],
+  ['Queue', [['queueTools', 'Save / playlists / clear buttons']]],
+  ['Player', [['art', 'Album art'], ['favBtn', 'Favourite (♡) button'], ['times', 'Time counters'], ['shuffle', 'Shuffle'], ['loopAll', 'Loop all'], ['loopOne', 'Loop one'],
+              ['stop', 'Stop'], ['fade', 'Fade out'], ['volume', 'Volume'], ['output', 'Sound output'], ['speed', 'Speed'], ['sleep', 'Sleep timer']]],
+  ['Top bar', [['themePick', 'Theme picker']]],
+];
+const isShown = (k) => S.show[k] !== false;
+function buildShowChecks() {
+  $('#showChecks').innerHTML = SHOW_ITEMS.map(([group, items]) =>
+    `<div class="show-group">${group}</div>` +
+    items.map(([k, label]) => `<label><input type="checkbox" data-show="${k}" ${isShown(k) ? 'checked' : ''}> ${esc(label)}</label>`).join('')).join('');
+}
+function applyShow() {
+  const app = $('#app');
+  for (const [, items] of SHOW_ITEMS) for (const [k] of items) app.classList.toggle('hide-' + k, !isShown(k));
+  if (!isShown('speed') && S.speed !== 1) setSpeed(1, false);   // hidden speed control = normal speed
+  if (!isShown('sleep') && S.sleep) setSleep('0');               // hidden sleep timer = off
+  if (S.scope?.coll && !isShown(S.scope.coll)) S.scope = null;
+  document.querySelectorAll('#showChecks input[data-show]').forEach(cb => { cb.checked = isShown(cb.dataset.show); });
+}
+$('#showChecks').addEventListener('change', (e) => {
+  const k = e.target.dataset.show; if (!k) return;
+  if (e.target.checked) delete S.show[k]; else S.show[k] = false;
+  applyShow(); renderFolders(); renderResults(); save();
+});
+$('#showAllBtn').onclick = () => { S.show = {}; applyShow(); renderFolders(); renderResults(); save(); toast('Everything is shown again'); };
+buildShowChecks();
+
+// right-click a control → "Hide"
+const HIDE_TARGETS = [['.theme-pick', 'themePick'], ['#addAllBtn', 'addAll'], ['#rescanBtn', 'rescan'], ['.queue-pane .hdr-actions', 'queueTools'],
+  ['.art', 'art'], ['#favBtn', 'favBtn'], ['.seek-row .time', 'times'], ['#shuffleBtn', 'shuffle'], ['#loopAllBtn', 'loopAll'], ['#loopOneBtn', 'loopOne'],
+  ['#stopBtn', 'stop'], ['#fadeBtn', 'fade'], ['.vol-g', 'volume'], ['.out-dev', 'output'], ['#speedMini', 'speed'], ['#sleepMini', 'sleep']];
+const showLabel = (k) => SHOW_ITEMS.flatMap(g => g[1]).find(([kk]) => kk === k)?.[1] || k;
+function hidePart(k) {
+  S.show[k] = false; applyShow(); renderFolders(); renderResults(); save();
+  toast(`“${showLabel(k)}” hidden — bring it back in Settings › Show / hide`);
+}
+document.addEventListener('contextmenu', (e) => {
+  if (e.defaultPrevented) return;            // songs / folders have their own menus
+  const hit = HIDE_TARGETS.find(([sel]) => e.target.closest(sel));
+  if (!hit) return;
+  showMenu(e, [
+    { label: `Hide “${showLabel(hit[1])}”`, icon: 'x', action: () => hidePart(hit[1]) },
+    { label: 'Show / hide settings…', icon: 'gear', action: () => { refreshDevices(); openModal('#settingsModal'); } },
+  ]);
+});
+
 // ================= OS DRAG & DROP (folders / files) =================
 let dragDepth = 0;
 const isExternal = (e) => !drag && [...(e.dataTransfer?.types || [])].includes('Files');
@@ -1174,7 +1260,11 @@ window.addEventListener('drop', async (e) => {
   S.counts = cfg.counts && typeof cfg.counts === 'object' ? cfg.counts : {};
   S.resume = cfg.resume && typeof cfg.resume === 'object' ? cfg.resume : {};
   S.resumeLong = cfg.resumeLong !== false; $('#resumeLong').checked = S.resumeLong;
+  S.show = {}; for (const [k, v] of Object.entries(cfg.show || {})) if (v === false) S.show[k] = false;
+  S.uiZoom = cfg.uiZoom || 'auto';
+  await computeAutoZoom(); applyZoom(false);
   setSpeed(cfg.speed || 1, false);
+  applyShow();
   S.cueDeviceId = cfg.cueDeviceId || 'default';
   S.cueVolume = cfg.cueVolume ?? 80; applyCueVolume();
   S.globalShortcuts = cfg.globalShortcuts !== false; $('#globalKeys').checked = S.globalShortcuts;

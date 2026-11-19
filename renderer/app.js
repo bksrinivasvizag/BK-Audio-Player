@@ -1275,7 +1275,8 @@ function fitControls() {
   ctrlEl.classList.remove('fit-1', 'fit-2', 'fit-3');
   const over = () => btnRow.scrollWidth > btnRow.clientWidth + 1 ||
     [...btnRow.children].some(g => g.scrollWidth > g.clientWidth + 1);
-  for (const c of ['fit-1', 'fit-2', 'fit-3']) { if (!over()) break; ctrlEl.classList.add(c); }
+  // fold away in this order: text labels → two rows → (only if still too narrow) Stop & Fade buttons
+  for (const c of ['fit-1', 'fit-3', 'fit-2']) { if (!over()) break; ctrlEl.classList.add(c); }
 }
 new ResizeObserver(() => requestAnimationFrame(fitControls)).observe(ctrlEl);
 

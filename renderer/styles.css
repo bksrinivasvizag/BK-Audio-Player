@@ -356,6 +356,11 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .ctrl.fit-3 .mode-g, .ctrl.fit-3 .vol-g { flex: 1 1 auto; }
 @container (max-width: 380px) {
   .cue-vol, .cue-time, .out-sep { display: none; }
+  /* narrow player: sound output gets its own line, speed + sleep go below it */
+  .out-row { flex-wrap: wrap; row-gap: 6px; }
+  .out-dev { flex: 1 1 100%; }
+  .mini { flex: 1 1 auto; }
+  .mini select { max-width: none; flex: 1 1 auto !important; }
 }
 
 /* ===== Settings: show / hide ===== */
@@ -363,7 +368,7 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .show-group { grid-column: 1 / -1; color: var(--muted); font-size: 12px; margin-top: 6px; }
 .show-checks label { display: flex; align-items: center; gap: 7px; cursor: pointer; padding: 2px 0; }
 .link-btn { background: none !important; padding: 2px 0 !important; color: var(--accent) !important; font-size: 12px; }
-.out-dev { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.out-dev { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; overflow: hidden; }
 
 /* ===== hidden parts (Settings > Show / hide) ===== */
 #app.hide-themePick .theme-pick,

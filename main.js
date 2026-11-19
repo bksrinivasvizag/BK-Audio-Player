@@ -210,6 +210,24 @@ ipcMain.handle('display:info', () => {
 });
 ipcMain.handle('main:show', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
 ipcMain.handle('main:minimize', () => { if (win) win.minimize(); });
+// fold / unfold the library panel: the window gets smaller or bigger on the library's side only,
+// so the queue + player box keeps its size and stays where it is on the screen
+ipcMain.handle('main:resizeBy', (_e, axis, d) => {
+  if (!win || win.isDestroyed() || win.isMaximized() || win.isFullScreen() || !Number.isFinite(d) || !d) return 0;
+  const b = win.getBounds();
+  const wa = screen.getDisplayMatching(b).workArea;
+  const [minW, minH] = win.getMinimumSize();
+  if (axis === 'y') {
+    const h = Math.max(minH, Math.min(Math.max(wa.height, b.height), b.height + Math.round(d)));
+    const y = Math.max(wa.y, b.y + b.height - h);                  // keep the bottom edge where it is
+    win.setBounds({ x: b.x, y, width: b.width, height: h });
+    return win.getBounds().height - b.height;
+  }
+  const w = Math.max(minW, Math.min(Math.max(wa.width, b.width), b.width + Math.round(d)));
+  const x = Math.max(wa.x, b.x + b.width - w);                     // keep the right edge where it is
+  win.setBounds({ x, y: b.y, width: w, height: b.height });
+  return win.getBounds().width - b.width;
+});
 
 // remote control (Stream Deck / phone)
 const remote = require('./remote');

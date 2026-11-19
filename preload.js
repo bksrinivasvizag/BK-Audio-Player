@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('api', {
   onCommand: (cb) => ipcRenderer.on('command', (_e, cmd, arg) => cb(cmd, arg)),
   showMain: () => ipcRenderer.invoke('main:show'),
   minimizeMain: () => ipcRenderer.invoke('main:minimize'),
+  resizeMainBy: (axis, d) => ipcRenderer.invoke('main:resizeBy', axis, d),
   remote: {
     get: () => ipcRenderer.invoke('remote:get'),
     set: (opts) => ipcRenderer.invoke('remote:set', opts),

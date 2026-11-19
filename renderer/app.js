@@ -149,8 +149,25 @@ function applyTheme(t) {
 // ================= LAYOUT / SPLITTERS =================
 const split = $('#split'), leftBox = $('#leftBox'), foldersPane = $('#foldersPane');
 let stacked = false;
+// While the library is folded away the window is made smaller by exactly the library's size, so the
+// queue + player box keeps its size. Everything else must look as before, so the folded part still counts.
+function viewSize() {
+  const L = S.layout, extra = L.leftHidden ? (L.leftShrink || 0) / currentZoom() : 0;
+  return { w: innerWidth + (L.leftAxis === 'y' ? 0 : extra), h: innerHeight + (L.leftAxis === 'y' ? extra : 0) };
+}
+// window-size classes (used by styles.css instead of @media, so the folded library still counts)
+function setViewClasses(box, w, h) {
+  if (!box) return;
+  box.classList.toggle('vw1000', w <= 1000);
+  box.classList.toggle('vw760', w <= 760);
+  box.classList.toggle('vw520', w <= 520);
+  box.classList.toggle('vh520', h <= 520);
+  box.classList.toggle('cmp', w <= 900 || h <= 680);
+}
 function applyLayout() {
-  stacked = window.innerWidth < 480 || (window.innerWidth < 640 && window.innerHeight > window.innerWidth);
+  const L = S.layout, { w, h } = viewSize();
+  setViewClasses($('#app'), w, h);
+  stacked = (L.leftHidden && typeof L.hiddenStacked === 'boolean') ? L.hiddenStacked : (w < 480 || (w < 640 && h > w));
   split.classList.toggle('stacked', stacked);
   leftBox.style.flexBasis = (stacked ? S.layout.leftPctStacked : S.layout.leftPct) + '%';
   foldersPane.style.flexBasis = S.layout.foldersPct + '%';
@@ -158,6 +175,7 @@ function applyLayout() {
 function dragSplitter(el, onMove, cursorClass) {
   el.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || e.target.closest('.split-arrow')) return;   // the arrow button is clicked, not dragged
+    if (el.id === 'mainSplitter' && S.layout.leftHidden) return;        // nothing to resize while the library is folded
     e.preventDefault();
     el.setPointerCapture(e.pointerId);
     el.classList.add('drag');
@@ -192,7 +210,7 @@ dragSplitter($('#leftSplitter'), (ev) => {
   S.layout.foldersPct = clamp((ev.clientY - r.top) / r.height * 100, min, 100 - Math.max(min, 130 / r.height * 100));
   applyLayout();
 }, 'resizing-row');
-$('#mainSplitter').addEventListener('dblclick', () => { S.layout.leftPct = 38; S.layout.leftPctStacked = 45; applyLayout(); save(); });
+$('#mainSplitter').addEventListener('dblclick', () => { if (S.layout.leftHidden) return; S.layout.leftPct = 38; S.layout.leftPctStacked = 45; applyLayout(); save(); });
 $('#leftSplitter').addEventListener('dblclick', () => { S.layout.foldersPct = 45; applyLayout(); save(); });
 window.addEventListener('resize', applyLayout);
 
@@ -1021,8 +1039,10 @@ document.addEventListener('keydown', (e) => {
   if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); setLeftHidden(!S.layout.leftHidden, true); return; }
   if (mod && e.key.toLowerCase() === 'f') {
     e.preventDefault();
-    if (S.layout.leftHidden || S.layout.resultsCollapsed) { S.layout.leftHidden = false; S.layout.resultsCollapsed = false; applyPanels(); save(); }
-    setTimeout(() => { $('#searchInput').focus(); $('#searchInput').select(); }, 30);
+    if (S.layout.resultsCollapsed) setSection('results', false);
+    const wasHidden = S.layout.leftHidden;
+    if (wasHidden) setLeftHidden(false);
+    setTimeout(() => { $('#searchInput').focus(); $('#searchInput').select(); }, wasHidden ? 250 : 30);
     return;
   }
   if (mod && e.shiftKey && (e.key === '+' || e.key === '=')) { e.preventDefault(); stepText(1); return; }
@@ -1467,6 +1487,7 @@ function syncSettingsTheme() {
   if (box) {
     box.className = [...$('#app').classList].filter(c => c.startsWith('theme-')).join(' ') + ' settings-window';
     box.style.setProperty('--fs', S.textSize);
+    setViewClasses(box, settingsWin.innerWidth, settingsWin.innerHeight);
   }
 }
 function settingsClosed() {
@@ -1497,6 +1518,7 @@ function openSettings() {
     try { S.settingsBounds = { x: win.screenX, y: win.screenY, w: win.outerWidth, h: win.outerHeight }; save(); } catch {}
   };
   win.addEventListener('resize', debounce(remember, 400));
+  win.addEventListener('resize', () => setViewClasses(d.getElementById('app'), win.innerWidth, win.innerHeight));
   win.addEventListener('beforeunload', () => { remember(); settingsClosed(); });
   settingsWatch = setInterval(() => { if (win.closed) settingsClosed(); else remember(); }, 1500);
 }
@@ -1689,6 +1711,7 @@ function openMini() {
     </div></body></html>`);
   d.close();
   syncMiniTheme();
+  win.addEventListener('resize', () => setViewClasses(miniEl('app'), win.innerWidth, win.innerHeight));
   miniEl('mPrev').onclick = prev;
   miniEl('mNext').onclick = () => next(false);
   miniEl('mPlay').onclick = togglePlay;
@@ -1709,6 +1732,7 @@ function syncMiniTheme() {
   const box = miniEl('app'); if (!box) return;
   box.className = [...$('#app').classList].filter(c => c.startsWith('theme-')).join(' ') + ' mini-window';
   box.style.setProperty('--fs', S.textSize);
+  if (miniWin && !miniWin.closed) setViewClasses(box, miniWin.innerWidth, miniWin.innerHeight);
 }
 function updateMini(full) {
   if (!miniWin || miniWin.closed) return;
@@ -1781,7 +1805,7 @@ $('#remoteNewKey').onclick = () => setRemote({ newKey: true, on: $('#remoteOn').
 
 
 // ================= HIDE / SHOW THE LIBRARY PANEL & FOLD ITS SECTIONS =================
-function applyPanels() {
+function applyPanels(sync) {
   const L = S.layout, app = $('#app');
   app.classList.toggle('left-hidden', !!L.leftHidden);
   app.classList.toggle('folders-collapsed', !!L.foldersCollapsed);
@@ -1794,12 +1818,78 @@ function applyPanels() {
   $('#pResults').checked = !L.resultsCollapsed;
   document.querySelector('[data-collapse="folders"]').title = L.foldersCollapsed ? 'Show the library folders' : 'Fold away the library folders';
   document.querySelector('[data-collapse="results"]').title = L.resultsCollapsed ? 'Show the song list' : 'Fold away the song list';
-  requestAnimationFrame(() => { applyLayout(); fitControls(); });
+  $('#splitArrow').title = (L.leftHidden ? 'Show' : 'Hide') + ' the library panel (Ctrl+B)';
+  $('#mainSplitter').title = L.leftHidden ? '' : 'Drag to resize';
+  if (sync) { applyLayout(); fitControls(); }
+  else requestAnimationFrame(() => { applyLayout(); fitControls(); });
 }
-function setLeftHidden(hidden, notify) {
-  S.layout.leftHidden = !!hidden;
-  applyPanels(); save();
-  if (notify) toast(hidden ? 'Library panel hidden — click “Library” or press Ctrl+B to bring it back' : 'Library panel shown');
+// resolves after the window has finished a resize (or shortly, if it didn't change)
+const nextResize = () => new Promise((res) => {
+  let done = false; const fin = () => { if (!done) { done = true; res(); } };
+  window.addEventListener('resize', () => requestAnimationFrame(fin), { once: true });
+  setTimeout(fin, 400);
+});
+// Fold the library away / bring it back. Only the library changes: the window shrinks or grows on the
+// library's side, so the queue + player box keeps its size and stays in the same place on the screen.
+// (A maximised or full-screen window can't change size, so there the queue simply takes the space.)
+let panelBusy = false;
+async function setLeftHidden(hidden, notify) {
+  hidden = !!hidden;
+  const L = S.layout, rb = $('#rightBox');
+  if (hidden === !!L.leftHidden) { applyPanels(); return; }
+  if (panelBusy) return;
+  panelBusy = true;
+  try {
+    const z = currentZoom();
+    if (hidden) {
+      const axis = stacked ? 'y' : 'x';
+      const before = rb.getBoundingClientRect();
+      L.leftHidden = true; L.hiddenStacked = stacked; L.leftAxis = axis; L.leftShrink = 0;
+      applyPanels(true);
+      const after = rb.getBoundingClientRect();
+      const grew = axis === 'y' ? after.height - before.height : after.width - before.width;
+      if (grew > 0.5) {
+        const want = Math.round(grew * z);
+        L.leftShrink = want;                      // counted from now on, so nothing else changes while the window shrinks
+        const resized = nextResize();
+        const got = -(await api.resizeMainBy(axis, -want)) || 0;
+        if (got) await resized;
+        L.leftShrink = Math.max(0, got);
+        applyLayout(); fitControls();
+      }
+    } else {
+      const axis = L.leftAxis || 'x';
+      const keep = rb.getBoundingClientRect();   // the queue box exactly as it is now
+      const grow = L.leftShrink || 0;
+      L.leftShrink = 0;
+      let got = 0;
+      if (grow > 0) {
+        const resized = nextResize();
+        got = (await api.resizeMainBy(axis, grow)) || 0;
+        if (got) await resized;
+      }
+      L.leftHidden = false;
+      applyPanels(true);
+      // the library gets the space the window grew by, the queue box stays the same size
+      if (got > 0 && (axis === 'y') === stacked) {
+        const now = rb.getBoundingClientRect(), lb = leftBox.getBoundingClientRect();
+        const diff = axis === 'y' ? now.height - keep.height : now.width - keep.width;
+        if (Math.abs(diff) > 0.5) {
+          const cs = getComputedStyle(split);
+          const inner = axis === 'y' ? split.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)
+                                     : split.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+          const px = (axis === 'y' ? lb.height : lb.width) + diff;
+          if (axis === 'y') S.layout.leftPctStacked = clamp(px / inner * 100, 120 / inner * 100, 100 - 120 / inner * 100);
+          else S.layout.leftPct = clamp(px / inner * 100, 220 / inner * 100, 100 - Math.max(220, 300) / inner * 100);
+          applyLayout(); fitControls();
+        }
+      }
+    }
+  } finally {
+    panelBusy = false;
+    save();
+  }
+  if (notify) toast(hidden ? 'Library panel hidden — click the arrow, “Library” or press Ctrl+B to bring it back' : 'Library panel shown');
 }
 function setSection(which, collapsed) {
   S.layout[which === 'folders' ? 'foldersCollapsed' : 'resultsCollapsed'] = !!collapsed;
@@ -1808,7 +1898,7 @@ function setSection(which, collapsed) {
 const toggleSection = (which) => setSection(which, !S.layout[which === 'folders' ? 'foldersCollapsed' : 'resultsCollapsed']);
 $('#libBtn').onclick = () => setLeftHidden(!S.layout.leftHidden, true);
 $('#libTab').onclick = () => setLeftHidden(false, false);
-$('#splitArrow').onclick = (e) => { e.stopPropagation(); setLeftHidden(true, false); };
+$('#splitArrow').onclick = (e) => { e.stopPropagation(); setLeftHidden(!S.layout.leftHidden, false); };
 $('#splitArrow').addEventListener('dblclick', (e) => e.stopPropagation());   // don't reset the panel sizes
 document.querySelectorAll('[data-collapse]').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); toggleSection(b.dataset.collapse); }));
 document.querySelectorAll('[data-collapse-title]').forEach(t => t.addEventListener('dblclick', (e) => {

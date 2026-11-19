@@ -314,46 +314,48 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .ctx button:disabled { opacity: .4; cursor: default; }
 .ctx button.danger, .ctx button.danger i { color: #ff6b6b; }
 .ctx-sep { height: 1px; background: var(--border); margin: 4px 6px; }
-@media (max-width: 520px) { .cue-vol, .cue-time, .out-sep { display: none; } }
+/* window 520px wide or less (the app sets vw520; the folded library counts as width) */
+:where(#app.vw520) .cue-vol, :where(#app.vw520) .cue-time, :where(#app.vw520) .out-sep { display: none; }
+
 
 .mini select { max-width: 96px; flex: 0 1 auto !important; min-width: 0 !important; }
 .mini[hidden], .out-sep[hidden] { display: none !important; }
 
 /* ================= SMALL / LOW-RESOLUTION SCREENS ================= */
-@media (max-width: 1000px) {
-  .out-label { display: none; }
-  .sleep-left { display: none; }
-}
-@media (max-height: 680px), (max-width: 900px) {
-  #app { --gap: 8px; --pad: 8px; }
-  .toolbar { padding: 3px 10px; }
-  .toolbar .icon-btn { width: 26px; height: 26px; }
-  .theme-pick select { padding: 2px 4px; font-size: calc(12px * var(--fs)); }
-  #app .hdr { min-height: 32px; padding: 3px 6px 3px 12px; }
-  #app .row { min-height: 30px; padding-top: 3px; padding-bottom: 3px; }
-  #app .row.subf, #app .row.coll { min-height: 26px; padding-top: 2px; padding-bottom: 2px; }
-  .list { padding: 2px 4px; }
-  .search { margin: 6px; }
-  .search input { padding: 6px 0; }
-  .ctrl { padding: 8px 12px; }
-  .np { margin-bottom: 4px; gap: 10px; }
-  .art { width: 34px; height: 34px; }
-  .art i { width: 16px; height: 16px; }
-  .np-title { font-size: calc(13px * var(--fs)); }
-  .play { width: 38px; height: 38px; margin: 0 2px; }
-  .transport .icon-btn { width: 30px; height: 30px; }
-  .btn-row { margin-top: 4px; gap: 4px; }
-  .mode-btn { padding: 4px 6px; }
-  .out-row { margin-top: 6px; padding-top: 6px; gap: 6px; }
-  .cue-row { margin-top: 6px; padding: 4px 6px; }
-}
-@media (max-height: 520px) {
-  .art, .np .sub { display: none; }
-  .np { margin-bottom: 2px; }
-}
-@media (max-width: 760px) {
-  .theme-pick span { display: none; }
-}
+/* window 1000px wide or less (vw1000) */
+:where(#app.vw1000) .out-label { display: none; }
+:where(#app.vw1000) .sleep-left { display: none; }
+
+/* small window: 680px high or less, or 900px wide or less (cmp) */
+#app:where(.cmp) { --gap: 8px; --pad: 8px; }
+:where(#app.cmp) .toolbar { padding: 3px 10px; }
+:where(#app.cmp) .toolbar .icon-btn { width: 26px; height: 26px; }
+:where(#app.cmp) .theme-pick select { padding: 2px 4px; font-size: calc(12px * var(--fs)); }
+#app:where(.cmp) .hdr { min-height: 32px; padding: 3px 6px 3px 12px; }
+#app:where(.cmp) .row { min-height: 30px; padding-top: 3px; padding-bottom: 3px; }
+#app:where(.cmp) .row.subf, #app:where(.cmp) .row.coll { min-height: 26px; padding-top: 2px; padding-bottom: 2px; }
+:where(#app.cmp) .list { padding: 2px 4px; }
+:where(#app.cmp) .search { margin: 6px; }
+:where(#app.cmp) .search input { padding: 6px 0; }
+:where(#app.cmp) .ctrl { padding: 8px 12px; }
+:where(#app.cmp) .np { margin-bottom: 4px; gap: 10px; }
+:where(#app.cmp) .art { width: 34px; height: 34px; }
+:where(#app.cmp) .art i { width: 16px; height: 16px; }
+:where(#app.cmp) .np-title { font-size: calc(13px * var(--fs)); }
+:where(#app.cmp) .play { width: 38px; height: 38px; margin: 0 2px; }
+:where(#app.cmp) .transport .icon-btn { width: 30px; height: 30px; }
+:where(#app.cmp) .btn-row { margin-top: 4px; gap: 4px; }
+:where(#app.cmp) .mode-btn { padding: 4px 6px; }
+:where(#app.cmp) .out-row { margin-top: 6px; padding-top: 6px; gap: 6px; }
+:where(#app.cmp) .cue-row { margin-top: 6px; padding: 4px 6px; }
+
+/* window 520px high or less (vh520) */
+:where(#app.vh520) .art, :where(#app.vh520) .np .sub { display: none; }
+:where(#app.vh520) .np { margin-bottom: 2px; }
+
+/* window 760px wide or less (vw760) */
+:where(#app.vw760) .theme-pick span { display: none; }
+
 /* player controls: the app measures the real free space and only folds things away when they don't fit */
 .ctrl { container-type: inline-size; }
 .mode-g, .vol-g { overflow: hidden; }
@@ -474,14 +476,16 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 @media (max-width: 360px) { .mini-art { display: none; } }
 
 /* ===== hide / fold the library panel ===== */
-#app.left-hidden #leftBox, #app.left-hidden #mainSplitter { display: none !important; }
-.lib-tab { display: none; flex: none; align-items: center; justify-content: center; gap: 6px; width: 24px; margin-right: var(--gap);
+#app.left-hidden #leftBox { display: none !important; }
+#app.left-hidden #mainSplitter { cursor: default; }
+#app.left-hidden #mainSplitter::after { display: none; }
+.lib-tab { display: none; flex: none; align-items: center; justify-content: center; gap: 6px; width: 24px; margin-right: 0;
   border-radius: var(--radius); background: var(--panel); border: 1px solid var(--border); color: var(--muted);
   font-size: calc(11px * var(--fs)); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; writing-mode: vertical-rl; cursor: pointer; }
 .lib-tab:hover { color: var(--accent); border-color: var(--accent); }
 .lib-tab i { width: 12px; height: 12px; transform: rotate(90deg); }
 #app.left-hidden .lib-tab { display: flex; }
-.split.stacked .lib-tab { width: auto; height: 26px; margin: 0 0 var(--gap) 0; writing-mode: horizontal-tb; }
+.split.stacked .lib-tab { width: auto; height: 26px; margin: 0; writing-mode: horizontal-tb; }
 .split.stacked .lib-tab i { transform: rotate(90deg); }
 
 .collapse-btn { margin-left: -8px; margin-right: -2px; }
@@ -508,4 +512,6 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .split.stacked > .splitter.v .split-arrow { width: 34px; height: 18px; }
 .split.stacked > .splitter.v .split-arrow i { transform: rotate(-90deg); }        /* ▴ : fold the library up */
 .splitter.v:has(.split-arrow:hover)::after { opacity: 0; }                          /* hide the drag line while on the arrow */
+#app.left-hidden .split-arrow i { transform: none; }                                /* ▸ : bring the library back */
+#app.left-hidden .split.stacked > .splitter.v .split-arrow i { transform: rotate(90deg); }   /* ▾ */
 #app.hide-splitArrow .split-arrow { display: none !important; }

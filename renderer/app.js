@@ -92,6 +92,7 @@ const S = {
   resumeLong: true,
   speed: 1,
   timeMode: 'left',
+  textSize: 1,
   show: {},             // key -> false when hidden in Settings > Show / hide
   uiZoom: 'auto',
   cueDeviceId: 'default', cueVolume: 80,
@@ -112,7 +113,7 @@ function saveNow() {
     queue: S.queue.map(t => t.path), current: S.current, position: audio.currentTime || 0,
     loopMode: S.loopMode, shuffle: S.shuffle, volume: S.volume, muted: S.muted, theme: S.theme,
     outputDeviceId: S.outputDeviceId, fadeLen: S.fadeLen, queueDblClick: S.queueDblClick, expanded: [...S.expanded],
-    favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed, timeMode: S.timeMode, show: S.show, uiZoom: S.uiZoom, settingsBounds: S.settingsBounds,
+    favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed, timeMode: S.timeMode, textSize: S.textSize, show: S.show, uiZoom: S.uiZoom, settingsBounds: S.settingsBounds,
     cueDeviceId: S.cueDeviceId, cueVolume: S.cueVolume, globalShortcuts: S.globalShortcuts, layout: S.layout,
   });
 }
@@ -922,6 +923,8 @@ document.addEventListener('keydown', (e) => {
   const typing = e.target.matches('input[type=text], input[type=search], textarea, select');
   const mod = isMac ? e.metaKey : e.ctrlKey;
   if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); $('#searchInput').focus(); $('#searchInput').select(); return; }
+  if (mod && e.shiftKey && (e.key === '+' || e.key === '=')) { e.preventDefault(); stepText(1); return; }
+  if (mod && e.shiftKey && (e.key === '_' || e.key === '-')) { e.preventDefault(); stepText(-1); return; }
   if (mod && (e.key === '+' || e.key === '=')) { e.preventDefault(); stepZoom(1); return; }
   if (mod && (e.key === '-' || e.key === '_')) { e.preventDefault(); stepZoom(-1); return; }
   if (mod && e.key === '0') { e.preventDefault(); S.uiZoom = 'auto'; applyZoom(true); save(); return; }
@@ -1344,7 +1347,10 @@ let settingsWatch = null;
 function syncSettingsTheme() {
   if (!settingsWin || settingsWin.closed) return;
   const box = settingsWin.document.getElementById('app');
-  if (box) box.className = [...$('#app').classList].filter(c => c.startsWith('theme-')).join(' ') + ' settings-window';
+  if (box) {
+    box.className = [...$('#app').classList].filter(c => c.startsWith('theme-')).join(' ') + ' settings-window';
+    box.style.setProperty('--fs', S.textSize);
+  }
 }
 function settingsClosed() {
   clearInterval(settingsWatch); settingsWatch = null;
@@ -1379,6 +1385,26 @@ function openSettings() {
 }
 window.addEventListener('beforeunload', () => { if (settingsWin && !settingsWin.closed) settingsWin.close(); });
 
+
+// ================= TEXT SIZE (only the text — buttons & layout stay the same) =================
+const TEXT_SIZES = [0.9, 1, 1.15, 1.3, 1.5];
+function setTextSize(v, notify) {
+  S.textSize = TEXT_SIZES.includes(+v) ? +v : 1;
+  $('#app').style.setProperty('--fs', S.textSize);
+  $('#textSize').value = String(S.textSize);
+  syncSettingsTheme();
+  requestAnimationFrame(() => { fitControls(); applyLayout(); });
+  if (notify) { toast(`Text size: ${$('#textSize').selectedOptions[0]?.textContent || S.textSize}`); save(); }
+}
+function stepText(dir) {
+  const i = TEXT_SIZES.indexOf(S.textSize);
+  const j = clamp((i < 0 ? 1 : i) + dir, 0, TEXT_SIZES.length - 1);
+  if (TEXT_SIZES[j] !== S.textSize) setTextSize(TEXT_SIZES[j], true);
+}
+$('#textSize').addEventListener('change', (e) => setTextSize(e.target.value, true));
+$('#textSmaller').onclick = () => stepText(-1);
+$('#textBigger').onclick = () => stepText(1);
+
 // ================= OS DRAG & DROP (folders / files) =================
 let dragDepth = 0;
 const isExternal = (e) => !drag && [...(e.dataTransfer?.types || [])].includes('Files');
@@ -1411,6 +1437,7 @@ const appReady = (async function init() {
   S.show = {}; for (const [k, v] of Object.entries(cfg.show || {})) if (v === false) S.show[k] = false;
   S.uiZoom = cfg.uiZoom || 'auto';
   setTimeMode(cfg.timeMode || 'left');
+  setTextSize(cfg.textSize || 1);
   S.settingsBounds = cfg.settingsBounds || null;
   await computeAutoZoom(); applyZoom(false);
   setSpeed(cfg.speed || 1, false);

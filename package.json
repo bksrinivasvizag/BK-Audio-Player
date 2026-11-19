@@ -1,7 +1,7 @@
 {
   "name": "audio-player",
   "productName": "Audio Player",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "description": "Desktop audio player for Windows and macOS with folder library, search, queue, themes and sound-card selection",
   "main": "main.js",
   "scripts": {

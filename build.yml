@@ -1,0 +1,97 @@
+# Builds BK Audio Player for Windows and macOS on GitHub's computers
+# and publishes the files on the repository's Releases page.
+#
+#   Actions tab → "Build BK Audio Player" → Run workflow   (or push a tag like v1.4.1)
+#   → the Releases page gets "BK Audio Player <version>" with direct downloads:
+#       BK-Audio-Player-Setup-<version>.exe      Windows installer
+#       BK-Audio-Player-Portable-<version>.exe   Windows, runs without installing
+#       BK-Audio-Player-<version>-x64.dmg        Mac with Intel chip
+#       BK-Audio-Player-<version>-arm64.dmg      Mac with Apple chip (M1 and newer)
+name: Build BK Audio Player
+
+on:
+  push:
+    tags: ['v*', '[0-9]*']
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Publish on the Releases page'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            args: --win
+          - os: macos-latest
+            args: --mac --x64 --arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install
+        run: npm install
+
+      - name: Build
+        run: npx electron-builder ${{ matrix.args }} --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false   # no code-signing certificate
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audio-player-${{ runner.os }}
+          path: |
+            dist/*.exe
+            dist/*.dmg
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.release != 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: v
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Files to publish
+        run: ls -la artifacts
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.v.outputs.version }}
+          name: BK Audio Player ${{ steps.v.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          files: artifacts/*
+          body: |
+            ## Download
+
+            | Computer | File |
+            |---|---|
+            | **Windows** (install) | `BK-Audio-Player-Setup-${{ steps.v.outputs.version }}.exe` |
+            | **Windows** (portable, no install) | `BK-Audio-Player-Portable-${{ steps.v.outputs.version }}.exe` |
+            | **Mac with Apple chip** (M1 and newer) | `BK-Audio-Player-${{ steps.v.outputs.version }}-arm64.dmg` |
+            | **Mac with Intel chip** | `BK-Audio-Player-${{ steps.v.outputs.version }}-x64.dmg` |
+
+            **Windows:** close BK Audio Player, run the Setup file. If "Windows protected your PC" appears, click *More info → Run anyway*. Your library and settings are kept.
+
+            **Mac:** open the .dmg and drag BK Audio Player to Applications. The first time, if macOS says the app is damaged, run in Terminal: `xattr -cr "/Applications/BK Audio Player.app"`

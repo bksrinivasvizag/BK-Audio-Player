@@ -92,7 +92,6 @@ const S = {
   globalShortcuts: true,
   scope: null,          // {root, key} — library folder (key '') or subfolder (key 'A/B') to browse
   expanded: new Set(),  // open folders in the tree: 'root|key'
-  queueDblClick: 'top', // 'top' = play and move to top, 'inplace' = play where it is
   favs: [],             // favourite tracks (newest first)
   recent: [],           // [{track, ts}] recently played (newest first)
   counts: {},           // path -> {track, n, last} play counts
@@ -125,7 +124,7 @@ function saveNow() {
     folders: S.folders.map(f => ({ path: f.path, enabled: f.enabled })),
     queue: S.queue.map(t => t.path), current: S.current, position: audio.currentTime || 0,
     loopMode: S.loopMode, shuffle: S.shuffle, volume: S.volume, muted: S.muted, theme: S.theme,
-    outputDeviceId: S.outputDeviceId, fadeLen: S.fadeLen, queueDblClick: S.queueDblClick, expanded: [...S.expanded],
+    outputDeviceId: S.outputDeviceId, fadeLen: S.fadeLen, expanded: [...S.expanded],
     favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed, timeMode: S.timeMode, textSize: S.textSize, stopEach: S.stopEach, transition: S.transition, leveling: S.leveling, miniMinimize: S.miniMinimize, miniBounds: S.miniBounds, show: S.show, uiZoom: S.uiZoom, settingsBounds: S.settingsBounds,
     cueDeviceId: S.cueDeviceId, cueVolume: S.cueVolume, globalShortcuts: S.globalShortcuts, layout: S.layout,
   });
@@ -458,7 +457,7 @@ function addToQueue(tracks, at) {
 }
 function playNow(t) {
   t = { ...t };
-  const at = S.queueDblClick === 'top' ? 0 : (S.current >= 0 ? S.current + 1 : S.queue.length);
+  const at = S.current >= 0 ? S.current + 1 : S.queue.length;   // goes right after the playing song
   S.queue.splice(at, 0, t);
   renderQueue(); probeDurations();
   playIndex(at);
@@ -510,18 +509,11 @@ $('#queueList').addEventListener('click', (e) => {
   qList.querySelectorAll('.q.sel').forEach(r => r.classList.remove('sel'));
   row.classList.add('sel');
 });
-// double-click in the queue: play it (and, by default, move it to the top of the queue)
+// double-click in the queue: play that song where it is (the order of the queue does not change)
 function playFromQueue(i) {
   if (!Number.isInteger(i) || i < 0 || i >= S.queue.length) return;
-  if (S.queueDblClick === 'top' && i > 0) {
-    const [t] = S.queue.splice(i, 1);
-    S.queue.unshift(t);
-    S.shuffleHistory = [];
-    i = 0;
-  }
   S.selected = i;
   playIndex(i);
-  if (i === 0) qList.scrollTop = 0;
 }
 $('#queueList').addEventListener('dblclick', (e) => {
   const row = e.target.closest('.q'); if (!row || e.target.closest('[data-act]')) return;
@@ -1016,7 +1008,6 @@ $('#settingsBtn').onclick = () => openSettings();
 $('#themeSelect').addEventListener('change', (e) => applyTheme(e.target.value));
 $('#themeCards').addEventListener('click', (e) => { const b = e.target.closest('[data-theme]'); if (b) applyTheme(b.dataset.theme); });
 $('#fadeLen').addEventListener('change', (e) => { S.fadeLen = +e.target.value; save(); });
-$('#dblMode').addEventListener('change', (e) => { S.queueDblClick = e.target.value; save(); });
 $('#globalKeys').addEventListener('change', (e) => { S.globalShortcuts = e.target.checked; api.setGlobalShortcuts(S.globalShortcuts); save(); });
 if (isMac) document.querySelectorAll('.mod').forEach(m => m.textContent = '⌘');
 
@@ -1447,7 +1438,7 @@ api.onShellActions?.(async (a) => {
   if (a.folders?.length) addFolders(a.folders);
   if (a.queue?.length) addToQueue(a.queue);
   if (a.play?.length) {
-    const at = S.queueDblClick === 'top' ? 0 : (S.current >= 0 ? S.current + 1 : S.queue.length);
+    const at = S.current >= 0 ? S.current + 1 : S.queue.length;
     S.queue.splice(at, 0, ...a.play);
     if (S.current >= at) S.current += a.play.length;
     renderQueue(); probeDurations();
@@ -1839,7 +1830,6 @@ const appReady = (async function init() {
   Object.assign(S.layout, cfg.layout || {});
   S.volume = cfg.volume ?? 80; S.muted = !!cfg.muted;
   S.fadeLen = cfg.fadeLen || 3; $('#fadeLen').value = String(S.fadeLen);
-  S.queueDblClick = cfg.queueDblClick === 'inplace' ? 'inplace' : 'top'; $('#dblMode').value = S.queueDblClick;
   S.expanded = new Set(cfg.expanded || []);
   S.favs = Array.isArray(cfg.favs) ? cfg.favs : []; favSet = new Set(S.favs.map(t => t.path));
   S.recent = Array.isArray(cfg.recent) ? cfg.recent : [];

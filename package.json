@@ -1,7 +1,7 @@
 {
   "name": "audio-player",
   "productName": "BK Audio Player",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "BK Audio Player \u2014 desktop audio player for Windows and macOS",
   "main": "main.js",
   "scripts": {
@@ -43,7 +43,8 @@
       "shortcutName": "BK Audio Player",
       "runAfterFinish": true,
       "include": "build/installer.nsh",
-      "uninstallDisplayName": "BK Audio Player"
+      "uninstallDisplayName": "BK Audio Player",
+      "artifactName": "BK-Audio-Player-Setup-${version}.${ext}"
     },
     "mac": {
       "target": [
@@ -54,6 +55,12 @@
     },
     "directories": {
       "buildResources": "build"
+    },
+    "portable": {
+      "artifactName": "BK-Audio-Player-Portable-${version}.${ext}"
+    },
+    "dmg": {
+      "artifactName": "BK-Audio-Player-${version}-${arch}.${ext}"
     }
   }
 }

@@ -497,3 +497,15 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 #app.folders-collapsed .search-pane { border-top: 1px solid var(--border); }
 #app.hide-libBtn #libBtn { display: none !important; }
 .hdr > .hdr-title { flex: 1 1 auto; }
+
+/* ===== small arrow on the divider: fold the library away / open it ===== */
+.split-arrow { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4;
+  width: 18px; height: 34px; padding: 0; border-radius: 9px; display: flex; align-items: center; justify-content: center;
+  background: var(--panel); border: 1px solid var(--border); color: var(--muted); cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0,0,0,.25); opacity: .85; transition: opacity .15s, color .15s, border-color .15s; }
+.split-arrow:hover { opacity: 1; color: var(--accent); border-color: var(--accent); }
+.split-arrow i { width: 12px; height: 12px; transform: rotate(180deg); }          /* ◂ : fold the library to the left */
+.split.stacked > .splitter.v .split-arrow { width: 34px; height: 18px; }
+.split.stacked > .splitter.v .split-arrow i { transform: rotate(-90deg); }        /* ▴ : fold the library up */
+.splitter.v:has(.split-arrow:hover)::after { opacity: 0; }                          /* hide the drag line while on the arrow */
+#app.hide-splitArrow .split-arrow { display: none !important; }

@@ -1,6 +1,6 @@
 /* Audio Player — renderer */
 'use strict';
-const api = window.api;
+// `api` is provided by preload.js (contextBridge) as a global
 const $ = (s) => document.querySelector(s);
 const isMac = api.platform === 'darwin';
 

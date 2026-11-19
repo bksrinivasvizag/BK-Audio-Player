@@ -414,7 +414,7 @@ function renderResults() {
   if (!results.length) { el.innerHTML = `<div class="empty">${q ? `No songs match <b>${esc(q)}</b>.` : 'No songs in the selected folders.'}</div>`; return; }
   const shown = results.slice(0, RESULT_LIMIT);
   el.innerHTML = shown.map((t, i) => `
-    <div class="row res" data-i="${i}" draggable="true" title="${esc(t.path)}\nDouble-click to play · drag to the queue">
+    <div class="row res" data-i="${i}" draggable="true" title="${esc(t.path)}\nDouble-click to add to the end of the queue · drag to the queue">
       <div class="t"><div>${markName(t.name)}${favMark(t)}</div><div class="sub">${esc(t.rootName)}${t.rel ? ' › ' + esc(relShow(t)) : ''}${extraInfo(t)}</div></div>
       <span class="fmt">${esc(t.ext)}</span>
       <span class="acts">
@@ -439,9 +439,11 @@ $('#resultsList').addEventListener('click', (e) => {
   else if (act === 'play') playNow(t);
   else if (act === 'cue') prelisten(t);
 });
+// double-click in the song list / search results: add the song to the END of the queue (does not start playing)
 $('#resultsList').addEventListener('dblclick', (e) => {
   const row = e.target.closest('.res'); if (!row || e.target.closest('[data-act]')) return;
-  playNow(results[+row.dataset.i]);
+  addToQueue([results[+row.dataset.i]]);
+  requestAnimationFrame(() => { qList.scrollTop = qList.scrollHeight; });   // show where it went
 });
 $('#addAllBtn').onclick = () => { if (results.length) addToQueue(results); };
 

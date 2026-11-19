@@ -45,6 +45,14 @@ const ICONS = {
   chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   folderOpen: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H7l-4 9z"/><path d="M3 19l3-8h16l-3 8z"/>',
   dot: '',
+  stopEach: '<path d="M5 5v14l9-7z" fill="currentColor" stroke="none"/><rect x="16" y="5" width="3" height="14" rx="1" fill="currentColor" stroke="none"/>',
+  more: '<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>',
+  mini: '<rect x="2" y="4" width="20" height="16" rx="2"/><rect x="11" y="12" width="9" height="6" rx="1" fill="currentColor"/>',
+  expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+  shuffleOnce: '<path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/>',
+  sortAZ: '<path d="M4 6h10M4 12h7M4 18h4"/><path d="M18 5v14M15 16l3 3 3-3"/>',
+  reverse: '<path d="M7 4v16M3 16l4 4 4-4"/><path d="M17 20V4M13 8l4-4 4 4"/>',
+  dedupe: '<rect x="3" y="3" width="12" height="12" rx="2"/><path d="M9 21h10a2 2 0 0 0 2-2V9"/>',
   chev: '<path d="M9 6l6 6-6 6" stroke-width="2.5"/>',
   playSmall: '<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>',
   reveal: '<path d="M14 3h7v7"/><path d="M10 14 21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/>',
@@ -92,6 +100,11 @@ const S = {
   resumeLong: true,
   speed: 1,
   timeMode: 'left',
+  stopEach: false,       // cue mode: stop after every song
+  transition: 'none',    // between songs: none | gap2 gap5 gap10 gap30 | fade3 fade5 fade8
+  leveling: false,       // even out loudness
+  miniMinimize: true,    // minimize the main window when the mini player opens
+  miniBounds: null,
   textSize: 1,
   show: {},             // key -> false when hidden in Settings > Show / hide
   uiZoom: 'auto',
@@ -113,7 +126,7 @@ function saveNow() {
     queue: S.queue.map(t => t.path), current: S.current, position: audio.currentTime || 0,
     loopMode: S.loopMode, shuffle: S.shuffle, volume: S.volume, muted: S.muted, theme: S.theme,
     outputDeviceId: S.outputDeviceId, fadeLen: S.fadeLen, queueDblClick: S.queueDblClick, expanded: [...S.expanded],
-    favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed, timeMode: S.timeMode, textSize: S.textSize, show: S.show, uiZoom: S.uiZoom, settingsBounds: S.settingsBounds,
+    favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed, timeMode: S.timeMode, textSize: S.textSize, stopEach: S.stopEach, transition: S.transition, leveling: S.leveling, miniMinimize: S.miniMinimize, miniBounds: S.miniBounds, show: S.show, uiZoom: S.uiZoom, settingsBounds: S.settingsBounds,
     cueDeviceId: S.cueDeviceId, cueVolume: S.cueVolume, globalShortcuts: S.globalShortcuts, layout: S.layout,
   });
 }
@@ -127,7 +140,7 @@ function applyTheme(t) {
   app.classList.add('theme-' + t);
   $('#themeSelect').value = t;
   $('#themeCards').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.theme === t));
-  syncSettingsTheme();
+  syncSettingsTheme(); syncMiniTheme();
   renderQueue(); // studio shows numbers differently
   showNowPlaying();
   save();
@@ -321,7 +334,7 @@ function computeResults() {
   const q = $('#searchInput').value.trim().toLowerCase();
   const terms = q.split(/\s+/).filter(Boolean);
   const matches = (t) => !terms.length || terms.every(w => (t.name + ' ' + t.rel + ' ' + t.rootName + ' ' + t.ext).toLowerCase().includes(w));
-  if (S.scope?.coll) return collTracks(S.scope.coll).filter(matches);
+  if (S.scope?.coll) return rankResults(collTracks(S.scope.coll).filter(matches), q, terms);
   const out = [];
   for (const f of S.folders) {
     if (!f.enabled || (S.scope && S.scope.root !== f.path)) continue;
@@ -335,7 +348,53 @@ function computeResults() {
       out.push(t);
     }
   }
-  return out;
+  return rankResults(out, q, terms);
+}
+
+// ---- search ranking: names that START with what you typed come first ----
+// Leading track numbers ("075 ", "01 - ") are skipped, so "075 SHIVA BABA" counts as starting with "shiva".
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const bareName = (n) => n.replace(/^[\s\d._\-–—()\[\]#]+/, '');
+function wordStart(n, w) {
+  return new RegExp('(^|[^\\p{L}\\p{N}\\p{M}])' + escRe(w), 'u').test(n);
+}
+function searchRank(t, q, first) {
+  const n = t.name.toLowerCase(), b = bareName(n);
+  if (n.startsWith(q)) return 0;              // name starts with the whole search
+  if (b.startsWith(q)) return 1;              // …after a track number
+  if (wordStart(n, q)) return 2;              // a word in the name starts with it
+  if (n.startsWith(first) || b.startsWith(first)) return 3;
+  if (n.includes(q)) return 4;                // somewhere in the name
+  if (wordStart(n, first)) return 5;
+  if (n.includes(first)) return 6;
+  return 7;                                   // matched only by folder name
+}
+function rankResults(list, q, terms) {
+  if (!terms.length) return list;
+  return list.map((t, i) => ({ t, i, r: searchRank(t, q, terms[0]) }))
+    .sort((a, b) => a.r - b.r || coll.compare(bareName(a.t.name), bareName(b.t.name)) || a.i - b.i)
+    .map(x => x.t);
+}
+// highlight the matching letters in the song name
+function markName(name) {
+  const q = $('#searchInput').value.trim();
+  if (!q) return esc(name);
+  const terms = q.toLowerCase().split(/\s+/).filter(Boolean).sort((a, b) => b.length - a.length);
+  const low = name.toLowerCase();
+  const ranges = [];
+  for (const w of terms) {
+    let from = 0, i;
+    while ((i = low.indexOf(w, from)) !== -1) { ranges.push([i, i + w.length]); from = i + w.length; }
+  }
+  if (!ranges.length) return esc(name);
+  ranges.sort((a, b) => a[0] - b[0]);
+  let out = '', pos = 0;
+  for (const [a, b] of ranges) {
+    if (a < pos) continue;
+    out += esc(name.slice(pos, a)) + '<mark>' + esc(name.slice(a, b)) + '</mark>';
+    pos = b;
+  }
+  return out + esc(name.slice(pos));
 }
 function renderResults() {
   results = computeResults();
@@ -357,7 +416,7 @@ function renderResults() {
   const shown = results.slice(0, RESULT_LIMIT);
   el.innerHTML = shown.map((t, i) => `
     <div class="row res" data-i="${i}" draggable="true" title="${esc(t.path)}\nDouble-click to play · drag to the queue">
-      <div class="t"><div>${esc(t.name)}${favMark(t)}</div><div class="sub">${esc(t.rootName)}${t.rel ? ' › ' + esc(relShow(t)) : ''}${extraInfo(t)}</div></div>
+      <div class="t"><div>${markName(t.name)}${favMark(t)}</div><div class="sub">${esc(t.rootName)}${t.rel ? ' › ' + esc(relShow(t)) : ''}${extraInfo(t)}</div></div>
       <span class="fmt">${esc(t.ext)}</span>
       <span class="acts">
         <button class="icon-btn" data-act="cue" title="Pre-listen (headphones)">${icon('headphones')}</button>
@@ -390,6 +449,7 @@ $('#addAllBtn').onclick = () => { if (results.length) addToQueue(results); };
 // ================= QUEUE =================
 function addToQueue(tracks, at) {
   if (!tracks.length) return;
+  tracks = tracks.map(t => ({ ...t }));   // every queue entry is its own item (the same song can be in the queue twice)
   const pos = at === undefined ? S.queue.length : at;
   S.queue.splice(pos, 0, ...tracks);
   if (S.current >= pos && S.current !== -1 && at !== undefined) S.current += tracks.length;
@@ -397,6 +457,7 @@ function addToQueue(tracks, at) {
   toast(tracks.length === 1 ? `Added “${tracks[0].name}”` : `Added ${tracks.length} songs to the queue`);
 }
 function playNow(t) {
+  t = { ...t };
   const at = S.queueDblClick === 'top' ? 0 : (S.current >= 0 ? S.current + 1 : S.queue.length);
   S.queue.splice(at, 0, t);
   renderQueue(); probeDurations();
@@ -546,9 +607,10 @@ function probeDurations() {
 const renderQueueDebounced = debounce(renderQueue, 150);
 
 // ================= PLAYBACK =================
-async function playIndex(i, { autoplay = true, startAt = 0 } = {}) {
+async function playIndex(i, { autoplay = true, startAt = 0, auto = false } = {}) {
   if (!Number.isInteger(i) || i < 0 || i >= S.queue.length || !S.queue[i]) return;
-  cancelFade(); sleepStopping = false;
+  cancelFade(); sleepStopping = false; clearGap();
+  autoStarted = auto; tGain = auto && S.transition.startsWith('fade') ? 0.05 : 1; applyVolume();   // no loud blip before the fade-in
   S.current = i;
   const t = S.queue[i];
   counted = false;
@@ -579,10 +641,10 @@ function togglePlay() {
     return;
   }
   if (!audio.src) return playIndex(S.current);
-  if (audio.paused) { cancelFade(); audio.play().catch(() => {}); } else audio.pause();
+  if (audio.paused) { cancelFade(); clearGap(); audio.play().catch(() => {}); } else audio.pause();
 }
 function stop(silent) {
-  cancelFade();
+  cancelFade(); clearGap();
   audio.pause();
   if (audio.src) audio.currentTime = 0;
   if (!silent) renderQueue();
@@ -616,7 +678,17 @@ audio.addEventListener('ended', () => {
   if (t && S.resume[t.path] !== undefined) { delete S.resume[t.path]; save(); }
   if (S.sleep?.mode === 'end') { stop(); setSleep('0'); toast('Sleep timer: stopped at the end of the song'); return; }
   if (sleepStopping) { sleepStopping = false; stop(); return; }
-  next(true);
+  if (S.current >= 0) S.shuffleHistory.push(S.current);
+  const j = nextIndex(true);
+  if (j === -1) { stop(); toast('End of queue'); return; }
+  if (S.stopEach) {                         // cue mode: get the next song ready, but wait
+    playIndex(j, { autoplay: false });
+    toast('Stopped after the song — press Play (Space) for the next one');
+    return;
+  }
+  const gap = S.transition.startsWith('gap') ? +S.transition.slice(3) : 0;
+  if (gap) { playIndex(j, { autoplay: false }); startGap(gap); return; }
+  playIndex(j, { auto: true });
 });
 audio.addEventListener('play', updatePlayState);
 audio.addEventListener('pause', updatePlayState);
@@ -779,8 +851,9 @@ $('#fadeBtn').onclick = () => fadeOut();
 
 // ---- volume ----
 const vol = $('#volume');
+let tGain = 1;   // fade between songs (1 = full)
 function applyVolume() {
-  if (!fading) audio.volume = S.muted ? 0 : Math.pow(S.volume / 100, 2); // perceptual curve
+  if (!fading) audio.volume = S.muted ? 0 : Math.pow(S.volume / 100, 2) * tGain; // perceptual curve
   vol.value = S.volume;
   vol.style.setProperty('--p', (S.muted ? 0 : S.volume) + '%');
   setIcon($('#muteBtn'), S.muted || S.volume === 0 ? 'mute' : S.volume < 50 ? 'volLow' : 'vol');
@@ -818,7 +891,8 @@ async function refreshDevices() {
 }
 async function setOutput(id, notify = true) {
   try {
-    if (typeof audio.setSinkId === 'function') await audio.setSinkId(id === 'default' ? '' : id);
+    if (actx) await actx.setSinkId(id === 'default' ? '' : id);       // sound goes through the leveller
+    else if (typeof audio.setSinkId === 'function') await audio.setSinkId(id === 'default' ? '' : id);
     S.outputDeviceId = id;
     if (notify) toast('Sound output: ' + ($('#outputSelect').selectedOptions[0]?.textContent || id));
   } catch (err) {
@@ -973,8 +1047,18 @@ document.addEventListener('keydown', (e) => {
   }
 });
 // global shortcuts from the main process
-api.onCommand((cmd) => {
-  ({ toggle: togglePlay, next: () => next(false), prev, volUp: () => changeVolume(5), volDown: () => changeVolume(-5) })[cmd]?.();
+api.onCommand((cmd, arg) => {
+  ({
+    toggle: togglePlay, playpause: togglePlay,
+    play: () => { if (audio.paused) togglePlay(); }, pause: () => { if (!audio.paused) audio.pause(); },
+    next: () => next(false), prev, stop: () => stop(), fade: () => fadeOut(),
+    volUp: () => changeVolume(5), volDown: () => changeVolume(-5), volup: () => changeVolume(5), voldown: () => changeVolume(-5),
+    mute: () => { S.muted = !S.muted; applyVolume(); save(); },
+    shuffle: () => setShuffle(!S.shuffle), loop: cycleLoop, stopeach: () => setStopEach(!S.stopEach, true),
+    volume: () => { if (isFinite(arg)) { S.volume = clamp(Math.round(arg), 0, 100); S.muted = false; applyVolume(); save(); } },
+    seek: () => { if (isFinite(arg) && audio.duration) audio.currentTime = clamp(arg, 0, audio.duration - 0.5); },
+  })[cmd]?.();
+  pushRemoteState(true);
 });
 // hardware media keys / OS media controls
 if ('mediaSession' in navigator) {
@@ -1295,10 +1379,10 @@ $('#uiZoom').addEventListener('change', (e) => { S.uiZoom = e.target.value; appl
 const SHOW_ITEMS = [
   ['Library list', [['fav', 'Favourites'], ['recent', 'Recently played'], ['most', 'Most played'], ['addAll', '“Add all” button'], ['rescan', 'Rescan button']]],
   ['Songs', [['sub', 'Folder name under each song'], ['fmt', 'Format tags (MP3, FLAC…)'], ['dur', 'Song lengths in the queue'], ['acts', 'Quick buttons on hover'], ['cueBtn', 'Pre-listen buttons']]],
-  ['Queue', [['queueTools', 'Save / playlists / clear buttons']]],
+  ['Queue', [['queueTools', 'Save / playlists / clear buttons'], ['queueMore', 'Queue tools (⋯) button']]],
   ['Player', [['art', 'Album art'], ['favBtn', 'Favourite (♡) button'], ['times', 'Time counters'], ['shuffle', 'Shuffle'], ['loopAll', 'Loop all'], ['loopOne', 'Loop one'],
-              ['stop', 'Stop'], ['fade', 'Fade out'], ['volume', 'Volume'], ['output', 'Sound output'], ['speed', 'Speed'], ['sleep', 'Sleep timer']]],
-  ['Top bar', [['tbNow', 'Name of the playing file'], ['themePick', 'Theme picker']]],
+              ['stop', 'Stop'], ['fade', 'Fade out'], ['stopEachBtn', 'Stop after each song'], ['volume', 'Volume'], ['output', 'Sound output'], ['speed', 'Speed'], ['sleep', 'Sleep timer']]],
+  ['Top bar', [['tbNow', 'Name of the playing file'], ['miniBtn', 'Mini player button'], ['themePick', 'Theme picker']]],
 ];
 const isShown = (k) => S.show[k] !== false;
 function buildShowChecks() {
@@ -1324,9 +1408,9 @@ $('#showAllBtn').onclick = () => { S.show = {}; applyShow(); renderFolders(); re
 buildShowChecks();
 
 // right-click a control → "Hide"
-const HIDE_TARGETS = [['.theme-pick', 'themePick'], ['#addAllBtn', 'addAll'], ['#rescanBtn', 'rescan'], ['.queue-pane .hdr-actions', 'queueTools'],
+const HIDE_TARGETS = [['.theme-pick', 'themePick'], ['#addAllBtn', 'addAll'], ['#rescanBtn', 'rescan'], ['.queue-pane .q-tools', 'queueTools'],
   ['.art', 'art'], ['#favBtn', 'favBtn'], ['.seek-row .time', 'times'], ['#shuffleBtn', 'shuffle'], ['#loopAllBtn', 'loopAll'], ['#loopOneBtn', 'loopOne'],
-  ['#stopBtn', 'stop'], ['#fadeBtn', 'fade'], ['.vol-g', 'volume'], ['.out-dev', 'output'], ['#speedMini', 'speed'], ['#sleepMini', 'sleep']];
+  ['#stopBtn', 'stop'], ['#fadeBtn', 'fade'], ['#stopEachBtn', 'stopEachBtn'], ['#queueMoreBtn', 'queueMore'], ['#miniBtn', 'miniBtn'], ['.vol-g', 'volume'], ['.out-dev', 'output'], ['#speedMini', 'speed'], ['#sleepMini', 'sleep']];
 const showLabel = (k) => SHOW_ITEMS.flatMap(g => g[1]).find(([kk]) => kk === k)?.[1] || k;
 function hidePart(k) {
   S.show[k] = false; applyShow(); renderFolders(); renderResults(); save();
@@ -1424,7 +1508,7 @@ function setTextSize(v, notify) {
   S.textSize = TEXT_SIZES.includes(+v) ? +v : 1;
   $('#app').style.setProperty('--fs', S.textSize);
   $('#textSize').value = String(S.textSize);
-  syncSettingsTheme();
+  syncSettingsTheme(); syncMiniTheme();
   requestAnimationFrame(() => { fitControls(); applyLayout(); });
   if (notify) { toast(`Text size: ${$('#textSize').selectedOptions[0]?.textContent || S.textSize}`); save(); }
 }
@@ -1466,6 +1550,233 @@ function updateTopBar() {
   el.title = t.path;
   brand.className = 'brand' + (audio.paused ? ' paused' : '');
 }
+
+
+// ================= CUE MODE: STOP AFTER EACH SONG =================
+function setStopEach(on, notify) {
+  S.stopEach = !!on;
+  $('#stopEachBtn').classList.toggle('on', S.stopEach);
+  $('#stopEachSet').checked = S.stopEach;
+  if (notify) toast(S.stopEach ? 'Stop after each song: on' : 'Stop after each song: off');
+  save();
+}
+$('#stopEachBtn').onclick = () => setStopEach(!S.stopEach, true);
+$('#stopEachSet').addEventListener('change', (e) => setStopEach(e.target.checked, true));
+
+// ================= BETWEEN SONGS: GAP OR SMOOTH FADE =================
+let gapTimer = null, gapTick = null, autoStarted = false;
+function clearGap() {
+  clearTimeout(gapTimer); clearInterval(gapTick); gapTimer = gapTick = null;
+  $('#gapNote').hidden = true;
+}
+function startGap(sec) {
+  clearGap();
+  const until = Date.now() + sec * 1000;
+  const note = $('#gapNote');
+  const show = () => { note.hidden = false; note.textContent = `Next song in ${Math.max(1, Math.ceil((until - Date.now()) / 1000))} s — press Play to start now`; };
+  show(); gapTick = setInterval(show, 250);
+  gapTimer = setTimeout(() => { clearGap(); audio.play().catch(() => {}); }, sec * 1000);
+}
+function setTransition(v, notify) {
+  S.transition = /^(none|gap(2|5|10|30)|fade(3|5|8))$/.test(v) ? v : 'none';
+  $('#transitionSel').value = S.transition;
+  if (!S.transition.startsWith('fade')) { tGain = 1; applyVolume(); }
+  if (notify) toast('Between songs: ' + $('#transitionSel').selectedOptions[0].textContent);
+  save();
+}
+$('#transitionSel').addEventListener('change', (e) => setTransition(e.target.value, true));
+// smooth fade: lower the volume over the last seconds of a song, raise it at the start of the next
+setInterval(() => {
+  if (!S.transition.startsWith('fade') || audio.paused || fading) return;
+  const F = +S.transition.slice(4), d = audio.duration, c = audio.currentTime;
+  let g = 1;
+  const hasNext = S.loopMode !== 'one' && !S.stopEach && nextIndex(true) !== -1;
+  if (hasNext && isFinite(d) && d > F * 3 && d - c < F) g = Math.max(0.02, (d - c) / F);
+  if (autoStarted && c < F && (!isFinite(d) || d > F * 3)) g = Math.min(g, Math.max(0.05, c / F));
+  if (autoStarted && c >= F) autoStarted = false;
+  if (Math.abs(g - tGain) > 0.01) { tGain = g; applyVolume(); }
+}, 100);
+
+// ================= EVEN OUT LOUDNESS (compressor) =================
+let actx = null, aSrc = null, aComp = null, aGain = null;
+function routeAudio() {
+  if (!actx) return;
+  try { aSrc.disconnect(); aComp.disconnect(); aGain.disconnect(); } catch {}
+  if (S.leveling) { aSrc.connect(aComp); aComp.connect(aGain); aGain.connect(actx.destination); }
+  else aSrc.connect(actx.destination);
+}
+async function setLeveling(on, notify) {
+  S.leveling = !!on;
+  $('#levelingSet').checked = S.leveling;
+  if (S.leveling && !actx) {
+    // once turned on, the sound always goes through this path (switching off just bypasses the leveller)
+    actx = new AudioContext({ latencyHint: 'playback' });
+    aSrc = actx.createMediaElementSource(audio);
+    aComp = actx.createDynamicsCompressor();
+    aComp.threshold.value = -30; aComp.knee.value = 20; aComp.ratio.value = 6; aComp.attack.value = 0.01; aComp.release.value = 0.4;
+    aGain = actx.createGain(); aGain.gain.value = 2.0;      // make up for the lowered peaks
+    try { if (S.outputDeviceId !== 'default') await actx.setSinkId(S.outputDeviceId); } catch {}
+  }
+  routeAudio();
+  if (actx && actx.state !== 'running') actx.resume().catch(() => {});
+  if (notify) toast(S.leveling ? 'Even out loudness: on' : 'Even out loudness: off');
+  save();
+}
+audio.addEventListener('play', () => { if (actx && actx.state !== 'running') actx.resume().catch(() => {}); });
+$('#levelingSet').addEventListener('change', (e) => setLeveling(e.target.checked, true));
+
+// ================= QUEUE TOOLS =================
+function reorderQueue(fn, msg) {
+  if (!S.queue.length) return toast('The queue is empty');
+  const cur = S.queue[S.current];
+  const before = S.queue.length;
+  S.queue = fn(S.queue.slice());
+  S.current = cur ? S.queue.indexOf(cur) : -1;
+  S.selected = -1; S.shuffleHistory = [];
+  renderQueue(); save();
+  toast(typeof msg === 'function' ? msg(before - S.queue.length) : msg);
+}
+const queueTools = () => [
+  { label: 'Remove duplicates', icon: 'dedupe', action: () => reorderQueue(q => {
+      const ci = S.current, seen = new Set(ci >= 0 ? [q[ci].path] : []);   // the playing song is always kept
+      return q.filter((t, i) => { if (i === ci) return true; if (seen.has(t.path)) return false; seen.add(t.path); return true; });
+    }, n => n ? `Removed ${n} duplicate${n > 1 ? 's' : ''}` : 'No duplicates found') },
+  { label: 'Remove played songs', icon: 'x', disabled: S.current <= 0, action: () => reorderQueue(q => q.slice(S.current), n => `Removed ${n} played song${n === 1 ? '' : 's'}`) },
+  '-',
+  { label: 'Shuffle the order (once)', icon: 'shuffleOnce', action: () => reorderQueue(q => { const cur = S.queue[S.current]; const rest = q.filter(t => t !== cur); for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; } return cur ? [cur, ...rest] : rest; }, 'Queue shuffled — the playing song stays first') },
+  { label: 'Sort by name (A–Z)', icon: 'sortAZ', action: () => reorderQueue(q => q.sort((a, b) => coll.compare(bareName(a.name), bareName(b.name))), 'Queue sorted by name') },
+  { label: 'Sort by folder', icon: 'folder', action: () => reorderQueue(q => q.sort((a, b) => coll.compare(a.rootName + '/' + a.rel, b.rootName + '/' + b.rel) || coll.compare(a.name, b.name)), 'Queue sorted by folder') },
+  { label: 'Reverse the order', icon: 'reverse', action: () => reorderQueue(q => q.reverse(), 'Queue order reversed') },
+  '-',
+  { label: 'Clear the queue', icon: 'trash', danger: true, action: () => $('#clearBtn').click() },
+];
+$('#queueMoreBtn').onclick = (e) => {
+  const r = e.currentTarget.getBoundingClientRect();
+  showMenu({ preventDefault() {}, clientX: r.right - 220, clientY: r.bottom + 4 }, queueTools());
+};
+
+// ================= MINI PLAYER (small window, always on top) =================
+let miniWin = null, miniWatch = null;
+const miniEl = (id) => (miniWin && !miniWin.closed ? miniWin.document.getElementById(id) : null);
+function openMini() {
+  if (miniWin && !miniWin.closed) { miniWin.focus(); return; }
+  const b = S.miniBounds || {};
+  const w = b.w || 440, h = b.h || 96;
+  const x = b.x ?? (window.screenX + window.outerWidth - w - 20), y = b.y ?? (window.screenY + window.outerHeight - h - 60);
+  const win = window.open('', 'apMini', `width=${w},height=${h},left=${x},top=${y}`);
+  if (!win) return toast('Could not open the mini player');
+  miniWin = win;
+  const d = win.document;
+  d.open();
+  d.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>BK Audio Player — mini</title>
+    <link rel="stylesheet" href="${new URL('styles.css', location.href).href}"></head>
+    <body><div id="app" class="mini-window">
+      <div class="mini">
+        <div class="mini-art" id="mArt">${svg('note')}</div>
+        <div class="mini-main">
+          <div class="mini-title" id="mTitle">Nothing playing</div>
+          <div class="mini-seek"><span class="time" id="mCur">0:00</span><input type="range" class="range" id="mSeek" min="0" max="1000" value="0"><span class="time" id="mLeft"></span></div>
+        </div>
+        <div class="mini-btns">
+          <button class="icon-btn" id="mPrev" title="Previous">${svg('prev')}</button>
+          <button class="play" id="mPlay" title="Play / pause">${svg('play')}</button>
+          <button class="icon-btn" id="mNext" title="Next">${svg('next')}</button>
+          <button class="icon-btn small" id="mMain" title="Show the full player">${svg('expand')}</button>
+          <button class="icon-btn small" id="mClose" title="Close the mini player">${svg('x')}</button>
+        </div>
+      </div>
+    </div></body></html>`);
+  d.close();
+  syncMiniTheme();
+  miniEl('mPrev').onclick = prev;
+  miniEl('mNext').onclick = () => next(false);
+  miniEl('mPlay').onclick = togglePlay;
+  miniEl('mMain').onclick = () => api.showMain();
+  miniEl('mClose').onclick = () => win.close();
+  const ms = miniEl('mSeek');
+  ms.addEventListener('change', () => { if (audio.duration) audio.currentTime = ms.value / 1000 * audio.duration; });
+  win.addEventListener('keydown', (e) => { if (e.key === ' ') { e.preventDefault(); togglePlay(); } if (e.key === 'Escape') win.close(); });
+  const remember = () => { try { S.miniBounds = { x: win.screenX, y: win.screenY, w: win.outerWidth, h: win.outerHeight }; save(); } catch {} };
+  win.addEventListener('resize', debounce(remember, 400));
+  win.addEventListener('beforeunload', () => { remember(); miniClosed(); });
+  miniWatch = setInterval(() => { if (win.closed) miniClosed(); else remember(); }, 1500);
+  updateMini(true);
+  if (S.miniMinimize) api.minimizeMain();
+}
+function miniClosed() { clearInterval(miniWatch); miniWatch = null; miniWin = null; api.showMain(); }
+function syncMiniTheme() {
+  const box = miniEl('app'); if (!box) return;
+  box.className = [...$('#app').classList].filter(c => c.startsWith('theme-')).join(' ') + ' mini-window';
+  box.style.setProperty('--fs', S.textSize);
+}
+function updateMini(full) {
+  if (!miniWin || miniWin.closed) return;
+  const t = S.queue[S.current];
+  if (full) {
+    miniEl('mTitle').textContent = t ? t.name : 'Nothing playing';
+    miniEl('mTitle').title = t ? t.path : '';
+    syncMiniTheme();
+  }
+  miniEl('mPlay').innerHTML = svg(audio.paused ? 'play' : 'pause');
+  const d = audio.duration, c = audio.currentTime;
+  miniEl('mCur').textContent = fmtTime(c);
+  miniEl('mLeft').textContent = isFinite(d) ? '−' + fmtTime(Math.max(0, d - c)) : '';
+  const p = d ? c / d * 1000 : 0;
+  const ms = miniEl('mSeek'); ms.value = p; ms.style.setProperty('--p', p / 10 + '%');
+}
+$('#miniBtn').onclick = openMini;
+$('#miniMinSet').addEventListener('change', (e) => { S.miniMinimize = e.target.checked; save(); });
+audio.addEventListener('timeupdate', () => updateMini(false));
+audio.addEventListener('play', () => updateMini(true));
+audio.addEventListener('pause', () => updateMini(false));
+window.addEventListener('beforeunload', () => { if (miniWin && !miniWin.closed) miniWin.close(); });
+
+// ================= REMOTE CONTROL (Stream Deck / phone) =================
+let remoteOn = false, lastRemotePush = 0;
+function pushRemoteState(force) {
+  if (!remoteOn) return;
+  if (!force && Date.now() - lastRemotePush < 900) return;
+  lastRemotePush = Date.now();
+  const t = S.queue[S.current];
+  const j = S.current >= 0 && !S.shuffle ? S.current + 1 : -1;
+  api.remote.state({
+    title: t ? t.name : '', folder: t ? t.rootName + (t.rel ? ' › ' + relShow(t) : '') : '',
+    playing: !audio.paused, position: audio.currentTime || 0, duration: isFinite(audio.duration) ? audio.duration : 0,
+    volume: S.volume, muted: S.muted, loop: S.loopMode, shuffle: S.shuffle, stopEach: S.stopEach,
+    queue: S.queue.length, index: S.current, next: j >= 0 && S.queue[j] ? S.queue[j].name : '',
+  });
+}
+audio.addEventListener('timeupdate', () => pushRemoteState(false));
+audio.addEventListener('play', () => pushRemoteState(true));
+audio.addEventListener('pause', () => pushRemoteState(true));
+function showRemote(st) {
+  remoteOn = !!st.on;
+  $('#remoteOn').checked = remoteOn;
+  $('#remoteLan').checked = !!st.lan;
+  $('#remoteKey').textContent = st.key || '';
+  const box = $('#remoteInfo');
+  box.hidden = !remoteOn;
+  if (remoteOn && st.urls) {
+    const local = st.urls[0], lan = st.urls.slice(1);
+    const api1 = local.replace('/?k=', '/api/next?k=');
+    $('#remoteLinks').innerHTML =
+      `<div class="rl"><b>Stream Deck on this PC</b> — use a web-request action with:<code>${esc(api1)}</code>
+         <span class="sub">Replace <i>next</i> with playpause, prev, stop, fade, volup, voldown, mute, loop, shuffle or stopeach.</span></div>` +
+      (lan.length ? `<div class="rl"><b>Phone / tablet on the same Wi-Fi</b> — open in the browser:${lan.map(u => `<code>${esc(u)}</code>`).join('')}</div>`
+                  : `<div class="rl sub">Tick “Allow phones on the same Wi-Fi” to control the player from a phone.</div>`);
+    pushRemoteState(true);
+  }
+  if (st.error) toast('Remote control: ' + st.error);
+}
+async function setRemote(opts) {
+  const st = await api.remote.set(opts);
+  showRemote(st);
+  if (opts.on !== undefined) toast(st.on ? 'Remote control is on' : (st.error ? 'Remote control could not start' : 'Remote control is off'));
+}
+$('#remoteOn').addEventListener('change', (e) => setRemote({ on: e.target.checked }));
+$('#remoteLan').addEventListener('change', (e) => setRemote({ lan: e.target.checked, on: $('#remoteOn').checked }));
+$('#remoteNewKey').onclick = () => setRemote({ newKey: true, on: $('#remoteOn').checked });
+(async () => { try { showRemote(await api.remote.get()); } catch {} })();
 
 // ================= DRAG & DROP FROM FILE EXPLORER / FINDER =================
 //   left box  → folders are added to the library, audio files go to the end of the queue
@@ -1539,6 +1850,8 @@ const appReady = (async function init() {
   S.uiZoom = cfg.uiZoom || 'auto';
   setTimeMode(cfg.timeMode || 'left');
   setTextSize(cfg.textSize || 1);
+  setStopEach(!!cfg.stopEach); setTransition(cfg.transition || 'none');
+  S.miniMinimize = cfg.miniMinimize !== false; $('#miniMinSet').checked = S.miniMinimize; S.miniBounds = cfg.miniBounds || null;
   S.settingsBounds = cfg.settingsBounds || null;
   await computeAutoZoom(); applyZoom(false);
   setSpeed(cfg.speed || 1, false);
@@ -1552,6 +1865,7 @@ const appReady = (async function init() {
   setLoop(cfg.loopMode || 'off');
   setShuffle(!!cfg.shuffle);
   applyVolume();
+  if (cfg.leveling) setLeveling(true);
 
   S.folders = (cfg.folders || []).map(f => ({ path: f.path, enabled: f.enabled !== false, tracks: [], tree: null, scanning: true }));
   renderFolders(); renderResults();

@@ -109,6 +109,18 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   // Settings opens as its own movable window (stays above the player, can go anywhere on screen)
   win.webContents.setWindowOpenHandler(({ frameName }) => {
+    if (frameName === 'apMini') {
+      // mini player: small, always on top, no frame (stays visible when the main window is minimized)
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          title: 'BK Audio Player — mini', frame: false, alwaysOnTop: true, resizable: true,
+          minWidth: 300, minHeight: 84, maxHeight: 170, fullscreenable: false, maximizable: false,
+          backgroundColor: '#171a23', icon: path.join(__dirname, 'renderer', 'icon.png'), skipTaskbar: false,
+          webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+        },
+      };
+    }
     if (frameName !== 'apSettings') return { action: 'deny' };
     return {
       action: 'allow',
@@ -120,8 +132,9 @@ function createWindow() {
       },
     };
   });
-  win.webContents.on('did-create-window', (child) => {
+  win.webContents.on('did-create-window', (child, details) => {
     child.setMenu(null);
+    if (details.frameName === 'apMini') child.setAlwaysOnTop(true, 'floating');
     child.webContents.setZoomFactor(win.webContents.getZoomFactor());
   });
   win.webContents.on('did-finish-load', () => {
@@ -195,6 +208,31 @@ ipcMain.handle('display:info', () => {
   const d = win ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay();
   return { width: d.workAreaSize.width, height: d.workAreaSize.height, scale: d.scaleFactor };
 });
+ipcMain.handle('main:show', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+ipcMain.handle('main:minimize', () => { if (win) win.minimize(); });
+
+// remote control (Stream Deck / phone)
+const remote = require('./remote');
+const remoteSend = (cmd, arg) => { if (win && !win.isDestroyed()) win.webContents.send('command', cmd, arg); };
+function remoteConfig() {
+  const r = config.remote || {};
+  if (!r.key) r.key = String(Math.floor(1000 + Math.random() * 9000));
+  if (!r.port) r.port = 8765;
+  config.remote = r; saveConfigSoon();
+  return r;
+}
+ipcMain.handle('remote:get', () => ({ ...remoteConfig(), ...remote.status() }));
+ipcMain.handle('remote:set', async (_e, opts) => {
+  const r = Object.assign(remoteConfig(), opts || {});
+  if (opts && opts.newKey) { r.key = String(Math.floor(1000 + Math.random() * 9000)); delete r.newKey; }
+  config.remote = r; saveConfigSoon();
+  if (!r.on) { await remote.stop(); return { ...r, on: false }; }
+  const st = await remote.start({ port: r.port, lan: !!r.lan, key: r.key }, remoteSend);
+  if (!st.on) { r.on = false; config.remote = r; saveConfigSoon(); }
+  return { ...r, ...st };
+});
+ipcMain.on('remote:state', (_e, s) => remote.setState(s));
+
 ipcMain.handle('shell:openFolder', (_e, p) => shell.openPath(p));
 
 // start with Windows / open at login (same registry name the installer uses)
@@ -465,10 +503,14 @@ app.whenReady().then(() => {
   createWindow();
   applyGlobalShortcuts(config.globalShortcuts !== false);
   if (config.shellMenu !== false) setTimeout(() => shellMenu.setShellMenu(true), 3000);
+  if (config.remote && config.remote.on) {
+    const r = remoteConfig();
+    remote.start({ port: r.port, lan: !!r.lan, key: r.key }, remoteSend);
+  }
 
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
 app.on('before-quit', writeConfigNow);
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => { globalShortcut.unregisterAll(); remote.stop(); });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

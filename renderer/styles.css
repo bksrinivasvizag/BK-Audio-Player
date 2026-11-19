@@ -388,7 +388,10 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 #app.hide-dur .q .dur,
 #app.hide-acts .row .acts,
 #app.hide-cueBtn [data-act="cue"],
-#app.hide-queueTools .queue-pane .hdr-actions,
+#app.hide-queueTools .queue-pane .q-tools,
+#app.hide-queueMore #queueMoreBtn,
+#app.hide-stopEachBtn #stopEachBtn,
+#app.hide-miniBtn #miniBtn,
 #app.hide-art .art,
 #app.hide-favBtn #favBtn,
 #app.hide-times .seek-row .time,
@@ -440,3 +443,32 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .pl-folder .t > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-folder .sub { white-space: normal !important; }
 .dlg-body .set-row.inline { flex-wrap: wrap; }
+
+/* search: matching letters */
+#resultsList mark { background: color-mix(in srgb, var(--accent) 30%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+
+.q-tools { display: inline-flex; gap: 2px; }
+.gap-note { margin-top: 6px; font-size: calc(12px * var(--fs)); color: var(--accent); text-align: center; }
+.gap-note[hidden] { display: none; }
+
+/* remote control settings */
+.remote-info { margin: 2px 0 8px 26px; }
+.rkey { font-family: var(--mono); font-size: calc(15px * var(--fs)); letter-spacing: .1em; color: var(--accent); margin: 0 6px; }
+.remote-info .rl { margin: 6px 0 10px; font-size: calc(12px * var(--fs)); line-height: 1.6; }
+.remote-info code { display: block; font-family: var(--mono); font-size: calc(12px * var(--fs)); background: var(--input); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; margin: 3px 0; user-select: all; word-break: break-all; }
+
+/* ===== mini player window ===== */
+#app.mini-window { height: 100vh; background: var(--panel2); -webkit-app-region: drag; }
+.theme-serene.mini-window, .theme-serene-dark.mini-window { background: var(--panel); }
+.mini { display: flex; align-items: center; gap: 10px; height: 100%; padding: 8px 10px; }
+.mini-art { width: 44px; height: 44px; flex: none; border-radius: 8px; background: var(--art); display: flex; align-items: center; justify-content: center; color: #fff; }
+.mini-art svg { width: 20px; height: 20px; }
+.mini-main { flex: 1; min-width: 0; }
+.mini-title { font-weight: 600; font-size: calc(13px * var(--fs)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini-seek { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.mini-seek .time { min-width: 0; font-size: calc(10px * var(--fs)); }
+.mini-btns { display: flex; align-items: center; gap: 2px; flex: none; }
+.mini-btns svg { width: 16px; height: 16px; }
+.mini .play { width: 36px; height: 36px; margin: 0 2px; }
+.mini button, .mini input { -webkit-app-region: no-drag; }
+@media (max-width: 360px) { .mini-art { display: none; } }

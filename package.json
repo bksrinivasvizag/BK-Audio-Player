@@ -1,7 +1,7 @@
 {
   "name": "audio-player",
   "productName": "BK Audio Player",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "BK Audio Player \u2014 desktop audio player for Windows and macOS",
   "main": "main.js",
   "scripts": {
@@ -21,6 +21,7 @@
       "main.js",
       "preload.js",
       "shell-integration.js",
+      "remote.js",
       "renderer/**/*"
     ],
     "win": {

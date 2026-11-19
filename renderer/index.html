@@ -21,6 +21,7 @@
         <option value="serene-dark">Serene Dark</option>
       </select>
     </label>
+    <button id="miniBtn" class="icon-btn" title="Mini player (small window that stays on top)"><i data-icon="mini"></i></button>
     <button id="settingsBtn" class="icon-btn" title="Settings"><i data-icon="gear"></i></button>
   </header>
 
@@ -63,9 +64,12 @@
         <div class="hdr">
           <span class="hdr-title" id="queueTitle">Queue</span>
           <div class="hdr-actions">
-            <button id="savePlBtn" class="icon-btn" title="Save queue as playlist"><i data-icon="save"></i></button>
-            <button id="loadPlBtn" class="icon-btn" title="Playlists"><i data-icon="list"></i></button>
-            <button id="clearBtn" class="icon-btn" title="Clear queue"><i data-icon="trash"></i></button>
+            <span class="q-tools">
+              <button id="savePlBtn" class="icon-btn" title="Save queue as playlist"><i data-icon="save"></i></button>
+              <button id="loadPlBtn" class="icon-btn" title="Playlists"><i data-icon="list"></i></button>
+              <button id="clearBtn" class="icon-btn" title="Clear queue"><i data-icon="trash"></i></button>
+            </span>
+            <button id="queueMoreBtn" class="icon-btn" title="Queue tools: remove duplicates, sort, shuffle once…"><i data-icon="more"></i></button>
           </div>
         </div>
         <div class="list" id="queueList"></div>
@@ -88,11 +92,13 @@
           <span id="durTime" class="time time-toggle" title="Click to change how times are shown">0:00</span>
         </div>
 
+        <div class="gap-note" id="gapNote" hidden></div>
         <div class="btn-row">
           <div class="group mode-g">
             <button id="shuffleBtn" class="icon-btn toggle" title="Shuffle (S)"><i data-icon="shuffle"></i></button>
             <button id="loopAllBtn" class="mode-btn toggle" title="Loop all (repeat the whole queue)"><i data-icon="repeat"></i><span>All</span></button>
             <button id="loopOneBtn" class="mode-btn toggle" title="Loop one (repeat the current song)"><i data-icon="repeat1"></i><span>One</span></button>
+            <button id="stopEachBtn" class="icon-btn toggle" title="Stop after each song (cue mode)"><i data-icon="stopEach"></i></button>
           </div>
           <div class="group transport">
             <button id="prevBtn" class="icon-btn" title="Previous (Ctrl/⌘ + ←)"><i data-icon="prev"></i></button>
@@ -206,6 +212,27 @@
         <label class="set-row check"><input type="checkbox" id="shellMenu" checked> <span id="shellMenuLabel">Show BK Audio Player in the File Explorer right-click menu</span></label>
         <div class="set-note" id="shellMenuNote">Right-click a folder → “Add to BK Audio Player library”, or an audio file → “Add to BK Audio Player queue” / “Play in BK Audio Player”. On Windows 11 these are under “Show more options”.</div>
         <label class="set-row check"><input type="checkbox" id="globalKeys"> Global shortcuts (work while the app is in the background)</label>
+
+        <h4>Extra features</h4>
+        <label class="set-row check"><input type="checkbox" id="stopEachSet"> Stop after each song (cue mode — press Play for the next one)</label>
+        <label class="set-row">Between songs
+          <select id="transitionSel">
+            <option value="none">Play straight on</option>
+            <option value="gap2">2 seconds of silence</option><option value="gap5">5 seconds of silence</option>
+            <option value="gap10">10 seconds of silence</option><option value="gap30">30 seconds of silence</option>
+            <option value="fade3">Smooth fade (3 s)</option><option value="fade5">Smooth fade (5 s)</option><option value="fade8">Smooth fade (8 s)</option>
+          </select>
+        </label>
+        <label class="set-row check"><input type="checkbox" id="levelingSet"> Even out loudness (quiet and loud recordings play at a similar level)</label>
+        <label class="set-row check"><input type="checkbox" id="miniMinSet" checked> Minimize the main window when the mini player opens</label>
+
+        <h4>Remote control (Stream Deck / phone)</h4>
+        <label class="set-row check"><input type="checkbox" id="remoteOn"> Turn on remote control</label>
+        <label class="set-row check"><input type="checkbox" id="remoteLan"> Allow phones and tablets on the same Wi-Fi</label>
+        <div id="remoteInfo" class="remote-info" hidden>
+          <div class="set-row">Remote key: <b id="remoteKey" class="rkey"></b> <button id="remoteNewKey" class="link-btn">new key</button></div>
+          <div id="remoteLinks"></div>
+        </div>
 
         <h4>Keyboard shortcuts</h4>
         <table class="keys">

@@ -1,7 +1,9 @@
 /* Audio Player — renderer */
 'use strict';
 // `api` is provided by preload.js (contextBridge) as a global
-const $ = (s) => document.querySelector(s);
+// Settings lives in its own window; `$` also finds elements there while it is open
+let settingsWin = null;
+const $ = (s) => document.querySelector(s) || (settingsWin && !settingsWin.closed ? settingsWin.document.querySelector(s) : null);
 const isMac = api.platform === 'darwin';
 
 // ---------------- icons ----------------
@@ -107,7 +109,7 @@ const save = debounce(() => {
     queue: S.queue.map(t => t.path), current: S.current, position: audio.currentTime || 0,
     loopMode: S.loopMode, shuffle: S.shuffle, volume: S.volume, muted: S.muted, theme: S.theme,
     outputDeviceId: S.outputDeviceId, fadeLen: S.fadeLen, queueDblClick: S.queueDblClick, expanded: [...S.expanded],
-    favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed, show: S.show, uiZoom: S.uiZoom,
+    favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed, show: S.show, uiZoom: S.uiZoom, settingsBounds: S.settingsBounds,
     cueDeviceId: S.cueDeviceId, cueVolume: S.cueVolume, globalShortcuts: S.globalShortcuts, layout: S.layout,
   });
 }, 300);
@@ -119,7 +121,8 @@ function applyTheme(t) {
   [...app.classList].filter(c => c.startsWith('theme-')).forEach(c => app.classList.remove(c));
   app.classList.add('theme-' + t);
   $('#themeSelect').value = t;
-  document.querySelectorAll('#themeCards button').forEach(b => b.classList.toggle('on', b.dataset.theme === t));
+  $('#themeCards').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.theme === t));
+  syncSettingsTheme();
   renderQueue(); // studio shows numbers differently
   showNowPlaying();
   save();
@@ -863,7 +866,7 @@ $('#m3uExportBtn').onclick = async () => {
 };
 
 // ================= SETTINGS =================
-$('#settingsBtn').onclick = () => { refreshDevices(); openModal('#settingsModal'); };
+$('#settingsBtn').onclick = () => openSettings();
 $('#themeSelect').addEventListener('change', (e) => applyTheme(e.target.value));
 $('#themeCards').addEventListener('click', (e) => { const b = e.target.closest('[data-theme]'); if (b) applyTheme(b.dataset.theme); });
 $('#fadeLen').addEventListener('change', (e) => { S.fadeLen = +e.target.value; save(); });
@@ -1236,7 +1239,7 @@ function applyShow() {
   if (!isShown('sleep') && S.sleep) setSleep('0');               // hidden sleep timer = off
   if (S.scope?.coll && !isShown(S.scope.coll)) S.scope = null;
   requestAnimationFrame(() => typeof fitControls === 'function' && fitControls());
-  document.querySelectorAll('#showChecks input[data-show]').forEach(cb => { cb.checked = isShown(cb.dataset.show); });
+  $('#showChecks').querySelectorAll('input[data-show]').forEach(cb => { cb.checked = isShown(cb.dataset.show); });
 }
 $('#showChecks').addEventListener('change', (e) => {
   const k = e.target.dataset.show; if (!k) return;
@@ -1261,7 +1264,7 @@ document.addEventListener('contextmenu', (e) => {
   if (!hit) return;
   showMenu(e, [
     { label: `Hide “${showLabel(hit[1])}”`, icon: 'x', action: () => hidePart(hit[1]) },
-    { label: 'Show / hide settings…', icon: 'gear', action: () => { refreshDevices(); openModal('#settingsModal'); } },
+    { label: 'Show / hide settings…', icon: 'gear', action: () => openSettings() },
   ]);
 });
 
@@ -1289,6 +1292,48 @@ api.onOpenFiles?.(async (tracks) => {
   renderQueue(); probeDurations();
   playIndex(at);
 });
+
+
+// ================= SETTINGS WINDOW (a real window you can move anywhere) =================
+const settingsDialog = document.querySelector('#settingsModal .dialog');
+let settingsWatch = null;
+function syncSettingsTheme() {
+  if (!settingsWin || settingsWin.closed) return;
+  const box = settingsWin.document.getElementById('app');
+  if (box) box.className = [...$('#app').classList].filter(c => c.startsWith('theme-')).join(' ') + ' settings-window';
+}
+function settingsClosed() {
+  clearInterval(settingsWatch); settingsWatch = null;
+  if (settingsDialog.ownerDocument !== document) $('#settingsModal').appendChild(document.adoptNode(settingsDialog));
+  settingsWin = null;
+}
+function openSettings() {
+  refreshDevices();
+  if (settingsWin && !settingsWin.closed) { settingsWin.focus(); return; }
+  const b = S.settingsBounds || {};
+  const w = b.w || 560, h = b.h || Math.min(780, screen.availHeight - 40);
+  const x = b.x ?? (window.screenX + Math.max(0, window.outerWidth - w - 30));
+  const y = b.y ?? (window.screenY + 40);
+  const win = window.open('', 'apSettings', `width=${w},height=${h},left=${x},top=${y}`);
+  if (!win) { openModal('#settingsModal'); return; }        // fallback: inside the main window
+  settingsWin = win;
+  const d = win.document;
+  d.open();
+  d.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Settings — Audio Player</title>
+    <link rel="stylesheet" href="${new URL('styles.css', location.href).href}"></head>
+    <body><div id="app" class="settings-window"></div></body></html>`);
+  d.close();
+  d.getElementById('app').appendChild(d.adoptNode(settingsDialog));
+  syncSettingsTheme();
+  win.addEventListener('keydown', (e) => { if (e.key === 'Escape') win.close(); });
+  const remember = () => {
+    try { S.settingsBounds = { x: win.screenX, y: win.screenY, w: win.outerWidth, h: win.outerHeight }; save(); } catch {}
+  };
+  win.addEventListener('resize', debounce(remember, 400));
+  win.addEventListener('beforeunload', () => { remember(); settingsClosed(); });
+  settingsWatch = setInterval(() => { if (win.closed) settingsClosed(); else remember(); }, 1500);
+}
+window.addEventListener('beforeunload', () => { if (settingsWin && !settingsWin.closed) settingsWin.close(); });
 
 // ================= OS DRAG & DROP (folders / files) =================
 let dragDepth = 0;
@@ -1321,6 +1366,7 @@ const appReady = (async function init() {
   S.resumeLong = cfg.resumeLong !== false; $('#resumeLong').checked = S.resumeLong;
   S.show = {}; for (const [k, v] of Object.entries(cfg.show || {})) if (v === false) S.show[k] = false;
   S.uiZoom = cfg.uiZoom || 'auto';
+  S.settingsBounds = cfg.settingsBounds || null;
   await computeAutoZoom(); applyZoom(false);
   setSpeed(cfg.speed || 1, false);
   applyShow();

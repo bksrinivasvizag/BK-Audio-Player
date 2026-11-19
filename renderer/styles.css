@@ -399,3 +399,9 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 /* folder whose drive / path is not available */
 .folder.missing .sub { color: #ff8a65; }
 .folder.missing .count { background: #ff8a6533; color: #ff8a65; }
+
+/* ===== Settings as its own window ===== */
+#app.settings-window { height: 100vh; background: var(--bg); user-select: text; }
+.settings-window .dialog { position: static; width: 100%; max-width: none; height: 100vh; max-height: none; border: none; border-radius: 0; box-shadow: none !important; transform: none !important; }
+.settings-window .dlg-hdr { display: none; }
+.settings-window .dlg-body { flex: 1; padding-top: 2px; }

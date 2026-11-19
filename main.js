@@ -104,6 +104,23 @@ function createWindow() {
   if (b.maximized) win.maximize();
 
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  // Settings opens as its own movable window (stays above the player, can go anywhere on screen)
+  win.webContents.setWindowOpenHandler(({ frameName }) => {
+    if (frameName !== 'apSettings') return { action: 'deny' };
+    return {
+      action: 'allow',
+      overrideBrowserWindowOptions: {
+        parent: win, title: 'Settings — Audio Player', minWidth: 360, minHeight: 300,
+        autoHideMenuBar: true, backgroundColor: '#171a23', icon: path.join(__dirname, 'renderer', 'icon.png'),
+        minimizable: false, fullscreenable: false,
+        webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+      },
+    };
+  });
+  win.webContents.on('did-create-window', (child) => {
+    child.setMenu(null);
+    child.webContents.setZoomFactor(win.webContents.getZoomFactor());
+  });
   win.webContents.on('did-finish-load', () => {
     if (pendingOpen.length) { const f = pendingOpen; pendingOpen = []; setTimeout(() => openFiles(f), 800); }
   });

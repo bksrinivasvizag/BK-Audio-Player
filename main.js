@@ -104,6 +104,9 @@ function createWindow() {
   if (b.maximized) win.maximize();
 
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.webContents.on('did-finish-load', () => {
+    if (pendingOpen.length) { const f = pendingOpen; pendingOpen = []; setTimeout(() => openFiles(f), 800); }
+  });
 
   const rememberBounds = () => {
     if (!win || win.isDestroyed()) return;
@@ -141,7 +144,10 @@ ipcMain.handle('folders:pick', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Add music folders', properties: ['openDirectory', 'multiSelections'] });
   return r.canceled ? [] : r.filePaths;
 });
-ipcMain.handle('library:scan', (_e, root) => scanFolder(root));
+ipcMain.handle('library:scan', async (_e, root) => {
+  try { if (!(await fsp.stat(root)).isDirectory()) return null; } catch { return null; }   // drive / folder not available
+  return scanFolder(root);
+});
 
 ipcMain.handle('tracks:fromPaths', async (_e, paths) => {
   const out = [];
@@ -259,6 +265,26 @@ ipcMain.handle('m3u:import', async () => {
   }
   return { name: path.basename(file, path.extname(file)), tracks: out, missing: lines.length - out.length };
 });
+
+// ---------- only one copy of the app; extra launches hand their files to it ----------
+let pendingOpen = [];
+const audioArgs = (argv) => argv.filter(a => a && !a.startsWith('-') && isAudio(a) && fs.existsSync(a));
+function openFiles(paths) {
+  const files = audioArgs(paths);
+  if (!files.length) return;
+  if (win && !win.isDestroyed() && !win.webContents.isLoading()) win.webContents.send('open-files', files.map(p => makeTrack(p)));
+  else pendingOpen.push(...files);
+}
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  return;
+}
+app.on('second-instance', (_e, argv) => {
+  if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+  openFiles(argv.slice(1));
+});
+app.on('open-file', (e, p) => { e.preventDefault(); openFiles([p]); });   // macOS
+pendingOpen = audioArgs(process.argv.slice(1));
 
 // ---------- app lifecycle ----------
 app.whenReady().then(() => {

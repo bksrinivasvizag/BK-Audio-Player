@@ -28,4 +28,5 @@ contextBridge.exposeInMainWorld('api', {
     importM3U: () => ipcRenderer.invoke('m3u:import'),
   },
   onCommand: (cb) => ipcRenderer.on('command', (_e, cmd) => cb(cmd)),
+  onOpenFiles: (cb) => ipcRenderer.on('open-files', (_e, tracks) => cb(tracks)),
 });

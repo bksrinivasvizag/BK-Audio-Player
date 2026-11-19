@@ -221,12 +221,15 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .out-label { white-space: nowrap; }
 
 /* ================= MODALS ================= */
-.modal { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 20px; }
+.modal { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 50; }
+.modal.floating { background: transparent; pointer-events: none; }
+.modal.floating .dialog { pointer-events: auto; box-shadow: 0 18px 50px rgba(0,0,0,.5); }
 .modal[hidden] { display: none; }
-.dialog { width: 520px; max-width: 100%; max-height: 100%; display: flex; flex-direction: column; background: var(--panel2); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 20px 60px rgba(0,0,0,.4); overflow: hidden; }
+.dialog { position: fixed; left: 50%; top: 40px; width: 520px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); display: flex; flex-direction: column; background: var(--panel2); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 20px 60px rgba(0,0,0,.4); overflow: hidden; }
 .theme-serene .dialog { background: #fff; } .theme-serene-dark .dialog { background: #20243a; }
 .theme-midnight .dialog { background: #171a23; } .theme-studio .dialog { background: #242424; }
-.dlg-hdr { display: flex; justify-content: space-between; align-items: center; padding: 10px 10px 10px 18px; font-weight: 700; font-size: 15px; border-bottom: 1px solid var(--border); }
+.dlg-hdr { display: flex; justify-content: space-between; align-items: center; padding: 10px 10px 10px 18px; font-weight: 700; font-size: 15px; border-bottom: 1px solid var(--border); cursor: move; user-select: none; touch-action: none; }
+.dlg-hdr .drag-hint { font-weight: 400; font-size: 11px; color: var(--muted); margin-left: 8px; }
 .dlg-body { padding: 6px 18px 18px; overflow-y: auto; user-select: text; }
 .dlg-body h4 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 16px 0 8px; }
 .set-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
@@ -342,22 +345,17 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 @media (max-width: 760px) {
   .brand span, .theme-pick span { display: none; }
 }
-/* player controls adapt to the width of the player box itself */
+/* player controls: the app measures the real free space and only folds things away when they don't fit */
 .ctrl { container-type: inline-size; }
-.mode-g { overflow: hidden; }
-@container (max-width: 600px) {
-  .mode-btn span { display: none; }
-  .range.vol { flex-basis: 70px; }
-}
-@container (max-width: 470px) {
-  #stopBtn, #fadeBtn, .out-sep { display: none; }
-  .transport .icon-btn { width: 28px; }
-}
+.mode-g, .vol-g { overflow: hidden; }
+.ctrl.fit-1 .mode-btn span { display: none; }
+.ctrl.fit-1 .range.vol { flex-basis: 70px; }
+.ctrl.fit-2 #stopBtn, .ctrl.fit-2 #fadeBtn { display: none; }
+.ctrl.fit-3 .btn-row { flex-wrap: wrap; justify-content: center; }
+.ctrl.fit-3 .transport { order: -1; width: 100%; justify-content: center; }
+.ctrl.fit-3 .mode-g, .ctrl.fit-3 .vol-g { flex: 1 1 auto; }
 @container (max-width: 380px) {
-  .btn-row { flex-wrap: wrap; justify-content: center; }
-  .transport { order: -1; width: 100%; justify-content: center; }
-  .mode-g, .vol-g { flex: 1 1 auto; }
-  .cue-vol, .cue-time { display: none; }
+  .cue-vol, .cue-time, .out-sep { display: none; }
 }
 
 /* ===== Settings: show / hide ===== */
@@ -392,3 +390,12 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 #app.hide-output .out-sep,
 #app.hide-speed.hide-sleep .out-sep,
 #app.hide-output.hide-speed.hide-sleep .out-row { display: none !important; }
+
+/* playing indicator in the queue */
+.eq { display: inline-flex; align-items: flex-end; justify-content: center; gap: 2px; height: 12px; width: 14px; }
+.eq i { width: 3px; height: 40%; background: currentColor; border-radius: 1px; animation: eq .9s ease-in-out infinite; }
+.eq i:nth-child(2) { animation-delay: -.3s; } .eq i:nth-child(3) { animation-delay: -.6s; }
+@keyframes eq { 0%, 100% { height: 30%; } 50% { height: 100%; } }
+/* folder whose drive / path is not available */
+.folder.missing .sub { color: #ff8a65; }
+.folder.missing .count { background: #ff8a6533; color: #ff8a65; }

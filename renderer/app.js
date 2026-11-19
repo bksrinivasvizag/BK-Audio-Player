@@ -189,7 +189,12 @@ async function addFolders(paths) {
 }
 async function scan(f) {
   f.scanning = true; renderFolders();
-  try { f.tracks = await api.scanFolder(f.path); } catch { f.tracks = []; }
+  let r = null;
+  try { r = await api.scanFolder(f.path); } catch { r = []; }
+  const wasMissing = f.missing;
+  f.missing = r === null;           // folder / drive not available
+  f.tracks = r || [];
+  if (wasMissing && !f.missing) { syncWatchers(); toast(`${folderName(f.path)} is available again`); }
   f.tree = buildTree(f.tracks);
   f.scanning = false;
   if (S.scope && S.scope.root === f.path && S.scope.key && !findNode(f.tree, S.scope.key)) S.scope = null;
@@ -258,12 +263,12 @@ function renderFolders() {
     const has = !!f.tree && f.tree.children.size > 0;
     const open = has && S.expanded.has(expKey(f.path, ''));
     return `
-    <div class="row folder ${f.enabled ? '' : 'off'} ${isScoped(f.path, '') ? 'scoped' : ''}" data-i="${i}" data-key="" title="${esc(f.path)}\nClick to see only this folder's songs">
+    <div class="row folder ${f.enabled ? '' : 'off'} ${f.missing ? 'missing' : ''} ${isScoped(f.path, '') ? 'scoped' : ''}" data-i="${i}" data-key="" title="${esc(f.path)}\nClick to see only this folder's songs">
       <span class="tw ${has ? '' : 'none'} ${open ? 'open' : ''}" data-act="expand" title="${has ? 'Show subfolders' : ''}">${has ? icon('chev') : ''}</span>
       <span class="chk ${f.enabled ? 'on' : ''}" data-act="toggle" title="Include in search">${f.enabled ? icon('check') : ''}</span>
       <span class="ficon">${icon('folder')}</span>
-      <div class="t"><div>${esc(folderName(f.path))}</div><div class="sub">${esc(f.path)}</div></div>
-      ${f.scanning ? `<span class="count"><i data-icon="refresh" class="spin" style="width:11px;height:11px">${svg('refresh')}</i></span>` : `<span class="count">${f.tracks.length}</span>`}
+      <div class="t"><div>${esc(folderName(f.path))}</div><div class="sub">${f.missing ? 'Not found — is the drive connected?' : esc(f.path)}</div></div>
+      ${f.scanning ? `<span class="count"><i data-icon="refresh" class="spin" style="width:11px;height:11px">${svg('refresh')}</i></span>` : `<span class="count">${f.missing ? '!' : f.tracks.length}</span>`}
       <span class="acts">
         <button class="icon-btn" data-act="rescan" title="Rescan">${icon('refresh')}</button>
         <button class="icon-btn" data-act="remove" title="Remove from library (files are not deleted)">${icon('x')}</button>
@@ -410,7 +415,7 @@ function renderQueue() {
   el.innerHTML = S.queue.map((t, i) => {
     const cur = i === S.current;
     const d = durations.get(t.path);
-    const lead = cur ? `<span class="num">${icon(audio.paused ? 'pause' : 'playSmall')}</span>` :
+    const lead = cur ? `<span class="num">${audio.paused ? icon('pause') : '<span class="eq"><i></i><i></i><i></i></span>'}</span>` :
       `<span class="num">${studio ? String(i + 1).padStart(2, '0') : i + 1}</span>`;
     return `
     <div class="row q ${cur ? 'cur' : ''} ${i === S.selected ? 'sel' : ''} ${S.current > i && !S.shuffle ? 'played' : ''}" data-i="${i}" draggable="true" title="${esc(t.path)}">
@@ -639,7 +644,7 @@ function rememberPosition() {
 audio.addEventListener('timeupdate', () => {
   updateTime();
   if (!counted && audio.currentTime >= Math.min(10, (audio.duration || 20) / 2)) { counted = true; recordPlay(S.queue[S.current]); }
-  if (Date.now() - lastSave > 5000) { lastSave = Date.now(); rememberPosition(); save(); }
+  if (Date.now() - lastSave > 15000) { lastSave = Date.now(); rememberPosition(); save(); }
 });
 audio.addEventListener('pause', () => { rememberPosition(); save(); });
 
@@ -779,7 +784,35 @@ $('#refreshDevBtn').onclick = () => { refreshDevices(); toast('Device list refre
 navigator.mediaDevices?.addEventListener?.('devicechange', debounce(refreshDevices, 400));
 
 // ================= PLAYLISTS =================
-function openModal(id) { $(id).hidden = false; }
+function openModal(id) {
+  const m = $(id); m.hidden = false;
+  const d = m.querySelector('.dialog');
+  if (!d.dataset.moved) {
+    const r = d.getBoundingClientRect();
+    placeDialog(d, (innerWidth - r.width) / 2, Math.max(8, (innerHeight - r.height) / 2));
+  } else placeDialog(d, parseFloat(d.style.left), parseFloat(d.style.top));
+}
+// dialogs can be dragged anywhere by their title bar (kept inside the window)
+function placeDialog(d, x, y) {
+  const r = d.getBoundingClientRect();
+  d.style.transform = 'none';
+  d.style.left = clamp(x, 8 - r.width + 120, innerWidth - 120) + 'px';
+  d.style.top = clamp(y, 4, innerHeight - 44) + 'px';
+}
+document.querySelectorAll('.dialog').forEach((d) => {
+  const hdr = d.querySelector('.dlg-hdr');
+  hdr.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button, select, input')) return;
+    e.preventDefault();
+    const r = d.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+    hdr.setPointerCapture(e.pointerId);
+    const move = (ev) => placeDialog(d, ev.clientX - dx, ev.clientY - dy);
+    hdr.addEventListener('pointermove', move);
+    hdr.addEventListener('pointerup', () => { hdr.removeEventListener('pointermove', move); d.dataset.moved = '1'; }, { once: true });
+  });
+  hdr.addEventListener('dblclick', (e) => { if (e.target.closest('button')) return; delete d.dataset.moved; const m = d.closest('.modal'); if (!m.hidden) openModal('#' + m.id); });
+});
+window.addEventListener('resize', () => document.querySelectorAll('.modal:not([hidden]) .dialog').forEach(d => placeDialog(d, parseFloat(d.style.left) || 0, parseFloat(d.style.top) || 0)));
 function closeModals() { document.querySelectorAll('.modal').forEach(m => m.hidden = true); }
 document.querySelectorAll('.modal').forEach(m => {
   m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('[data-close]')) closeModals(); });
@@ -847,7 +880,7 @@ document.addEventListener('keydown', (e) => {
   if (mod && (e.key === '-' || e.key === '_')) { e.preventDefault(); stepZoom(-1); return; }
   if (mod && e.key === '0') { e.preventDefault(); S.uiZoom = 'auto'; applyZoom(true); save(); return; }
   if (e.key === 'Escape') { hideMenu(); closeModals(); if (typing) e.target.blur(); return; }
-  if (typing || !$('#settingsModal').hidden || !$('#playlistModal').hidden) return;
+  if (typing || !$('#playlistModal').hidden || e.target.closest?.('.dialog')) return;
   switch (e.key) {
     case ' ': e.preventDefault(); togglePlay(); break;
     case 'ArrowRight': e.preventDefault(); mod ? next(false) : (audio.currentTime = Math.min(audio.currentTime + 5, audio.duration || 0)); break;
@@ -858,7 +891,7 @@ document.addEventListener('keydown', (e) => {
     case 'l': case 'L': cycleLoop(); break;
     case 'f': case 'F': if (!mod && S.queue[S.current]) toggleFav(S.queue[S.current]); break;
     case 's': case 'S': if (!mod) { setShuffle(!S.shuffle); toast(S.shuffle ? 'Shuffle: on' : 'Shuffle: off'); } break;
-    case 'Delete': case 'Backspace': if (S.selected >= 0) removeFromQueue(S.selected); break;
+    case 'Delete': if (S.selected >= 0) removeFromQueue(S.selected); break;
     case 'Enter': if (S.selected >= 0) playFromQueue(S.selected); break;
   }
 });
@@ -1202,6 +1235,7 @@ function applyShow() {
   if (!isShown('speed') && S.speed !== 1) setSpeed(1, false);   // hidden speed control = normal speed
   if (!isShown('sleep') && S.sleep) setSleep('0');               // hidden sleep timer = off
   if (S.scope?.coll && !isShown(S.scope.coll)) S.scope = null;
+  requestAnimationFrame(() => typeof fitControls === 'function' && fitControls());
   document.querySelectorAll('#showChecks input[data-show]').forEach(cb => { cb.checked = isShown(cb.dataset.show); });
 }
 $('#showChecks').addEventListener('change', (e) => {
@@ -1231,6 +1265,31 @@ document.addEventListener('contextmenu', (e) => {
   ]);
 });
 
+
+// ================= FIT PLAYER CONTROLS TO THE REAL FREE SPACE =================
+const ctrlEl = $('.ctrl'), btnRow = $('.btn-row');
+function fitControls() {
+  ctrlEl.classList.remove('fit-1', 'fit-2', 'fit-3');
+  const over = () => btnRow.scrollWidth > btnRow.clientWidth + 1 ||
+    [...btnRow.children].some(g => g.scrollWidth > g.clientWidth + 1);
+  for (const c of ['fit-1', 'fit-2', 'fit-3']) { if (!over()) break; ctrlEl.classList.add(c); }
+}
+new ResizeObserver(() => requestAnimationFrame(fitControls)).observe(ctrlEl);
+
+// folders on a disconnected drive are re-checked every 30 seconds
+setInterval(() => S.folders.filter(f => f.missing && !f.scanning).forEach(scan), 30000);
+
+// files opened with the app (double-click / "Open with" / dropped on the shortcut)
+api.onOpenFiles?.(async (tracks) => {
+  await appReady;
+  if (!tracks?.length) return;
+  const at = S.queueDblClick === 'top' ? 0 : (S.current >= 0 ? S.current + 1 : S.queue.length);
+  S.queue.splice(at, 0, ...tracks);
+  if (S.current >= at) S.current += tracks.length;
+  renderQueue(); probeDurations();
+  playIndex(at);
+});
+
 // ================= OS DRAG & DROP (folders / files) =================
 let dragDepth = 0;
 const isExternal = (e) => !drag && [...(e.dataTransfer?.types || [])].includes('Files');
@@ -1247,7 +1306,7 @@ window.addEventListener('drop', async (e) => {
 });
 
 // ================= STARTUP =================
-(async function init() {
+const appReady = (async function init() {
   hydrateIcons();
   const cfg = await api.getConfig();
   Object.assign(S.layout, cfg.layout || {});

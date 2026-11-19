@@ -188,7 +188,7 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .np .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .seek-row { display: flex; align-items: center; gap: 10px; }
-.time { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 38px; }
+.time { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 38px; white-space: nowrap; }
 .time:last-child { text-align: right; }
 .theme-studio .time { font-family: var(--mono); }
 .range { -webkit-appearance: none; appearance: none; height: 5px; border-radius: 3px; outline: none; cursor: pointer; flex: 1; min-width: 40px;
@@ -410,3 +410,9 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .settings-window .dialog { position: static; width: 100%; max-width: none; height: 100vh; max-height: none; border: none; border-radius: 0; box-shadow: none !important; transform: none !important; }
 .settings-window .dlg-hdr { display: none; }
 .settings-window .dlg-body { flex: 1; padding-top: 2px; }
+
+/* right-hand time (time left / total) is clickable */
+.time-toggle { cursor: pointer; border-radius: 4px; padding: 1px 3px; margin: -1px -3px; }
+.time-toggle:hover { color: var(--text); background: var(--hover); }
+#durTime { color: var(--text); font-weight: 600; opacity: .85; }
+#curTime { min-width: 38px; }

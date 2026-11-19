@@ -86,7 +86,7 @@
         <div class="seek-row">
           <span id="curTime" class="time">0:00</span>
           <input type="range" id="seek" class="range" min="0" max="1000" value="0" step="1">
-          <span id="durTime" class="time">0:00</span>
+          <span id="durTime" class="time time-toggle" title="Click to change how times are shown">0:00</span>
         </div>
 
         <div class="btn-row">
@@ -178,6 +178,13 @@
         </label>
 
         <h4>Playback</h4>
+        <label class="set-row">Times around the progress bar
+          <select id="timeMode">
+            <option value="left">1:37 ··· −3:12 (played, time left)</option>
+            <option value="both">1:37 / 4:49 ··· −3:12 (played / full length, time left)</option>
+            <option value="total">1:37 ··· 4:49 (played, full length)</option>
+          </select>
+        </label>
         <label class="set-row">Fade-out length
           <select id="fadeLen"><option value="2">2 s</option><option value="3">3 s</option><option value="5">5 s</option><option value="8">8 s</option></select>
         </label>

@@ -91,6 +91,7 @@ const S = {
   resume: {},           // path -> seconds, for long tracks
   resumeLong: true,
   speed: 1,
+  timeMode: 'left',
   show: {},             // key -> false when hidden in Settings > Show / hide
   uiZoom: 'auto',
   cueDeviceId: 'default', cueVolume: 80,
@@ -103,16 +104,19 @@ const audio = new Audio();
 audio.preload = 'auto';
 let fading = false;
 
-const save = debounce(() => {
+let initDone = false;   // never save before the saved settings/queue have been loaded
+function saveNow() {
+  if (!initDone) return;
   api.setConfig({
     folders: S.folders.map(f => ({ path: f.path, enabled: f.enabled })),
     queue: S.queue.map(t => t.path), current: S.current, position: audio.currentTime || 0,
     loopMode: S.loopMode, shuffle: S.shuffle, volume: S.volume, muted: S.muted, theme: S.theme,
     outputDeviceId: S.outputDeviceId, fadeLen: S.fadeLen, queueDblClick: S.queueDblClick, expanded: [...S.expanded],
-    favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed, show: S.show, uiZoom: S.uiZoom, settingsBounds: S.settingsBounds,
+    favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed, timeMode: S.timeMode, show: S.show, uiZoom: S.uiZoom, settingsBounds: S.settingsBounds,
     cueDeviceId: S.cueDeviceId, cueVolume: S.cueVolume, globalShortcuts: S.globalShortcuts, layout: S.layout,
   });
-}, 300);
+}
+const save = debounce(saveNow, 300);
 
 // ================= THEME =================
 function applyTheme(t) {
@@ -406,10 +410,7 @@ function removeFromQueue(i) {
 }
 function renderQueue() {
   const el = $('#queueList');
-  const total = S.queue.reduce((n, t) => n + (durations.get(t.path) || 0), 0);
-  $('#queueTitle').textContent = S.queue.length
-    ? `${S.theme === 'studio' ? 'Cue list' : 'Queue'} · ${S.queue.length} song${S.queue.length > 1 ? 's' : ''}${total ? ' · ' + fmtTime(total) : ''}`
-    : (S.theme === 'studio' ? 'Cue list' : 'Queue');
+  updateQueueTitle();
   if (!S.queue.length) {
     el.innerHTML = `<div class="empty">The queue is empty.<br>Double-click a song, press <b>+</b>, or drag songs here.</div>`;
     return;
@@ -658,17 +659,59 @@ function updatePlayState() {
 }
 const seek = $('#seek');
 let seeking = false;
+// queue header: number of songs, total length and — while playing — how long until the queue ends
+function updateQueueTitle() {
+  const name = S.theme === 'studio' ? 'Cue list' : 'Queue';
+  const el = $('#queueTitle');
+  if (!S.queue.length) { el.textContent = name; el.title = ''; return; }
+  const total = S.queue.reduce((n, t) => n + (durations.get(t.path) || 0), 0);
+  let txt = `${name} · ${S.queue.length} song${S.queue.length > 1 ? 's' : ''}${total ? ' · ' + fmtTime(total) : ''}`;
+  let tip = '';
+  if (S.current >= 0 && !S.shuffle && isFinite(audio.duration) && audio.src) {
+    let left = Math.max(0, audio.duration - audio.currentTime);
+    for (let i = S.current + 1; i < S.queue.length; i++) left += durations.get(S.queue[i].path) || 0;
+    txt += ` · ${fmtTime(left)} left`;
+    tip = `About ${fmtTime(left)} until the end of the queue`;
+  }
+  el.textContent = txt; el.title = tip;
+}
+// time display modes (click the right-hand time to switch):
+//  left  → left "1:37"         right "−3:12"   (default)
+//  both  → left "1:37 / 4:49"  right "−3:12"
+//  total → left "1:37"         right "4:49"
+const TIME_MODES = ['left', 'both', 'total'];
+function leftTime(d, c) {
+  return fmtTime(c) + (S.timeMode === 'both' && isFinite(d) ? ' / ' + fmtTime(d) : '');
+}
+function rightTime(d, c) {
+  if (!isFinite(d)) return '0:00';
+  return S.timeMode === 'total' ? fmtTime(d) : '−' + fmtTime(Math.max(0, d - c));
+}
+let lastQueueTitle = 0;
 function updateTime() {
   const d = audio.duration, c = audio.currentTime;
-  $('#curTime').textContent = fmtTime(c);
-  $('#durTime').textContent = fmtTime(d);
+  if (!seeking) { $('#curTime').textContent = leftTime(d, c); $('#durTime').textContent = rightTime(d, c); }
+  if (Date.now() - lastQueueTitle > 1000) { lastQueueTitle = Date.now(); updateQueueTitle(); }
   if (!seeking) { const p = d ? c / d * 1000 : 0; seek.value = p; seek.style.setProperty('--p', p / 10 + '%'); }
 }
 seek.addEventListener('input', () => {
   seeking = true;
   seek.style.setProperty('--p', seek.value / 10 + '%');
-  if (audio.duration) $('#curTime').textContent = fmtTime(seek.value / 1000 * audio.duration);
+  if (audio.duration) {
+    const c = seek.value / 1000 * audio.duration;
+    $('#curTime').textContent = leftTime(audio.duration, c);
+    $('#durTime').textContent = rightTime(audio.duration, c);
+  }
 });
+function setTimeMode(m, notify) {
+  S.timeMode = TIME_MODES.includes(m) ? m : 'left';
+  $('#timeMode').value = S.timeMode;
+  $('#durTime').title = 'Click to change how times are shown';
+  updateTime(); save();
+  if (notify) toast({ both: 'Showing played / full length and time left', left: 'Showing played and time left', total: 'Showing played and full length' }[S.timeMode]);
+}
+$('#durTime').addEventListener('click', () => setTimeMode(TIME_MODES[(TIME_MODES.indexOf(S.timeMode) + 1) % TIME_MODES.length], true));
+$('#timeMode').addEventListener('change', (e) => setTimeMode(e.target.value));
 seek.addEventListener('change', () => {
   if (audio.duration) audio.currentTime = seek.value / 1000 * audio.duration;
   seeking = false;
@@ -703,7 +746,7 @@ function setLoop(mode) {
 $('#loopAllBtn').onclick = () => { setLoop(S.loopMode === 'all' ? 'off' : 'all'); toast(S.loopMode === 'all' ? 'Loop all: on' : 'Loop: off'); };
 $('#loopOneBtn').onclick = () => { setLoop(S.loopMode === 'one' ? 'off' : 'one'); toast(S.loopMode === 'one' ? 'Loop one: on' : 'Loop: off'); };
 function cycleLoop() { const m = { off: 'all', all: 'one', one: 'off' }[S.loopMode]; setLoop(m); toast(m === 'off' ? 'Loop: off' : `Loop ${m}: on`); }
-function setShuffle(on) { S.shuffle = on; S.shuffleHistory = []; $('#shuffleBtn').classList.toggle('on', on); renderQueue(); save(); }
+function setShuffle(on) { S.shuffle = on; S.shuffleHistory = []; $('#shuffleBtn').classList.toggle('on', on); renderQueue(); updateQueueTitle(); save(); }
 $('#shuffleBtn').onclick = () => { setShuffle(!S.shuffle); toast(S.shuffle ? 'Shuffle: on' : 'Shuffle: off'); };
 
 // ---- transport buttons ----
@@ -1367,6 +1410,7 @@ const appReady = (async function init() {
   S.resumeLong = cfg.resumeLong !== false; $('#resumeLong').checked = S.resumeLong;
   S.show = {}; for (const [k, v] of Object.entries(cfg.show || {})) if (v === false) S.show[k] = false;
   S.uiZoom = cfg.uiZoom || 'auto';
+  setTimeMode(cfg.timeMode || 'left');
   S.settingsBounds = cfg.settingsBounds || null;
   await computeAutoZoom(); applyZoom(false);
   setSpeed(cfg.speed || 1, false);
@@ -1392,9 +1436,10 @@ const appReady = (async function init() {
     const cur = cfg.current >= 0 ? S.queue.findIndex(t => t.path === cfg.queue[cfg.current]) : -1;
     if (cur >= 0) playIndex(cur, { autoplay: false, startAt: cfg.position || 0 });
   } else renderQueue();
+  initDone = true;
 
   await refreshDevices();
   if (S.outputDeviceId !== 'default') await setOutput(S.outputDeviceId, false);
   if (S.cueDeviceId !== 'default') await setCueOutput(S.cueDeviceId, false);
 })();
-window.addEventListener('beforeunload', () => save());
+window.addEventListener('beforeunload', () => { rememberPosition(); saveNow(); });   // save right away when closing

@@ -90,6 +90,7 @@ function createWindow() {
     maximizable: true,
     fullscreenable: true,
     title: 'Audio Player',
+    icon: path.join(__dirname, 'renderer', 'icon.png'),
     backgroundColor: '#0f1117',
     autoHideMenuBar: true,
     webPreferences: {

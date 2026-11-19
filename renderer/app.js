@@ -1,4 +1,4 @@
-/* Audio Player — renderer */
+/* BK Audio Player — renderer */
 'use strict';
 // `api` is provided by preload.js (contextBridge) as a global
 // Settings lives in its own window; `$` also finds elements there while it is open
@@ -193,7 +193,8 @@ async function addFolders(paths) {
     scan(f);
   }
   renderFolders(); save(); syncWatchers();
-  if (added) toast(`Added ${added} folder${added > 1 ? 's' : ''}`);
+  if (added) toast(`Added ${added} folder${added > 1 ? 's' : ''} to the library`);
+  else if (paths.length) toast(paths.length === 1 ? `“${folderName(paths[0])}” is already in the library` : 'Those folders are already in the library');
 }
 async function scan(f) {
   f.scanning = true; renderFolders();
@@ -654,6 +655,7 @@ audio.addEventListener('timeupdate', () => {
 audio.addEventListener('pause', () => { rememberPosition(); save(); });
 
 function updatePlayState() {
+  updateTopBar();
   setIcon($('#playBtn'), audio.paused ? 'play' : 'pause');
   if ('mediaSession' in navigator) navigator.mediaSession.playbackState = audio.paused ? 'paused' : 'playing';
   renderQueue();
@@ -729,7 +731,8 @@ function showNowPlaying() {
     const h = hashHue(t.name);
     art.style.background = `linear-gradient(135deg, hsl(${h} 75% 62%), hsl(${(h + 60) % 360} 80% 60%))`;
   } else art.style.background = '';
-  document.title = t ? `${t.name} — Audio Player` : 'Audio Player';
+  document.title = 'BK Audio Player';               // window title: only the player name
+  updateTopBar();
   if ('mediaSession' in navigator) {
     navigator.mediaSession.metadata = t ? new MediaMetadata({ title: t.name, artist: t.rootName, album: t.rel ? relShow(t) : t.rootName }) : null;
   }
@@ -864,13 +867,23 @@ function closeModals() { document.querySelectorAll('.modal').forEach(m => m.hidd
 document.querySelectorAll('.modal').forEach(m => {
   m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('[data-close]')) closeModals(); });
 });
+async function renderPlaylistFolder() {
+  let f = null;
+  try { f = await api.playlists.folder(); } catch {}
+  const custom = !!f?.folder;
+  $('#plFolderName').textContent = custom ? folderName(f.folder) : 'Inside the app';
+  $('#plFolderPath').textContent = custom ? f.folder + '  ·  saved as .m3u8 files' : 'Choose a folder to keep playlists as .m3u8 files you can copy or open in other players';
+  $('#plFolderReset').hidden = !custom;
+}
 async function renderPlaylists() {
+  renderPlaylistFolder();
   const list = await api.playlists.list();
   $('#plList').innerHTML = list.length ? list.map(p => `
     <div class="row" data-name="${esc(p.name)}">
       <div class="t"><div>${esc(p.name)}</div><div class="sub">${p.count} song${p.count === 1 ? '' : 's'}</div></div>
       <button data-act="load" title="Replace the queue with this playlist">Load</button>
       <button data-act="append" title="Add to the end of the queue">Append</button>
+      <button data-act="export" class="icon-btn small" title="Save a copy as a file in another folder">${icon('save')}</button>
       <button data-act="delete" class="icon-btn small" title="Delete playlist">${icon('trash')}</button>
     </div>`).join('') : `<div class="empty">No saved playlists yet.</div>`;
 }
@@ -896,6 +909,13 @@ $('#plList').addEventListener('click', async (e) => {
   if (!row || !act) return;
   const name = row.dataset.name;
   if (act === 'delete') { await api.playlists.remove(name); renderPlaylists(); toast(`Deleted “${name}”`); return; }
+  if (act === 'export') {
+    const r = await api.playlists.load(name);
+    if (!r.tracks.length) return toast('That playlist has no songs that can be found');
+    const file = await api.playlists.exportM3U(r.tracks.map(t => t.path), name);
+    if (file) toast(`Saved “${name}” to ${file}`);
+    return;
+  }
   const r = await api.playlists.load(name);
   loadTracks(r.tracks, act === 'load', r.missing, name);
   closeModals();
@@ -906,8 +926,16 @@ $('#m3uImportBtn').onclick = async () => {
 };
 $('#m3uExportBtn').onclick = async () => {
   if (!S.queue.length) return toast('The queue is empty');
-  if (await api.playlists.exportM3U(S.queue.map(t => t.path), $('#plName').value.trim() || 'Queue')) toast('Playlist exported');
+  const file = await api.playlists.exportM3U(S.queue.map(t => t.path), $('#plName').value.trim() || 'Queue');
+  if (file) toast(`Queue saved to ${file}`);
 };
+$('#plFolderChoose').onclick = async () => {
+  const r = await api.playlists.chooseFolder(); if (!r) return;
+  toast(`Playlists will be saved in ${r.folder}` + (r.copied ? ` — copied ${r.copied} existing playlist${r.copied > 1 ? 's' : ''} there` : ''));
+  renderPlaylists();
+};
+$('#plFolderOpen').onclick = () => api.playlists.openFolder();
+$('#plFolderReset').onclick = async () => { await api.playlists.useAppFolder(); toast('Playlists are kept inside the app again'); renderPlaylists(); };
 
 // ================= SETTINGS =================
 $('#settingsBtn').onclick = () => openSettings();
@@ -1235,8 +1263,8 @@ api.onLibraryChanged?.((root) => {
 // ================= MORE SETTINGS =================
 $('#resumeLong').addEventListener('change', (e) => { S.resumeLong = e.target.checked; if (!S.resumeLong) S.resume = {}; save(); });
 (async () => { try { $('#startLogin').checked = !!(await api.getOpenAtLogin()); } catch {} })();
-$('#startLogin').addEventListener('change', (e) => { api.setOpenAtLogin(e.target.checked); toast(e.target.checked ? 'Audio Player will start when you sign in' : 'Audio Player won’t start automatically'); });
-if (!isMac) $('#startLoginLabel').textContent = 'Start Audio Player when Windows starts';
+$('#startLogin').addEventListener('change', (e) => { api.setOpenAtLogin(e.target.checked); toast(e.target.checked ? 'BK Audio Player will start when you sign in' : 'BK Audio Player won’t start automatically'); });
+if (!isMac) $('#startLoginLabel').textContent = 'Start BK Audio Player when Windows starts';
 
 
 // ================= DISPLAY: interface size & what to show =================
@@ -1270,7 +1298,7 @@ const SHOW_ITEMS = [
   ['Queue', [['queueTools', 'Save / playlists / clear buttons']]],
   ['Player', [['art', 'Album art'], ['favBtn', 'Favourite (♡) button'], ['times', 'Time counters'], ['shuffle', 'Shuffle'], ['loopAll', 'Loop all'], ['loopOne', 'Loop one'],
               ['stop', 'Stop'], ['fade', 'Fade out'], ['volume', 'Volume'], ['output', 'Sound output'], ['speed', 'Speed'], ['sleep', 'Sleep timer']]],
-  ['Top bar', [['themePick', 'Theme picker']]],
+  ['Top bar', [['tbNow', 'Name of the playing file'], ['themePick', 'Theme picker']]],
 ];
 const isShown = (k) => S.show[k] !== false;
 function buildShowChecks() {
@@ -1329,15 +1357,19 @@ new ResizeObserver(() => requestAnimationFrame(fitControls)).observe(ctrlEl);
 // folders on a disconnected drive are re-checked every 30 seconds
 setInterval(() => S.folders.filter(f => f.missing && !f.scanning).forEach(scan), 30000);
 
-// files opened with the app (double-click / "Open with" / dropped on the shortcut)
-api.onOpenFiles?.(async (tracks) => {
+// right-click menu in File Explorer / Finder, "Open with", files dropped on the app icon
+api.onShellActions?.(async (a) => {
   await appReady;
-  if (!tracks?.length) return;
-  const at = S.queueDblClick === 'top' ? 0 : (S.current >= 0 ? S.current + 1 : S.queue.length);
-  S.queue.splice(at, 0, ...tracks);
-  if (S.current >= at) S.current += tracks.length;
-  renderQueue(); probeDurations();
-  playIndex(at);
+  if (a.folders?.length) addFolders(a.folders);
+  if (a.queue?.length) addToQueue(a.queue);
+  if (a.play?.length) {
+    const at = S.queueDblClick === 'top' ? 0 : (S.current >= 0 ? S.current + 1 : S.queue.length);
+    S.queue.splice(at, 0, ...a.play);
+    if (S.current >= at) S.current += a.play.length;
+    renderQueue(); probeDurations();
+    playIndex(at);
+    toast(a.play.length === 1 ? `Playing “${a.play[0].name}”` : `Playing ${a.play.length} songs`);
+  }
 });
 
 
@@ -1369,7 +1401,7 @@ function openSettings() {
   settingsWin = win;
   const d = win.document;
   d.open();
-  d.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Settings — Audio Player</title>
+  d.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Settings — BK Audio Player</title>
     <link rel="stylesheet" href="${new URL('styles.css', location.href).href}"></head>
     <body><div id="app" class="settings-window"></div></body></html>`);
   d.close();
@@ -1405,19 +1437,88 @@ $('#textSize').addEventListener('change', (e) => setTextSize(e.target.value, tru
 $('#textSmaller').onclick = () => stepText(-1);
 $('#textBigger').onclick = () => stepText(1);
 
-// ================= OS DRAG & DROP (folders / files) =================
+// ================= RIGHT-CLICK MENU IN FILE EXPLORER / FINDER (setting) =================
+(async () => {
+  const cb = $('#shellMenu'), note = $('#shellMenuNote'), label = $('#shellMenuLabel');
+  if (isMac) {
+    label.textContent = 'Show BK Audio Player in the Finder right-click menu';
+    note.textContent = 'Right-click a folder or audio file → Quick Actions (or Services).';
+  }
+  let st = null;
+  try { st = await api.getShellMenu(); } catch {}
+  if (!st || !st.supported) { cb.disabled = true; cb.checked = false; note.textContent = 'Available in the installed app.'; return; }
+  cb.checked = st.on;
+  cb.addEventListener('change', async () => {
+    const ok = await api.setShellMenu(cb.checked);
+    toast(ok ? (cb.checked ? 'Added to the right-click menu' : 'Removed from the right-click menu') : 'Could not change the right-click menu');
+  });
+})();
+
+
+// top bar: name of the file that is playing (window title stays "BK Audio Player")
+function updateTopBar() {
+  const t = S.queue[S.current];
+  const el = $('#tbNow'), brand = $('#tbBrand');
+  if (!el) return;
+  if (!t) { el.textContent = 'BK Audio Player'; el.title = ''; brand.className = 'brand idle'; return; }
+  const file = t.path.split(/[\\/]/).pop();
+  el.textContent = file;
+  el.title = t.path;
+  brand.className = 'brand' + (audio.paused ? ' paused' : '');
+}
+
+// ================= DRAG & DROP FROM FILE EXPLORER / FINDER =================
+//   left box  → folders are added to the library, audio files go to the end of the queue
+//   right box → audio files (and the songs inside dropped folders) go into the queue where you drop them
 let dragDepth = 0;
 const isExternal = (e) => !drag && [...(e.dataTransfer?.types || [])].includes('Files');
-window.addEventListener('dragenter', (e) => { if (isExternal(e)) { dragDepth++; $('#dropHint').classList.add('show'); } });
-window.addEventListener('dragleave', (e) => { if (isExternal(e) && --dragDepth <= 0) { dragDepth = 0; $('#dropHint').classList.remove('show'); } });
-window.addEventListener('dragover', (e) => { if (isExternal(e)) e.preventDefault(); });
+const dropZoneOf = (e) => (e.target.closest?.('#rightBox') ? 'queue' : 'library');
+function markDropZone(zone) {
+  const L = $('#leftBox'), R = $('#rightBox');
+  L.classList.toggle('drop-zone', zone === 'library');
+  R.classList.toggle('drop-zone', zone === 'queue');
+  L.dataset.drop = 'Drop folders here to add them to the library';
+  R.dataset.drop = 'Drop songs or folders here to add them to the queue';
+  if (zone !== 'queue') clearDropMarks();
+}
+window.addEventListener('dragenter', (e) => { if (isExternal(e)) { dragDepth++; markDropZone(dropZoneOf(e)); } });
+window.addEventListener('dragleave', (e) => { if (isExternal(e) && --dragDepth <= 0) { dragDepth = 0; markDropZone(null); } });
+window.addEventListener('dragover', (e) => {
+  if (!isExternal(e)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+  const zone = dropZoneOf(e);
+  markDropZone(zone);
+  if (zone === 'queue') {   // show where the songs will land
+    qList.querySelectorAll('.drop-before,.drop-after').forEach(r => r.classList.remove('drop-before', 'drop-after'));
+    const row = e.target.closest('.q');
+    if (row) { const r = row.getBoundingClientRect(); row.classList.add(e.clientY > r.top + r.height / 2 ? 'drop-after' : 'drop-before'); }
+  }
+});
 window.addEventListener('drop', async (e) => {
   if (!isExternal(e)) return;
-  e.preventDefault(); dragDepth = 0; $('#dropHint').classList.remove('show');
+  e.preventDefault();
+  dragDepth = 0;
+  const zone = dropZoneOf(e);
+  const at = zone === 'queue' && e.target.closest('#queueList') ? dropIndex(e) : S.queue.length;
+  markDropZone(null); clearDropMarks();
   const paths = [...e.dataTransfer.files].map(f => api.pathForFile(f)).filter(Boolean);
+  if (!paths.length) return;
   const { folders, tracks } = await api.classifyPaths(paths);
-  if (folders.length) addFolders(folders);
-  if (tracks.length) addToQueue(tracks);
+  if (zone === 'library') {
+    if (folders.length) addFolders(folders);
+    if (tracks.length) addToQueue(tracks);
+    if (!folders.length && !tracks.length) toast('No folders or audio files in what you dropped');
+    return;
+  }
+  // queue: dropped files + every song inside dropped folders, in order
+  let list = tracks.slice();
+  for (const f of folders) {
+    const found = await api.scanFolder(f);
+    if (found?.length) list.push(...found);
+  }
+  if (!list.length) { toast('No audio files in what you dropped'); return; }
+  addToQueue(list, Math.min(at, S.queue.length));
 });
 
 // ================= STARTUP =================

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' file: blob:; img-src 'self' data: file:; style-src 'self' 'unsafe-inline'; script-src 'self'">
-<title>Audio Player</title>
+<title>BK Audio Player</title>
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -11,8 +11,7 @@
 <div id="app" class="theme-midnight">
 
   <header class="toolbar">
-    <div class="brand"><i data-icon="note"></i><span>Audio Player</span></div>
-    <div class="spacer"></div>
+    <div class="brand" id="tbBrand"><i data-icon="note" id="tbIcon"></i><span id="tbNow" class="tb-now">BK Audio Player</span></div>
     <label class="theme-pick" title="Change the look of the player">
       <span>Theme</span>
       <select id="themeSelect">
@@ -203,7 +202,9 @@
           <select id="dblMode"><option value="top">Play it and move it to the top</option><option value="inplace">Play it where it is</option></select>
         </label>
         <label class="set-row check"><input type="checkbox" id="resumeLong" checked> Remember where I stopped in long tracks (10 min or more)</label>
-        <label class="set-row check"><input type="checkbox" id="startLogin"> <span id="startLoginLabel">Open Audio Player when I log in</span></label>
+        <label class="set-row check"><input type="checkbox" id="startLogin"> <span id="startLoginLabel">Open BK Audio Player when I log in</span></label>
+        <label class="set-row check"><input type="checkbox" id="shellMenu" checked> <span id="shellMenuLabel">Show BK Audio Player in the File Explorer right-click menu</span></label>
+        <div class="set-note" id="shellMenuNote">Right-click a folder → “Add to BK Audio Player library”, or an audio file → “Add to BK Audio Player queue” / “Play in BK Audio Player”. On Windows 11 these are under “Show more options”.</div>
         <label class="set-row check"><input type="checkbox" id="globalKeys"> Global shortcuts (work while the app is in the background)</label>
 
         <h4>Keyboard shortcuts</h4>
@@ -219,6 +220,7 @@
           <tr><td><span class="mod">Ctrl</span> + / − / 0</td><td>Interface size bigger / smaller / auto</td></tr>
           <tr><td><span class="mod">Ctrl</span> + Shift + / −</td><td>Text bigger / smaller</td></tr>
           <tr><td>Right-click</td><td>More options on songs and folders</td></tr>
+          <tr><td>Drag from Explorer / Finder</td><td>Left box: folders → library · Right box: songs → queue</td></tr>
           <tr><td><span class="mod">Ctrl</span> + F</td><td>Search</td></tr>
           <tr><td>Enter</td><td>Play the selected queue song</td></tr>
           <tr><td>Delete</td><td>Remove selected song from queue</td></tr>
@@ -237,21 +239,31 @@
         <h4>Save current queue</h4>
         <div class="set-row inline">
           <input id="plName" type="text" placeholder="Playlist name">
-          <button id="plSaveBtn" class="primary">Save</button>
+          <button id="plSaveBtn" class="primary" title="Save in your playlists folder (below)">Save</button>
         </div>
+        <div class="set-row inline">
+          <button id="m3uExportBtn" title="Choose any folder and file name">Save queue to a file…</button>
+          <button id="m3uImportBtn" title="Open an .m3u / .m3u8 playlist file">Open playlist file…</button>
+        </div>
+
+        <h4>Playlists folder</h4>
+        <div class="pl-folder">
+          <i data-icon="folder"></i>
+          <div class="t"><div id="plFolderName">Inside the app</div><div class="sub" id="plFolderPath"></div></div>
+        </div>
+        <div class="set-row inline">
+          <button id="plFolderChoose" title="Save playlists as .m3u8 files in a folder you choose">Choose folder…</button>
+          <button id="plFolderOpen" title="Open the playlists folder">Open folder</button>
+          <button id="plFolderReset" class="link-btn" title="Keep playlists inside the app again">Use app folder</button>
+        </div>
+
         <h4>Saved playlists</h4>
         <div id="plList" class="pl-list"></div>
-        <h4>M3U files</h4>
-        <div class="set-row inline">
-          <button id="m3uImportBtn">Import .m3u…</button>
-          <button id="m3uExportBtn">Export queue as .m3u…</button>
-        </div>
       </div>
     </div>
   </div>
 
   <div class="ctx" id="ctxMenu" hidden></div>
-  <div class="drop-hint" id="dropHint"><div>Drop folders to add to the library<br>Drop audio files to add to the queue</div></div>
   <div class="toast" id="toast"></div>
 </div>
 <script src="app.js"></script>

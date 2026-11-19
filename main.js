@@ -1,4 +1,4 @@
-// Audio Player — Electron main process (Windows + macOS)
+// BK Audio Player — Electron main process (Windows + macOS)
 const { app, BrowserWindow, ipcMain, dialog, shell, session, globalShortcut, screen, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -7,6 +7,9 @@ const { pathToFileURL } = require('url');
 
 const AUDIO_EXT = new Set(['.mp3', '.m4a', '.m4b', '.aac', '.wav', '.flac', '.ogg', '.oga', '.opus', '.weba', '.webm']);
 
+// The app was renamed "Audio Player" → "BK Audio Player". Keep using the original settings folder
+// so the library, queue, favourites, playlists and settings carry over.
+app.setPath('userData', path.join(app.getPath('appData'), 'Audio Player'));
 const userDir = app.getPath('userData');
 const configFile = path.join(userDir, 'config.json');
 const playlistDir = path.join(userDir, 'playlists');
@@ -89,7 +92,7 @@ function createWindow() {
     resizable: true,
     maximizable: true,
     fullscreenable: true,
-    title: 'Audio Player',
+    title: 'BK Audio Player',
     icon: path.join(__dirname, 'renderer', 'icon.png'),
     backgroundColor: '#0f1117',
     autoHideMenuBar: true,
@@ -110,7 +113,7 @@ function createWindow() {
     return {
       action: 'allow',
       overrideBrowserWindowOptions: {
-        parent: win, title: 'Settings — Audio Player', minWidth: 360, minHeight: 300,
+        parent: win, title: 'Settings — BK Audio Player', minWidth: 360, minHeight: 300,
         autoHideMenuBar: true, backgroundColor: '#171a23', icon: path.join(__dirname, 'renderer', 'icon.png'),
         minimizable: false, fullscreenable: false,
         webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
@@ -122,7 +125,7 @@ function createWindow() {
     child.webContents.setZoomFactor(win.webContents.getZoomFactor());
   });
   win.webContents.on('did-finish-load', () => {
-    if (pendingOpen.length) { const f = pendingOpen; pendingOpen = []; setTimeout(() => openFiles(f), 800); }
+    if (pendingActions.folders.length || pendingActions.queue.length || pendingActions.play.length) setTimeout(flushActions, 800);
   });
 
   const rememberBounds = () => {
@@ -195,7 +198,7 @@ ipcMain.handle('display:info', () => {
 ipcMain.handle('shell:openFolder', (_e, p) => shell.openPath(p));
 
 // start with Windows / open at login (same registry name the installer uses)
-const LOGIN_OPTS = process.platform === 'win32' ? { name: 'Audio Player' } : {};
+const LOGIN_OPTS = process.platform === 'win32' ? { name: 'BK Audio Player' } : {};
 ipcMain.handle('login:get', () => app.getLoginItemSettings(LOGIN_OPTS).openAtLogin);
 ipcMain.handle('login:set', (_e, on) => { app.setLoginItemSettings({ ...LOGIN_OPTS, openAtLogin: !!on }); return true; });
 
@@ -225,83 +228,229 @@ ipcMain.handle('library:watch', (_e, roots) => {
 });
 ipcMain.handle('shortcuts:set', (_e, enabled) => { applyGlobalShortcuts(enabled); return true; });
 
-// playlists (stored as JSON in the app's data folder)
+// ---------- playlists ----------
+// By default playlists live inside the app's data folder (JSON).
+// If the user picks a playlists folder, they are saved there as standard .m3u8 files
+// (other players can open them, and any .m3u/.m3u8 put in that folder shows up in the app).
 const safeName = (n) => String(n).replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 100) || 'Playlist';
-ipcMain.handle('playlists:list', async () => {
-  await fsp.mkdir(playlistDir, { recursive: true });
-  const files = (await fsp.readdir(playlistDir)).filter(f => f.endsWith('.json'));
-  const list = [];
-  for (const f of files) {
-    try {
-      const d = JSON.parse(await fsp.readFile(path.join(playlistDir, f), 'utf8'));
-      list.push({ name: d.name || f.slice(0, -5), count: (d.paths || []).length, saved: d.saved || 0 });
-    } catch {}
-  }
-  return list.sort((a, b) => b.saved - a.saved);
-});
-ipcMain.handle('playlists:save', async (_e, name, paths) => {
-  await fsp.mkdir(playlistDir, { recursive: true });
-  await fsp.writeFile(path.join(playlistDir, safeName(name) + '.json'), JSON.stringify({ name, saved: Date.now(), paths }, null, 2));
-  return true;
-});
-ipcMain.handle('playlists:load', async (_e, name) => {
-  const d = JSON.parse(await fsp.readFile(path.join(playlistDir, safeName(name) + '.json'), 'utf8'));
-  const out = [];
-  for (const p of d.paths || []) { try { await fsp.access(p); out.push(makeTrack(p)); } catch {} }
-  return { tracks: out, missing: (d.paths || []).length - out.length };
-});
-ipcMain.handle('playlists:delete', async (_e, name) => {
-  await fsp.unlink(path.join(playlistDir, safeName(name) + '.json')).catch(() => {});
-  return true;
-});
+const userPlFolder = () => (config.playlistFolder && fs.existsSync(config.playlistFolder) ? config.playlistFolder : null);
+const isM3U = (f) => /\.m3u8?$/i.test(f);
 
-// M3U import / export
-ipcMain.handle('m3u:export', async (_e, paths, suggested) => {
-  const r = await dialog.showSaveDialog(win, {
-    title: 'Export playlist', defaultPath: safeName(suggested || 'Playlist') + '.m3u8',
-    filters: [{ name: 'M3U Playlist', extensions: ['m3u8', 'm3u'] }],
-  });
-  if (r.canceled || !r.filePath) return false;
-  await fsp.writeFile(r.filePath, '#EXTM3U\n' + paths.join('\n') + '\n', 'utf8');
-  return true;
-});
-ipcMain.handle('m3u:import', async () => {
-  const r = await dialog.showOpenDialog(win, {
-    title: 'Import playlist', properties: ['openFile'],
-    filters: [{ name: 'M3U Playlist', extensions: ['m3u8', 'm3u'] }],
-  });
-  if (r.canceled || !r.filePaths[0]) return null;
-  const file = r.filePaths[0];
+function m3uText(name, paths) {
+  return '#EXTM3U\n#PLAYLIST:' + name + '\n' +
+    paths.map(p => `#EXTINF:-1,${path.basename(p, path.extname(p))}\n${p}`).join('\n') + '\n';
+}
+async function readM3U(file) {
   const base = path.dirname(file);
-  const lines = (await fsp.readFile(file, 'utf8')).split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'));
+  const lines = (await fsp.readFile(file, 'utf8')).replace(/^﻿/, '').split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'));
   const out = [];
   for (let l of lines) {
     if (l.startsWith('file://')) { try { l = require('url').fileURLToPath(l); } catch { continue; } }
     const p = path.isAbsolute(l) ? l : path.resolve(base, l);
     try { await fsp.access(p); if (isAudio(p)) out.push(makeTrack(p)); } catch {}
   }
-  return { name: path.basename(file, path.extname(file)), tracks: out, missing: lines.length - out.length };
+  return { tracks: out, missing: lines.length - out.length, count: lines.length };
+}
+async function m3uFileFor(folder, name) {
+  for (const ext of ['.m3u8', '.m3u']) {
+    const f = path.join(folder, safeName(name) + ext);
+    try { await fsp.access(f); return f; } catch {}
+  }
+  // name may differ from the file name (e.g. made by another program)
+  for (const f of await fsp.readdir(folder)) if (isM3U(f) && path.basename(f, path.extname(f)) === name) return path.join(folder, f);
+  return null;
+}
+
+ipcMain.handle('playlists:list', async () => {
+  const folder = userPlFolder();
+  const list = [];
+  if (folder) {
+    for (const f of await fsp.readdir(folder).catch(() => [])) {
+      if (!isM3U(f)) continue;
+      const full = path.join(folder, f);
+      try {
+        const st = await fsp.stat(full);
+        const n = (await fsp.readFile(full, 'utf8')).split(/\r?\n/).filter(l => l.trim() && !l.trim().startsWith('#')).length;
+        list.push({ name: path.basename(f, path.extname(f)), count: n, saved: st.mtimeMs });
+      } catch {}
+    }
+  } else {
+    await fsp.mkdir(playlistDir, { recursive: true });
+    for (const f of (await fsp.readdir(playlistDir)).filter(f => f.endsWith('.json'))) {
+      try {
+        const d = JSON.parse(await fsp.readFile(path.join(playlistDir, f), 'utf8'));
+        list.push({ name: d.name || f.slice(0, -5), count: (d.paths || []).length, saved: d.saved || 0 });
+      } catch {}
+    }
+  }
+  return list.sort((a, b) => b.saved - a.saved);
+});
+ipcMain.handle('playlists:save', async (_e, name, paths) => {
+  const folder = userPlFolder();
+  if (folder) {
+    await fsp.writeFile(path.join(folder, safeName(name) + '.m3u8'), m3uText(name, paths), 'utf8');
+  } else {
+    await fsp.mkdir(playlistDir, { recursive: true });
+    await fsp.writeFile(path.join(playlistDir, safeName(name) + '.json'), JSON.stringify({ name, saved: Date.now(), paths }, null, 2));
+  }
+  return true;
+});
+ipcMain.handle('playlists:load', async (_e, name) => {
+  const folder = userPlFolder();
+  if (folder) {
+    const f = await m3uFileFor(folder, name);
+    if (!f) return { tracks: [], missing: 0 };
+    const r = await readM3U(f);
+    return { tracks: r.tracks, missing: r.missing };
+  }
+  const d = JSON.parse(await fsp.readFile(path.join(playlistDir, safeName(name) + '.json'), 'utf8'));
+  const out = [];
+  for (const p of d.paths || []) { try { await fsp.access(p); out.push(makeTrack(p)); } catch {} }
+  return { tracks: out, missing: (d.paths || []).length - out.length };
+});
+ipcMain.handle('playlists:delete', async (_e, name) => {
+  const folder = userPlFolder();
+  if (folder) {
+    const f = await m3uFileFor(folder, name);
+    if (f) { try { await shell.trashItem(f); } catch { await fsp.unlink(f).catch(() => {}); } }   // to the Recycle Bin / Trash
+  } else {
+    await fsp.unlink(path.join(playlistDir, safeName(name) + '.json')).catch(() => {});
+  }
+  return true;
+});
+// where playlists are kept
+ipcMain.handle('playlists:folder', () => ({ folder: userPlFolder(), appFolder: playlistDir }));
+ipcMain.handle('playlists:chooseFolder', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Choose a folder for your playlists', properties: ['openDirectory', 'createDirectory'],
+    defaultPath: config.playlistFolder || app.getPath('music'),
+  });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const folder = r.filePaths[0];
+  // copy the playlists saved so far into the new folder (existing files there are left alone)
+  let copied = 0;
+  await fsp.mkdir(playlistDir, { recursive: true });
+  for (const f of (await fsp.readdir(playlistDir).catch(() => [])).filter(f => f.endsWith('.json'))) {
+    try {
+      const d = JSON.parse(await fsp.readFile(path.join(playlistDir, f), 'utf8'));
+      const name = d.name || f.slice(0, -5);
+      const target = path.join(folder, safeName(name) + '.m3u8');
+      if (!fs.existsSync(target)) { await fsp.writeFile(target, m3uText(name, d.paths || []), 'utf8'); copied++; }
+    } catch {}
+  }
+  config.playlistFolder = folder; saveConfigSoon();
+  return { folder, copied };
+});
+ipcMain.handle('playlists:useAppFolder', () => { config.playlistFolder = null; saveConfigSoon(); return true; });
+ipcMain.handle('playlists:openFolder', () => shell.openPath(userPlFolder() || playlistDir));
+
+// save any list of songs as an .m3u8 file wherever the user wants
+ipcMain.handle('m3u:export', async (_e, paths, suggested) => {
+  const r = await dialog.showSaveDialog(win, {
+    title: 'Save as playlist file',
+    defaultPath: path.join(userPlFolder() || app.getPath('music'), safeName(suggested || 'Playlist') + '.m3u8'),
+    filters: [{ name: 'M3U Playlist', extensions: ['m3u8', 'm3u'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  await fsp.writeFile(r.filePath, m3uText(suggested || path.basename(r.filePath, path.extname(r.filePath)), paths), 'utf8');
+  return r.filePath;
+});
+ipcMain.handle('m3u:import', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Open playlist file', properties: ['openFile'],
+    defaultPath: userPlFolder() || app.getPath('music'),
+    filters: [{ name: 'M3U Playlist', extensions: ['m3u8', 'm3u'] }],
+  });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const file = r.filePaths[0];
+  const res = await readM3U(file);
+  return { name: path.basename(file, path.extname(file)), tracks: res.tracks, missing: res.missing };
 });
 
-// ---------- only one copy of the app; extra launches hand their files to it ----------
-let pendingOpen = [];
-const audioArgs = (argv) => argv.filter(a => a && !a.startsWith('-') && isAudio(a) && fs.existsSync(a));
-function openFiles(paths) {
-  const files = audioArgs(paths);
-  if (!files.length) return;
-  if (win && !win.isDestroyed() && !win.webContents.isLoading()) win.webContents.send('open-files', files.map(p => makeTrack(p)));
-  else pendingOpen.push(...files);
+// ---------- command line: right-click menu actions, "Open with", files dropped on the shortcut ----------
+//   --ap-add-folder=PATH  add a folder to the library
+//   --ap-queue=PATH       add an audio file to the end of the queue
+//   --ap-play=PATH        play an audio file now
+//   plain PATH            folder → library, audio file → play
+const shellMenu = require('./shell-integration');
+const FLAGS = [['--ap-add-folder=', 'folders'], ['--ap-queue=', 'queue'], ['--ap-play=', 'play']];
+function normPath(p) {
+  p = String(p || '').trim().replace(/^"+|"+$/g, '');
+  if (!p) return null;
+  p = path.resolve(p);                       // also turns "I:\." into "I:\"
+  return fs.existsSync(p) ? p : null;
 }
+function parseArgs(argv) {
+  const out = { folders: [], queue: [], play: [] };
+  const appDir = path.resolve(app.getAppPath());
+  for (const raw of argv || []) {
+    const a = String(raw || '');
+    const flag = FLAGS.find(([f]) => a.toLowerCase().startsWith(f));
+    if (flag) { const p = normPath(a.slice(flag[0].length)); if (p) out[flag[1]].push(p); continue; }
+    if (a.startsWith('-')) continue;           // other switches
+    const p = normPath(a);
+    if (!p || p === appDir) continue;          // ignore the app's own folder (development runs)
+    try {
+      const st = fs.statSync(p);
+      if (st.isDirectory()) out.folders.push(p);
+      else if (st.isFile() && isAudio(p)) out.play.push(p);
+    } catch {}
+  }
+  out.queue = out.queue.filter(isAudio);
+  out.play = out.play.filter(isAudio);
+  return out;
+}
+// Explorer starts one copy per selected file — collect them for a moment, then send together
+let pendingActions = { folders: [], queue: [], play: [] };
+let actionTimer = null;
+function queueActions(a) {
+  for (const k of Object.keys(pendingActions)) pendingActions[k].push(...(a[k] || []));
+  if (!pendingActions.folders.length && !pendingActions.queue.length && !pendingActions.play.length) return;
+  clearTimeout(actionTimer);
+  actionTimer = setTimeout(flushActions, 400);
+}
+function flushActions() {
+  if (!win || win.isDestroyed() || win.webContents.isLoading()) { actionTimer = setTimeout(flushActions, 500); return; }
+  const a = pendingActions;
+  pendingActions = { folders: [], queue: [], play: [] };
+  const uniq = (arr) => [...new Set(arr)];
+  win.webContents.send('shell-actions', {
+    folders: uniq(a.folders),
+    queue: uniq(a.queue).map(p => makeTrack(p)),
+    play: uniq(a.play).map(p => makeTrack(p)),
+  });
+}
+
+// installer runs "BK Audio Player.exe --ap-register-menu" once so the menu works straight after setup
+if (process.argv.includes('--ap-register-menu')) {
+  app.whenReady().then(async () => {
+    loadConfig();
+    if (config.shellMenu !== false) await shellMenu.setShellMenu(true);
+    app.exit(0);
+  });
+  return;
+}
+
+// ---------- only one copy of the app; extra launches hand their arguments to it ----------
 if (!app.requestSingleInstanceLock()) {
   app.quit();
   return;
 }
 app.on('second-instance', (_e, argv) => {
   if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
-  openFiles(argv.slice(1));
+  queueActions(parseArgs(argv.slice(1)));
 });
-app.on('open-file', (e, p) => { e.preventDefault(); openFiles([p]); });   // macOS
-pendingOpen = audioArgs(process.argv.slice(1));
+app.on('open-file', (e, p) => {   // macOS: "Open with", files dropped on the Dock icon
+  e.preventDefault();
+  try { queueActions(fs.statSync(p).isDirectory() ? { folders: [p] } : { play: [p] }); } catch {}
+});
+queueActions(parseArgs(process.argv.slice(1)));
+
+ipcMain.handle('shellmenu:get', () => ({ supported: shellMenu.supported(), on: config.shellMenu !== false, platform: process.platform }));
+ipcMain.handle('shellmenu:set', async (_e, on) => {
+  config.shellMenu = !!on; saveConfigSoon();
+  return shellMenu.setShellMenu(!!on);
+});
 
 // ---------- app lifecycle ----------
 app.whenReady().then(() => {
@@ -315,6 +464,7 @@ app.whenReady().then(() => {
 
   createWindow();
   applyGlobalShortcuts(config.globalShortcuts !== false);
+  if (config.shellMenu !== false) setTimeout(() => shellMenu.setShellMenu(true), 3000);
 
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });

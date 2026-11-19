@@ -57,8 +57,12 @@ i[data-icon] svg { width: 100%; height: 100%; }
 
 /* toolbar */
 .toolbar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: var(--toolbar); border-bottom: 1px solid var(--border); flex: none; }
-.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--accent); white-space: nowrap; }
-.brand span { color: var(--text); }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--accent); white-space: nowrap; flex: 1 1 auto; min-width: 0; }
+/* top bar shows the file that is playing */
+.tb-now { color: var(--text); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.brand.idle .tb-now { color: var(--muted); font-weight: 500; }
+.brand.paused .tb-now { opacity: .7; }
+#app.hide-tbNow .tb-now { display: none !important; }
 .spacer { flex: 1; }
 .theme-pick { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: calc(12px * var(--fs)); }
 select { background: var(--input); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; outline: none; color: var(--text); min-width: 0; }
@@ -257,8 +261,12 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .pl-list .row button { padding: 4px 9px !important; font-size: calc(12px * var(--fs)); }
 
 /* drop + toast */
-.drop-hint { position: fixed; inset: 10px; border: 2px dashed var(--accent); border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 12%, transparent); display: none; align-items: center; justify-content: center; text-align: center; font-size: calc(15px * var(--fs)); font-weight: 600; z-index: 40; pointer-events: none; line-height: 1.7; }
-.drop-hint.show { display: flex; }
+/* drag & drop from File Explorer / Finder: the box under the pointer lights up */
+.box { position: relative; }
+.box.drop-zone { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.box.drop-zone::after { content: attr(data-drop); position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 80%;
+  padding: 12px 18px; border-radius: 10px; text-align: center; font-weight: 600; font-size: calc(14px * var(--fs)); pointer-events: none; z-index: 30;
+  background: color-mix(in srgb, var(--accent) 22%, var(--panel2)); color: var(--text); box-shadow: 0 8px 24px rgba(0,0,0,.3); }
 .toast { position: fixed; left: 50%; top: 52px; transform: translateX(-50%) translateY(-12px); background: #222a; backdrop-filter: blur(10px); color: #fff; padding: 9px 16px; border-radius: 8px; font-size: calc(12px * var(--fs)); opacity: 0; pointer-events: none; transition: .2s; z-index: 60; max-width: 80vw; background-color: rgba(20,20,28,.92); }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
@@ -344,7 +352,7 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
   .np { margin-bottom: 2px; }
 }
 @media (max-width: 760px) {
-  .brand span, .theme-pick span { display: none; }
+  .theme-pick span { display: none; }
 }
 /* player controls: the app measures the real free space and only folds things away when they don't fit */
 .ctrl { container-type: inline-size; }
@@ -423,3 +431,12 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .text-size select { flex: 0 0 auto; min-width: 130px; }
 .dlg-body .ts-btn { padding: 4px 10px !important; font-weight: 700; min-width: 40px; }
 .dlg-body .ts-btn.big { font-size: calc(16px * var(--fs)); }
+.set-note { font-size: calc(11px * var(--fs)); color: var(--muted); margin: -4px 0 8px 26px; line-height: 1.5; }
+
+/* playlists dialog: folder line */
+.pl-folder { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: var(--input); margin-bottom: 8px; }
+.pl-folder i { color: var(--accent); width: 18px; height: 18px; }
+.pl-folder .t { min-width: 0; flex: 1; }
+.pl-folder .t > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-folder .sub { white-space: normal !important; }
+.dlg-body .set-row.inline { flex-wrap: wrap; }

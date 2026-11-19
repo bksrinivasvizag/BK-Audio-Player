@@ -1,4 +1,4 @@
-# Audio Player (Windows + macOS)
+# BK Audio Player (Windows + macOS)
 
 ## Run it
 1. Install Node.js 20 or newer from https://nodejs.org

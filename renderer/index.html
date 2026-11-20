@@ -57,6 +57,12 @@
           </div>
         </div>
         <div class="list" id="resultsList"></div>
+        <div class="selbar" id="rSelBar" hidden>
+          <b id="rSelN">2 selected</b>
+          <button data-sa="add" title="Add the selected songs to the end of the queue (Enter)"><i data-icon="plus"></i><span>Add to queue</span></button>
+          <button data-sa="next" title="Add them right after the playing song"><i data-icon="playNext"></i><span>Play next</span></button>
+          <button data-sa="none" class="sb-x" title="Clear the selection"><i data-icon="x"></i></button>
+        </div>
         <div class="search">
           <i data-icon="search"></i>
           <input id="searchInput" type="search" placeholder="Search songs in selected folders…" spellcheck="false">
@@ -84,6 +90,14 @@
           </div>
         </div>
         <div class="list" id="queueList"></div>
+        <div class="selbar" id="qSelBar" hidden>
+          <b id="qSelN">2 selected</b>
+          <button data-sa="next" title="Move them right after the playing song"><i data-icon="playNext"></i><span>Play next</span></button>
+          <button data-sa="top" title="Move them to the top"><i data-icon="top"></i><span>Top</span></button>
+          <button data-sa="bottom" title="Move them to the bottom"><i data-icon="bottom"></i><span>Bottom</span></button>
+          <button data-sa="remove" class="danger" title="Remove them from the queue (Delete)"><i data-icon="x"></i><span>Remove</span></button>
+          <button data-sa="none" class="sb-x" title="Clear the selection"><i data-icon="x"></i></button>
+        </div>
       </div>
 
       <div class="ctrl">
@@ -110,6 +124,7 @@
             <button id="loopAllBtn" class="mode-btn toggle" title="Loop all (repeat the whole queue)"><i data-icon="repeat"></i><span>All</span></button>
             <button id="loopOneBtn" class="mode-btn toggle" title="Loop one (repeat the current song)"><i data-icon="repeat1"></i><span>One</span></button>
             <button id="stopEachBtn" class="icon-btn toggle" title="Stop after each song (cue mode)"><i data-icon="stopEach"></i></button>
+            <button id="clearEndBtn" class="mode-btn toggle" title="Clear the queue list when the last song has finished (Shift + K)"><i data-icon="clearEnd"></i><span>Clear at end</span></button>
           </div>
           <div class="group transport">
             <button id="prevBtn" class="icon-btn" title="Previous (Ctrl/⌘ + ←)"><i data-icon="prev"></i></button>
@@ -229,6 +244,7 @@
 
         <h4>Extra features</h4>
         <label class="set-row check"><input type="checkbox" id="stopEachSet"> Stop after each song (cue mode — press Play for the next one)</label>
+        <label class="set-row check"><input type="checkbox" id="clearEndChk"> Clear the queue list when the last song has finished (Shift + K)</label>
         <label class="set-row">Between songs
           <select id="transitionSel">
             <option value="none">Play straight on</option>
@@ -281,8 +297,11 @@
           <tr><td>Drag from Explorer / Finder</td><td>Left box: folders → library · Right box: songs → queue</td></tr>
           <tr><td><span class="mod">Ctrl</span> + V</td><td>Open “Add from YouTube” with the copied links</td></tr>
           <tr><td><span class="mod">Ctrl</span> + F</td><td>Search</td></tr>
-          <tr><td>Enter</td><td>Play the selected queue song</td></tr>
-          <tr><td>Delete</td><td>Remove selected song from queue</td></tr>
+          <tr><td>Enter</td><td>Play the selected queue song (song list: add the selected songs to the queue)</td></tr>
+          <tr><td>Delete</td><td>Remove the selected songs from the queue</td></tr>
+          <tr><td><span class="mod">Ctrl</span> + click / Shift + click</td><td>Select several songs (one more / a range)</td></tr>
+          <tr><td><span class="mod">Ctrl</span> + A</td><td>Select every song in the list you last clicked</td></tr>
+          <tr><td>Shift + K</td><td>Clear at end on / off</td></tr>
           <tr><td><span class="mod">Ctrl</span> + Alt + Space / ← / → / ↑ / ↓</td><td>Global: play-pause / prev / next / volume</td></tr>
           <tr><td>Media keys</td><td>Play-pause / previous / next</td></tr>
         </table>

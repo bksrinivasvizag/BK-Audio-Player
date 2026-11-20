@@ -393,6 +393,7 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 #app.hide-queueTools .queue-pane .q-tools,
 #app.hide-queueMore #queueMoreBtn,
 #app.hide-stopEachBtn #stopEachBtn,
+#app.hide-clearEnd #clearEndBtn,
 #app.hide-miniBtn #miniBtn,
 #app.hide-art .art,
 #app.hide-favBtn #favBtn,
@@ -600,3 +601,20 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .theme-midnight .dlg-body button.primary:not(.icon-btn):not([data-theme]) { color: #fff; }
 .dlg-body button.primary:disabled { opacity: .45; cursor: default; }
 .yt-tool { color: var(--muted); }
+
+/* ===== selecting several songs: the bar under the list ===== */
+.selbar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-top: 1px solid var(--border); background: var(--panel2, var(--input)); flex: none; flex-wrap: wrap; }
+.selbar[hidden] { display: none; }
+.selbar b { font-size: calc(12px * var(--fs)); margin-right: auto; color: var(--accent); white-space: nowrap; }
+.selbar button { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 6px; font-size: calc(12px * var(--fs)); background: var(--chip); color: var(--text); }
+.selbar button:hover { background: var(--hover); }
+.selbar button.danger:hover { background: #e5484d; color: #fff; }
+.selbar button i, .selbar button svg { width: 14px; height: 14px; }
+.selbar .sb-x { padding: 4px 6px; background: transparent; color: var(--muted); }
+.theme-studio .selbar button { border-radius: 2px; font-family: var(--mono); font-size: calc(11px * var(--fs)); }
+.row.res.sel { background: var(--sel); }
+.mode-btn, .mode-btn span { white-space: nowrap; }
+/* narrow panel: the selection bar keeps to one line (labels give way to icons) */
+.selbar { container-type: inline-size; flex-wrap: nowrap; }
+.selbar button { flex: none; }
+@container (max-width: 330px) { .selbar button span { display: none; } .selbar button { padding: 4px 7px; } }

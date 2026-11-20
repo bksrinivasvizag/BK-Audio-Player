@@ -61,6 +61,7 @@ const ICONS = {
   video: '<rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 10.5 21.5 7v10l-6-3.5z"/>',
   yt: '<rect x="2" y="5" width="20" height="14" rx="4"/><path d="M10 9v6l5.2-3z" fill="currentColor" stroke="none"/>',
   download: '<path d="M12 4v11M7 10l5 5 5-5"/><path d="M5 20h14"/>',
+  clearEnd: '<path d="M3 6h13M3 11h10M3 16h6"/><path d="M14.5 14.5l6 6M20.5 14.5l-6 6"/>',
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
 const icon = (name) => `<i data-icon="${name}">${svg(name)}</i>`;
@@ -121,6 +122,7 @@ const S = {
   ytMode: 'stream',      // Add from YouTube: stream | download
   ytWhere: 'end',        // Add from YouTube: end | next
   ytQuality: '192',      // MP3 kbps for downloads
+  clearEnd: false,       // clear the queue list when the last song has finished
 };
 const durations = new Map(); // path -> seconds
 
@@ -159,7 +161,7 @@ function saveNow() {
     outputDeviceId: S.outputDeviceId, fadeLen: S.fadeLen, expanded: [...S.expanded],
     favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed, timeMode: S.timeMode, textSize: S.textSize, stopEach: S.stopEach, transition: S.transition, leveling: S.leveling, miniMinimize: S.miniMinimize, miniBounds: S.miniBounds, show: S.show, uiZoom: S.uiZoom, settingsBounds: S.settingsBounds,
     cueDeviceId: S.cueDeviceId, cueVolume: S.cueVolume, globalShortcuts: S.globalShortcuts, layout: S.layout,
-    mediaFilter: S.mediaFilter, ytInfo: S.ytInfo, ytAddLib: S.ytAddLib, ytMode: S.ytMode, ytWhere: S.ytWhere, ytQuality: S.ytQuality, ytBounds: S.ytBounds,
+    mediaFilter: S.mediaFilter, ytInfo: S.ytInfo, ytAddLib: S.ytAddLib, ytMode: S.ytMode, ytWhere: S.ytWhere, ytQuality: S.ytQuality, ytBounds: S.ytBounds, clearEnd: S.clearEnd,
   });
 }
 const save = debounce(saveNow, 300);
@@ -471,7 +473,7 @@ function renderResults() {
   if (!results.length) { el.innerHTML = `<div class="empty">${q ? `No songs match <b>${esc(q)}</b>.` : 'No songs in the selected folders.'}</div>`; return; }
   const shown = results.slice(0, RESULT_LIMIT);
   el.innerHTML = shown.map((t, i) => `
-    <div class="row res" data-i="${i}" draggable="true" title="${esc(t.path)}\nDouble-click to add to the end of the queue · drag to the queue">
+    <div class="row res ${rSel.has(t.path) ? 'sel' : ''}" data-i="${i}" data-path="${esc(t.path)}" draggable="true" title="${esc(t.path)}\nDouble-click to add to the end of the queue · drag to the queue · Ctrl/Shift + click to select several">
       <div class="t"><div>${mediaMark(t)}${markName(t.name)}${favMark(t)}</div><div class="sub">${esc(t.rootName)}${t.rel ? ' › ' + esc(relShow(t)) : ''}${extraInfo(t)}</div></div>
       <span class="fmt">${esc(t.ext)}</span>
       <span class="acts">
@@ -481,6 +483,8 @@ function renderResults() {
       </span>
     </div>`).join('') +
     (results.length > RESULT_LIMIT ? `<div class="more">Showing ${RESULT_LIMIT} of ${results.length} — type to narrow down</div>` : '');
+  if (rSel.size) { const have = new Set(shown.map(t => t.path)); for (const p of [...rSel]) if (!have.has(p)) rSel.delete(p); }
+  updateSelBar();
 }
 $('#searchInput').addEventListener('input', debounce(renderResults, 120));
 $('#searchInput').addEventListener('keydown', (e) => {
@@ -489,12 +493,14 @@ $('#searchInput').addEventListener('keydown', (e) => {
 });
 $('#resultsTitle').addEventListener('click', (e) => { if (e.target.closest('#scopeChip')) { S.scope = null; renderFolders(); renderResults(); } });
 $('#resultsList').addEventListener('click', (e) => {
-  const row = e.target.closest('.res'); if (!row) return;
-  const t = results[+row.dataset.i];
+  const row = e.target.closest('.res');
+  if (!row) { if (e.target === e.currentTarget && rSel.size) { rSel.clear(); markResSel(); } return; }
+  const i = +row.dataset.i, t = results[i];
   const act = e.target.closest('[data-act]')?.dataset.act;
-  if (act === 'add') { addToQueue([t]); }
+  if (act === 'add') addToQueue(rSel.size > 1 && rSel.has(t.path) ? selectedResults() : [t]);
   else if (act === 'play') playNow(t);
   else if (act === 'cue') prelisten(t);
+  else selectResultRow(i, e);
 });
 // double-click in the song list / search results: add the song to the END of the queue (does not start playing)
 $('#resultsList').addEventListener('dblclick', (e) => {
@@ -503,6 +509,127 @@ $('#resultsList').addEventListener('dblclick', (e) => {
   requestAnimationFrame(() => { qList.scrollTop = qList.scrollHeight; });   // show where it went
 });
 $('#addAllBtn').onclick = () => { if (results.length) addToQueue(results); };
+
+// ================= SELECTING SEVERAL SONGS =================
+// Click = one song, Ctrl/⌘ + click = add or remove one, Shift + click = a range, Ctrl/⌘ + A = all
+const qSel = new Set();          // selected queue entries (kept when the order changes)
+const rSel = new Set();          // selected songs in the song list (by path)
+let rAnchor = -1;
+let activeList = 'queue';        // the list the keyboard works on
+const selMod = (e) => !!e && (isMac ? e.metaKey : e.ctrlKey);
+const qSelected = () => S.queue.filter(t => qSel.has(t));          // in queue order
+const selectedResults = () => results.filter(t => rSel.has(t.path));
+const plural = (n, list) => (n === 1 && list && list[0] ? `“${list[0].name || 'YouTube video'}”` : `${n} songs`);
+function syncQueueSel() {
+  if (qSel.size) { const inQ = new Set(S.queue); for (const t of [...qSel]) if (!inQ.has(t)) qSel.delete(t); }
+  if (qSel.size <= 1) { qSel.clear(); if (S.selected >= 0 && S.queue[S.selected]) qSel.add(S.queue[S.selected]); }
+}
+function markQueueSel() {
+  qList.querySelectorAll('.q').forEach(r => r.classList.toggle('sel', qSel.has(S.queue[+r.dataset.i])));
+  updateSelBar();
+}
+function markResSel() {
+  $('#resultsList').querySelectorAll('.res').forEach(r => r.classList.toggle('sel', rSel.has(r.dataset.path)));
+  updateSelBar();
+}
+function updateSelBar() {
+  const qn = qSel.size, rn = rSel.size;
+  $('#qSelBar').hidden = qn < 2; $('#qSelN').textContent = `${qn} selected`;
+  $('#rSelBar').hidden = rn < 2; $('#rSelN').textContent = `${rn} selected`;
+}
+function selectQueueRow(i, e) {
+  const t = S.queue[i]; if (!t) return;
+  activeList = 'queue';
+  if (e && e.shiftKey && S.selected >= 0 && S.selected < S.queue.length) {
+    if (!selMod(e)) qSel.clear();
+    const a = Math.min(S.selected, i), b = Math.max(S.selected, i);
+    for (let k = a; k <= b; k++) qSel.add(S.queue[k]);
+  } else if (selMod(e)) {
+    if (qSel.has(t)) qSel.delete(t); else qSel.add(t);
+    const left = qSelected();
+    S.selected = qSel.has(t) ? i : (left.length ? S.queue.indexOf(left[left.length - 1]) : -1);
+  } else { qSel.clear(); qSel.add(t); S.selected = i; }
+  markQueueSel();
+}
+function selectResultRow(i, e) {
+  const t = results[i]; if (!t) return;
+  activeList = 'results';
+  if (e && e.shiftKey && rAnchor >= 0 && rAnchor < results.length) {
+    if (!selMod(e)) rSel.clear();
+    const a = Math.min(rAnchor, i), b = Math.min(Math.max(rAnchor, i), RESULT_LIMIT - 1);
+    for (let k = a; k <= b; k++) rSel.add(results[k].path);
+  } else if (selMod(e)) {
+    if (rSel.has(t.path)) rSel.delete(t.path); else rSel.add(t.path);
+    rAnchor = i;
+  } else { rSel.clear(); rSel.add(t.path); rAnchor = i; }
+  markResSel();
+}
+function selectAllIn(list) {
+  if (list === 'results') {
+    rSel.clear(); results.slice(0, RESULT_LIMIT).forEach(t => rSel.add(t.path)); markResSel();
+    if (rSel.size) toast(`${rSel.size} selected — drag them to the queue or press Enter to add them`);
+  } else {
+    qSel.clear(); S.queue.forEach(t => qSel.add(t)); if (S.queue.length && S.selected < 0) S.selected = 0; markQueueSel();
+    if (qSel.size) toast(`${qSel.size} selected`);
+  }
+}
+// move several queue entries so they sit at position "to" (an index in the queue as it is now)
+function moveEntries(list, to) {
+  list = list.filter(t => S.queue.includes(t));
+  if (!list.length) return;
+  const curT = S.queue[S.current], focus = S.queue[S.selected];
+  const set = new Set(list);
+  const at = S.queue.slice(0, clamp(to, 0, S.queue.length)).filter(t => !set.has(t)).length;
+  const rest = S.queue.filter(t => !set.has(t));
+  rest.splice(at, 0, ...list);
+  const same = rest.every((t, k) => t === S.queue[k]);
+  S.queue = rest;
+  S.current = curT ? S.queue.indexOf(curT) : -1;
+  S.selected = focus && set.has(focus) ? S.queue.indexOf(focus) : S.queue.indexOf(list[0]);
+  if (same) return;
+  S.shuffleHistory = [];
+  renderQueue(); save();
+}
+function removeEntries(list) {
+  list = list.filter(t => S.queue.includes(t));
+  if (!list.length) return;
+  if (list.length === 1) { removeFromQueue(S.queue.indexOf(list[0])); return; }
+  const curT = S.queue[S.current], gone = new Set(list);
+  S.queue = S.queue.filter(t => !gone.has(t));
+  if (curT && gone.has(curT)) { stop(true); S.current = -1; showNowPlaying(); }
+  else S.current = curT ? S.queue.indexOf(curT) : -1;
+  qSel.clear(); S.selected = -1; S.shuffleHistory = [];
+  renderQueue(); save();
+  toast(`Removed ${list.length} songs from the queue`);
+}
+const nextSlot = () => (S.current >= 0 ? S.current + 1 : 0);
+function queueSelAction(a) {
+  const list = qSelected();
+  if (a === 'none') { qSel.clear(); S.selected = -1; markQueueSel(); return; }
+  if (!list.length) return;
+  if (a === 'remove') removeEntries(list);
+  if (a === 'top') moveEntries(list, 0);
+  if (a === 'bottom') moveEntries(list, S.queue.length);
+  if (a === 'next') { const l = list.filter(t => t !== S.queue[S.current]); moveEntries(l, nextSlot()); toast(`${plural(l.length, l)} will play next`); }
+}
+function resultsSelAction(a) {
+  const list = selectedResults();
+  if (a === 'none') { rSel.clear(); markResSel(); return; }
+  if (!list.length) return;
+  if (a === 'add') addToQueue(list);
+  if (a === 'next') { addToQueue(list, nextSlot()); toast(`${plural(list.length, list)} will play next`); }
+  if (a === 'play') { const at = nextSlot(); addToQueue(list, at); playIndex(at); }
+}
+$('#qSelBar').addEventListener('click', (e) => { const b = e.target.closest('[data-sa]'); if (b) queueSelAction(b.dataset.sa); });
+$('#rSelBar').addEventListener('click', (e) => { const b = e.target.closest('[data-sa]'); if (b) resultsSelAction(b.dataset.sa); });
+$('#queueList').addEventListener('mousedown', () => { activeList = 'queue'; });
+$('#resultsList').addEventListener('mousedown', () => { activeList = 'results'; });
+function addFavs(list) {
+  let n = 0;
+  for (const t of list) if (!favSet.has(t.path)) { S.favs.unshift(slim(t)); favSet.add(t.path); n++; }
+  refreshLists(); save();
+  toast(n ? `Added ${n} song${n === 1 ? '' : 's'} to favourites` : 'They are already favourites');
+}
 
 // ================= QUEUE =================
 function addToQueue(tracks, at) {
@@ -523,6 +650,7 @@ function playNow(t) {
 }
 function removeFromQueue(i) {
   if (i < 0 || i >= S.queue.length) return;
+  qSel.delete(S.queue[i]);
   S.queue.splice(i, 1);
   if (i === S.current) { stop(true); S.current = -1; showNowPlaying(); }
   else if (i < S.current) S.current--;
@@ -532,8 +660,10 @@ function removeFromQueue(i) {
 function renderQueue() {
   const el = $('#queueList');
   updateQueueTitle();
+  syncQueueSel();
   if (!S.queue.length) {
     el.innerHTML = `<div class="empty">The queue is empty.<br>Double-click a song, press <b>+</b>, or drag songs here.</div>`;
+    updateSelBar();
     return;
   }
   const studio = S.theme === 'studio';
@@ -543,7 +673,7 @@ function renderQueue() {
     const lead = cur ? `<span class="num">${audio.paused ? icon('pause') : '<span class="eq"><i></i><i></i><i></i></span>'}</span>` :
       `<span class="num">${studio ? String(i + 1).padStart(2, '0') : i + 1}</span>`;
     return `
-    <div class="row q ${cur ? 'cur' : ''} ${i === S.selected ? 'sel' : ''} ${S.current > i && !S.shuffle ? 'played' : ''}" data-i="${i}" draggable="true" title="${esc(t.path)}">
+    <div class="row q ${cur ? 'cur' : ''} ${qSel.has(t) ? 'sel' : ''} ${S.current > i && !S.shuffle ? 'played' : ''}" data-i="${i}" draggable="true" title="${esc(t.path)}">
       <span class="grip">${icon('grip')}</span>${lead}
       <div class="t"><div>${mediaMark(t)}${esc(t.name || 'YouTube video')}${favMark(t)}</div><div class="sub">${queueSub(t)}</div></div>
       ${studio ? `<span class="fmt">${esc(t.ext)}</span>` : ''}
@@ -556,24 +686,24 @@ function renderQueue() {
       <span class="dur">${d ? fmtTime(d) : ''}</span>
     </div>`;
   }).join('');
+  updateSelBar();
 }
 $('#queueList').addEventListener('click', (e) => {
   const row = e.target.closest('.q'); if (!row) return;
   const i = +row.dataset.i;
   const act = e.target.closest('[data-act]')?.dataset.act;
-  if (act === 'remove') return removeFromQueue(i);
+  if (act === 'remove') return qSel.size > 1 && qSel.has(S.queue[i]) ? removeEntries(qSelected()) : removeFromQueue(i);
   if (act === 'reveal') return api.reveal(S.queue[i].path);
-  if (act === 'ytsave') return saveYouTube([S.queue[i]]);
+  if (act === 'ytsave') return saveYouTube(qSel.size > 1 && qSel.has(S.queue[i]) ? qSelected() : [S.queue[i]]);
   if (act === 'cue') return prelisten(S.queue[i]);
   // update the selection without redrawing the list (a redraw would swallow double-clicks)
-  S.selected = i;
-  qList.querySelectorAll('.q.sel').forEach(r => r.classList.remove('sel'));
-  row.classList.add('sel');
+  selectQueueRow(i, e);
 });
+$('#queueList').addEventListener('click', (e) => { if (e.target === e.currentTarget && qSel.size) { qSel.clear(); S.selected = -1; markQueueSel(); } });
 // double-click in the queue: play that song where it is (the order of the queue does not change)
 function playFromQueue(i) {
   if (!Number.isInteger(i) || i < 0 || i >= S.queue.length) return;
-  S.selected = i;
+  S.selected = i; qSel.clear(); qSel.add(S.queue[i]);
   playIndex(i);
 }
 $('#queueList').addEventListener('dblclick', (e) => {
@@ -583,24 +713,28 @@ $('#queueList').addEventListener('dblclick', (e) => {
 $('#clearBtn').onclick = () => {
   if (!S.queue.length) return;
   const keep = S.current >= 0 && !audio.paused ? S.queue[S.current] : null;
-  S.queue = keep ? [keep] : []; S.current = keep ? 0 : -1; S.selected = -1;
+  S.queue = keep ? [keep] : []; S.current = keep ? 0 : -1; S.selected = -1; qSel.clear();
   if (!keep) { stop(true); showNowPlaying(); }
   renderQueue(); save();
   toast(keep ? 'Queue cleared (kept the playing song)' : 'Queue cleared');
 };
 
 // ---- drag & drop: reorder queue, drag from results ----
-let drag = null; // {type:'queue', from} | {type:'results', tracks}
+let drag = null; // {type:'queue', items} | {type:'results', tracks}
 $('#resultsList').addEventListener('dragstart', (e) => {
   const row = e.target.closest('.res'); if (!row) return;
-  drag = { type: 'results', tracks: [results[+row.dataset.i]] };
+  const t = results[+row.dataset.i];
+  if (!rSel.has(t.path)) { rSel.clear(); rSel.add(t.path); rAnchor = +row.dataset.i; markResSel(); }
+  drag = { type: 'results', tracks: rSel.size > 1 ? selectedResults() : [t] };
   e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', 'track');
 });
 const qList = $('#queueList');
 qList.addEventListener('dragstart', (e) => {
   const row = e.target.closest('.q'); if (!row) return;
-  drag = { type: 'queue', from: +row.dataset.i };
-  row.classList.add('dragging');
+  const t = S.queue[+row.dataset.i];
+  if (!qSel.has(t)) { qSel.clear(); qSel.add(t); S.selected = +row.dataset.i; markQueueSel(); }
+  drag = { type: 'queue', items: qSelected() };
+  qList.querySelectorAll('.q.sel').forEach(r => r.classList.add('dragging'));
   e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'queue');
 });
 function clearDropMarks() { qList.querySelectorAll('.drop-before,.drop-after,.dragging').forEach(r => r.classList.remove('drop-before', 'drop-after', 'dragging')); }
@@ -622,18 +756,7 @@ qList.addEventListener('drop', (e) => {
   e.preventDefault(); e.stopPropagation();
   let to = dropIndex(e);
   if (drag.type === 'results') addToQueue(drag.tracks, to);
-  else {
-    const from = drag.from;
-    if (to > from) to--;
-    if (to !== from) {
-      const curTrack = S.queue[S.current];
-      const [t] = S.queue.splice(from, 1);
-      S.queue.splice(to, 0, t);
-      S.current = curTrack ? S.queue.indexOf(curTrack) : -1;
-      S.selected = to;
-      renderQueue(); save();
-    }
-  }
+  else moveEntries(drag.items, to);
   clearDropMarks(); drag = null;
 });
 document.addEventListener('dragend', () => { clearDropMarks(); drag = null; });
@@ -718,7 +841,7 @@ function nextIndex(auto) {
 function next(auto = false) {
   if (S.current >= 0) S.shuffleHistory.push(S.current);
   const j = nextIndex(auto);
-  if (j === -1) { if (auto) { stop(); toast('End of queue'); } return; }
+  if (j === -1) { if (auto) { stop(); toast('End of queue'); queueFinished(); } return; }
   playIndex(j);
 }
 function prev() {
@@ -736,7 +859,7 @@ audio.addEventListener('ended', () => {
   if (sleepStopping) { sleepStopping = false; stop(); return; }
   if (S.current >= 0) S.shuffleHistory.push(S.current);
   const j = nextIndex(true);
-  if (j === -1) { stop(); toast('End of queue'); return; }
+  if (j === -1) { stop(); toast('End of queue'); queueFinished(); return; }
   if (S.stopEach) {                         // cue mode: get the next song ready, but wait
     playIndex(j, { autoplay: false });
     toast('Stopped after the song — press Play (Space) for the next one');
@@ -746,6 +869,25 @@ audio.addEventListener('ended', () => {
   if (gap) { playIndex(j, { autoplay: false }); startGap(gap); return; }
   playIndex(j, { auto: true });
 });
+// "Clear at end": the last song has finished — empty the queue list
+function queueFinished() {
+  if (!S.clearEnd || !S.queue.length) return;
+  setTimeout(() => {
+    if (audio.src && !audio.paused) return;          // something was started in the meantime
+    stop(true);
+    S.queue = []; S.current = -1; S.selected = -1; S.shuffleHistory = []; qSel.clear();
+    showNowPlaying(); renderQueue(); save();
+    toast('Queue finished — the list was cleared');
+  }, 400);
+}
+function setClearEnd(on, notify) {
+  S.clearEnd = !!on;
+  $('#clearEndBtn').classList.toggle('on', S.clearEnd);
+  $('#clearEndChk').checked = S.clearEnd;
+  if (notify) { toast(S.clearEnd ? 'Clear at end: on — the queue list is cleared after the last song' : 'Clear at end: off — the queue list stays'); save(); }
+}
+$('#clearEndBtn').onclick = () => setClearEnd(!S.clearEnd, true);
+$('#clearEndChk').addEventListener('change', (e) => setClearEnd(e.target.checked, true));
 audio.addEventListener('play', updatePlayState);
 audio.addEventListener('pause', updatePlayState);
 let errorRun = 0;
@@ -1102,6 +1244,8 @@ document.addEventListener('keydown', (e) => {
   if (mod && e.key === '0') { e.preventDefault(); S.uiZoom = 'auto'; applyZoom(true); save(); return; }
   if (e.key === 'Escape') { hideMenu(); closeModals(); if (typing) e.target.blur(); return; }
   if (typing || !$('#playlistModal').hidden || e.target.closest?.('.dialog')) return;
+  if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAllIn(activeList); return; }
+  if (e.shiftKey && !mod && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); setClearEnd(!S.clearEnd, true); return; }
   switch (e.key) {
     case ' ': e.preventDefault(); togglePlay(); break;
     case 'ArrowRight': e.preventDefault(); mod ? next(false) : (audio.currentTime = Math.min(audio.currentTime + 5, audio.duration || 0)); break;
@@ -1112,8 +1256,14 @@ document.addEventListener('keydown', (e) => {
     case 'l': case 'L': cycleLoop(); break;
     case 'f': case 'F': if (!mod && S.queue[S.current]) toggleFav(S.queue[S.current]); break;
     case 's': case 'S': if (!mod) { setShuffle(!S.shuffle); toast(S.shuffle ? 'Shuffle: on' : 'Shuffle: off'); } break;
-    case 'Delete': if (S.selected >= 0) removeFromQueue(S.selected); break;
-    case 'Enter': if (S.selected >= 0) playFromQueue(S.selected); break;
+    case 'Delete':
+      if (activeList === 'queue' && qSel.size > 1) removeEntries(qSelected());
+      else if (S.selected >= 0) removeFromQueue(S.selected);
+      break;
+    case 'Enter':
+      if (activeList === 'results' && rSel.size) { resultsSelAction('add'); break; }
+      if (S.selected >= 0) playFromQueue(S.selected);
+      break;
   }
 });
 // global shortcuts from the main process
@@ -1145,7 +1295,7 @@ if ('mediaSession' in navigator) {
 // ================= FAVOURITES & HISTORY =================
 const isFav = (t) => !!t && favSet.has(t.path);
 const favMark = (t) => isFav(t) ? `<span class="favmark" title="Favourite">${icon('heartFill')}</span>` : '';
-const slim = (t) => ({ path: t.path, url: t.url, name: t.name, ext: t.ext, root: t.root, rootName: t.rootName, rel: t.rel });
+const slim = (t) => ({ path: t.path, url: t.url, name: t.name, ext: t.ext, root: t.root, rootName: t.rootName, rel: t.rel, ...(t.yt ? { yt: t.yt } : {}), ...(t.video !== undefined ? { video: t.video } : {}) });
 function refreshLists() { renderQueue(); renderResults(); renderFolders(); updateFavBtn(); }
 function toggleFav(t) {
   if (!t) return;
@@ -1340,8 +1490,26 @@ function removeFolder(i) {
 qList.addEventListener('contextmenu', (e) => {
   const row = e.target.closest('.q'); if (!row) return;
   const i = +row.dataset.i, t = S.queue[i];
-  S.selected = i;
-  qList.querySelectorAll('.q.sel').forEach(r => r.classList.remove('sel')); row.classList.add('sel');
+  activeList = 'queue';
+  if (qSel.size > 1 && qSel.has(t)) {
+    const list = qSelected(), n = list.length, yts = list.filter(isYt);
+    showMenu(e, [
+      { label: `${n} selected`, icon: 'check', disabled: true },
+      '-',
+      { label: 'Play next', icon: 'playNext', action: () => queueSelAction('next') },
+      { label: 'Move to top', icon: 'top', action: () => queueSelAction('top') },
+      { label: 'Move to bottom', icon: 'bottom', action: () => queueSelAction('bottom') },
+      '-',
+      { label: 'Add to favourites', icon: 'heart', action: () => addFavs(list) },
+      yts.length && { label: `Save the sound of ${yts.length} YouTube song${yts.length === 1 ? '' : 's'}`, icon: 'download', action: () => saveYouTube(yts) },
+      { label: 'Select all', icon: 'list', action: () => selectAllIn('queue') },
+      { label: 'Clear the selection', icon: 'dot', action: () => queueSelAction('none') },
+      '-',
+      { label: `Remove ${n} from the queue`, icon: 'x', danger: true, action: () => removeEntries(list) },
+    ]);
+    return;
+  }
+  S.selected = i; qSel.clear(); qSel.add(t); markQueueSel();
   showMenu(e, [
     { label: 'Play', icon: 'playSmall', action: () => playFromQueue(i) },
     i !== S.current && { label: 'Play next', icon: 'playNext', action: () => moveInQueue(i, S.current < 0 ? 0 : (i < S.current ? S.current : S.current + 1)) },
@@ -1360,6 +1528,23 @@ $('#resultsList').addEventListener('contextmenu', (e) => {
   const row = e.target.closest('.res'); if (!row) return;
   const t = results[+row.dataset.i];
   const c = S.scope?.coll;
+  activeList = 'results';
+  if (rSel.size > 1 && rSel.has(t.path)) {
+    const list = selectedResults(), n = list.length;
+    showMenu(e, [
+      { label: `${n} selected`, icon: 'check', disabled: true },
+      '-',
+      { label: `Add ${n} to the queue`, icon: 'plus', action: () => resultsSelAction('add') },
+      { label: 'Play next', icon: 'playNext', action: () => resultsSelAction('next') },
+      { label: 'Play now', icon: 'playSmall', action: () => resultsSelAction('play') },
+      '-',
+      { label: 'Add to favourites', icon: 'heart', action: () => addFavs(list) },
+      { label: 'Select all', icon: 'list', action: () => selectAllIn('results') },
+      { label: 'Clear the selection', icon: 'dot', action: () => resultsSelAction('none') },
+    ]);
+    return;
+  }
+  if (!rSel.has(t.path)) { rSel.clear(); rSel.add(t.path); rAnchor = +row.dataset.i; markResSel(); }
   showMenu(e, [
     { label: 'Play now', icon: 'playSmall', action: () => playNow(t) },
     { label: 'Play next', icon: 'playNext', action: () => playNextTrack(t) },
@@ -1453,7 +1638,7 @@ const SHOW_ITEMS = [
   ['Songs', [['mediaFilter', 'All / Songs / Videos filter'], ['sub', 'Folder name under each song'], ['fmt', 'Format tags (MP3, FLAC…)'], ['dur', 'Song lengths in the queue'], ['acts', 'Quick buttons on hover'], ['cueBtn', 'Pre-listen buttons']]],
   ['Queue', [['ytBtn', 'YouTube button'], ['queueTools', 'Save / playlists / clear buttons'], ['queueMore', 'Queue tools (⋯) button']]],
   ['Player', [['art', 'Album art'], ['favBtn', 'Favourite (♡) button'], ['times', 'Time counters'], ['shuffle', 'Shuffle'], ['loopAll', 'Loop all'], ['loopOne', 'Loop one'],
-              ['stop', 'Stop'], ['fade', 'Fade out'], ['stopEachBtn', 'Stop after each song'], ['volume', 'Volume'], ['output', 'Sound output'], ['speed', 'Speed'], ['sleep', 'Sleep timer']]],
+              ['stop', 'Stop'], ['fade', 'Fade out'], ['stopEachBtn', 'Stop after each song'], ['clearEnd', 'Clear at end'], ['volume', 'Volume'], ['output', 'Sound output'], ['speed', 'Speed'], ['sleep', 'Sleep timer']]],
   ['Panel divider', [['splitArrow', 'Arrow between the library and the queue']]],
   ['Top bar', [['tbNow', 'Name of the playing file'], ['libBtn', 'Library panel button'], ['miniBtn', 'Mini player button'], ['themePick', 'Theme picker']]],
 ];
@@ -1483,7 +1668,7 @@ buildShowChecks();
 // right-click a control → "Hide"
 const HIDE_TARGETS = [['.theme-pick', 'themePick'], ['#addAllBtn', 'addAll'], ['#rescanBtn', 'rescan'], ['.queue-pane .q-tools', 'queueTools'],
   ['.art', 'art'], ['#favBtn', 'favBtn'], ['.seek-row .time', 'times'], ['#shuffleBtn', 'shuffle'], ['#loopAllBtn', 'loopAll'], ['#loopOneBtn', 'loopOne'],
-  ['#stopBtn', 'stop'], ['#fadeBtn', 'fade'], ['#stopEachBtn', 'stopEachBtn'], ['#queueMoreBtn', 'queueMore'], ['#ytBtn', 'ytBtn'], ['#mediaFilter', 'mediaFilter'], ['#miniBtn', 'miniBtn'], ['#libBtn', 'libBtn'], ['#splitArrow', 'splitArrow'], ['.vol-g', 'volume'], ['.out-dev', 'output'], ['#speedMini', 'speed'], ['#sleepMini', 'sleep']];
+  ['#stopBtn', 'stop'], ['#fadeBtn', 'fade'], ['#stopEachBtn', 'stopEachBtn'], ['#clearEndBtn', 'clearEnd'], ['#queueMoreBtn', 'queueMore'], ['#ytBtn', 'ytBtn'], ['#mediaFilter', 'mediaFilter'], ['#miniBtn', 'miniBtn'], ['#libBtn', 'libBtn'], ['#splitArrow', 'splitArrow'], ['.vol-g', 'volume'], ['.out-dev', 'output'], ['#speedMini', 'speed'], ['#sleepMini', 'sleep']];
 const showLabel = (k) => SHOW_ITEMS.flatMap(g => g[1]).find(([kk]) => kk === k)?.[1] || k;
 function hidePart(k) {
   S.show[k] = false; applyShow(); renderFolders(); renderResults(); save();
@@ -2062,6 +2247,7 @@ const appReady = (async function init() {
   S.ytMode = ['stream', 'download', 'save'].includes(cfg.ytMode) ? cfg.ytMode : 'stream';
   S.ytWhere = cfg.ytWhere === 'next' ? 'next' : 'end';
   S.ytBounds = cfg.ytBounds || null;
+  setClearEnd(!!cfg.clearEnd, false);
   S.ytQuality = ['128', '192', '256', '320', 'original'].includes(String(cfg.ytQuality)) ? String(cfg.ytQuality) : '192';
   for (const [id, i] of Object.entries(S.ytInfo)) if (i && i.d) durations.set(ytWatch(id), i.d);
   await computeAutoZoom(); applyZoom(false);

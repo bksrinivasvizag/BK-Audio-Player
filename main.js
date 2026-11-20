@@ -129,6 +129,18 @@ function createWindow() {
         },
       };
     }
+    if (frameName === 'apYouTube') {
+      // "Add from YouTube": its own window, can be moved anywhere on the screen
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          parent: win, title: 'Add from YouTube — BK Audio Player', minWidth: 460, minHeight: 420,
+          autoHideMenuBar: true, backgroundColor: '#171a23', icon: path.join(__dirname, 'renderer', 'icon.png'),
+          minimizable: false, fullscreenable: false,
+          webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+        },
+      };
+    }
     if (frameName !== 'apSettings') return { action: 'deny' };
     return {
       action: 'allow',

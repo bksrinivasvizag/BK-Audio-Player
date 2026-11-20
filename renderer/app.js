@@ -2,8 +2,9 @@
 'use strict';
 // `api` is provided by preload.js (contextBridge) as a global
 // Settings lives in its own window; `$` also finds elements there while it is open
-let settingsWin = null;
-const $ = (s) => document.querySelector(s) || (settingsWin && !settingsWin.closed ? settingsWin.document.querySelector(s) : null);
+let settingsWin = null, ytWin = null;
+const $ = (s) => document.querySelector(s) || (settingsWin && !settingsWin.closed ? settingsWin.document.querySelector(s) : null) ||
+  (ytWin && !ytWin.closed ? ytWin.document.querySelector(s) : null);
 const isMac = api.platform === 'darwin';
 
 // ---------------- icons ----------------
@@ -158,7 +159,7 @@ function saveNow() {
     outputDeviceId: S.outputDeviceId, fadeLen: S.fadeLen, expanded: [...S.expanded],
     favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed, timeMode: S.timeMode, textSize: S.textSize, stopEach: S.stopEach, transition: S.transition, leveling: S.leveling, miniMinimize: S.miniMinimize, miniBounds: S.miniBounds, show: S.show, uiZoom: S.uiZoom, settingsBounds: S.settingsBounds,
     cueDeviceId: S.cueDeviceId, cueVolume: S.cueVolume, globalShortcuts: S.globalShortcuts, layout: S.layout,
-    mediaFilter: S.mediaFilter, ytInfo: S.ytInfo, ytAddLib: S.ytAddLib, ytMode: S.ytMode, ytWhere: S.ytWhere, ytQuality: S.ytQuality,
+    mediaFilter: S.mediaFilter, ytInfo: S.ytInfo, ytAddLib: S.ytAddLib, ytMode: S.ytMode, ytWhere: S.ytWhere, ytQuality: S.ytQuality, ytBounds: S.ytBounds,
   });
 }
 const save = debounce(saveNow, 300);
@@ -171,7 +172,7 @@ function applyTheme(t) {
   app.classList.add('theme-' + t);
   $('#themeSelect').value = t;
   $('#themeCards').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.theme === t));
-  syncSettingsTheme(); syncMiniTheme();
+  syncSettingsTheme(); syncMiniTheme(); syncYtTheme();
   renderQueue(); // studio shows numbers differently
   showNowPlaying();
   save();
@@ -1573,7 +1574,7 @@ function openSettings() {
   win.addEventListener('beforeunload', () => { remember(); settingsClosed(); });
   settingsWatch = setInterval(() => { if (win.closed) settingsClosed(); else remember(); }, 1500);
 }
-window.addEventListener('beforeunload', () => { if (settingsWin && !settingsWin.closed) settingsWin.close(); });
+window.addEventListener('beforeunload', () => { if (settingsWin && !settingsWin.closed) settingsWin.close(); if (ytWin && !ytWin.closed) ytWin.close(); });
 
 
 // ================= TEXT SIZE (only the text — buttons & layout stay the same) =================
@@ -1582,7 +1583,7 @@ function setTextSize(v, notify) {
   S.textSize = TEXT_SIZES.includes(+v) ? +v : 1;
   $('#app').style.setProperty('--fs', S.textSize);
   $('#textSize').value = String(S.textSize);
-  syncSettingsTheme(); syncMiniTheme();
+  syncSettingsTheme(); syncMiniTheme(); syncYtTheme();
   requestAnimationFrame(() => { fitControls(); applyLayout(); });
   if (notify) { toast(`Text size: ${$('#textSize').selectedOptions[0]?.textContent || S.textSize}`); save(); }
 }
@@ -2060,6 +2061,7 @@ const appReady = (async function init() {
   S.ytAddLib = cfg.ytAddLib !== false;
   S.ytMode = ['stream', 'download', 'save'].includes(cfg.ytMode) ? cfg.ytMode : 'stream';
   S.ytWhere = cfg.ytWhere === 'next' ? 'next' : 'end';
+  S.ytBounds = cfg.ytBounds || null;
   S.ytQuality = ['128', '192', '256', '320', 'original'].includes(String(cfg.ytQuality)) ? String(cfg.ytQuality) : '192';
   for (const [id, i] of Object.entries(S.ytInfo)) if (i && i.d) durations.set(ytWatch(id), i.d);
   await computeAutoZoom(); applyZoom(false);
@@ -2219,10 +2221,99 @@ async function openYT(prefill) {
   $('#ytWhereSel').value = S.ytWhere;
   try { $('#ytWhere').textContent = `Downloads are saved to: ${(await api.yt.folder()).path}`; } catch {}
   if (prefill) ytAddLinks(prefill);
-  renderYtList();
-  openModal('#ytModal');
-  setTimeout(() => $('#ytInput').focus(), 50);
+  renderYtList(); renderYtJobs();
+  if (!openYtWindow()) openModal('#ytModal');           // fallback: inside the main window
+  setTimeout(() => { try { (ytWin && !ytWin.closed ? ytWin : window).focus(); } catch {} $('#ytInput').focus(); }, 80);
 }
+// ---- the YouTube window: a real window you can move anywhere (like Settings) ----
+const ytDialog = document.querySelector('#ytModal .dialog');
+let ytWinTimer = null;
+function syncYtTheme() {
+  if (!ytWin || ytWin.closed) return;
+  const box = ytWin.document.getElementById('app');
+  if (!box) return;
+  box.className = [...$('#app').classList].filter(c => c.startsWith('theme-')).join(' ') + ' yt-window';
+  box.style.setProperty('--fs', S.textSize);
+  setViewClasses(box, ytWin.innerWidth, ytWin.innerHeight);
+}
+function ytWindowClosed() {
+  clearInterval(ytWinTimer); ytWinTimer = null;
+  if (ytDialog.ownerDocument !== document) $('#ytModal').appendChild(document.adoptNode(ytDialog));
+  ytWin = null;
+}
+function closeYT() {
+  if (ytWin && !ytWin.closed) ytWin.close(); else closeModals();
+}
+function openYtWindow() {
+  if (ytWin && !ytWin.closed) { ytWin.focus(); return true; }
+  const b = S.ytBounds || {};
+  const w = b.w || 720, h = b.h || Math.min(720, screen.availHeight - 40);
+  const x = b.x ?? Math.max(0, Math.round(window.screenX + (window.outerWidth - w) / 2));
+  const y = b.y ?? (window.screenY + 50);
+  const win = window.open('', 'apYouTube', `width=${w},height=${h},left=${x},top=${y}`);
+  if (!win) return false;
+  ytWin = win;
+  const d = win.document;
+  d.open();
+  d.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Add from YouTube — BK Audio Player</title>
+    <link rel="stylesheet" href="${new URL('styles.css', location.href).href}"></head>
+    <body><div id="app" class="yt-window"></div></body></html>`);
+  d.close();
+  d.getElementById('app').appendChild(d.adoptNode(ytDialog));
+  syncYtTheme();
+  win.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') win.close();
+    if ((isMac ? e.metaKey : e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); ytAddAll(); }
+  });
+  // paste or drop links anywhere in this window
+  d.addEventListener('paste', (e) => {
+    if (e.target.closest?.('input, textarea, select')) return;
+    const txt = e.clipboardData?.getData('text') || '';
+    if (parseYouTube(txt).length) { e.preventDefault(); ytAddLinks(txt); }
+  });
+  d.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  d.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const txt = (e.dataTransfer.getData('text/uri-list') || '') + '\n' + (e.dataTransfer.getData('text/plain') || '');
+    if (parseYouTube(txt).length) ytAddLinks(txt); else toast('Drop YouTube links here');
+  });
+  const remember = () => { try { S.ytBounds = { x: win.screenX, y: win.screenY, w: win.outerWidth, h: win.outerHeight }; save(); } catch {} };
+  win.addEventListener('resize', debounce(remember, 400));
+  win.addEventListener('resize', () => setViewClasses(d.getElementById('app'), win.innerWidth, win.innerHeight));
+  win.addEventListener('beforeunload', () => { remember(); ytWindowClosed(); });
+  ytWinTimer = setInterval(() => { if (win.closed) ytWindowClosed(); else remember(); }, 1500);
+  return true;
+}
+$('#ytCancelBtn').addEventListener('click', (e) => { e.stopPropagation(); closeYT(); });
+ytDialog.querySelector('.dlg-hdr [data-close]')?.addEventListener('click', () => closeYT());
+
+// ---- status: what is being downloaded / saved, and how it went ----
+const ytJobList = [];   // { id, title, mode: download | save, state: waiting | saving | done | error, pct, file, error }
+let ytToolState = null; // { pct } while the YouTube tool is being fetched (first time only)
+function ytJob(id) { return ytJobList.find(j => j.id === id && j.state !== 'done' && j.state !== 'error'); }
+function renderYtJobs() {
+  const box = $('#ytStatusBox'); if (!box) return;
+  const show = ytJobList.length || ytToolState;
+  box.hidden = !show;
+  if (!show) return;
+  const n = (st) => ytJobList.filter(j => j.state === st).length;
+  const active = n('waiting') + n('saving');
+  $('#ytStatusTitle').textContent = 'Status · ' + [active && `${active} in progress`, n('done') && `${n('done')} saved`, n('error') && `${n('error')} failed`].filter(Boolean).join(', ');
+  const fmtName = S.ytQuality === 'original' ? 'M4A' : 'MP3';
+  const rows = [];
+  if (ytToolState) rows.push(`<div class="yt-job tool"><span class="ic">◌</span><div class="t"><div>Getting the YouTube tool (first time only)</div><div class="sub">${ytToolState.pct || 0}%</div></div><div class="bar"><i style="width:${ytToolState.pct || 0}%"></i></div></div>`);
+  for (const j of ytJobList.slice().reverse()) {
+    const ic = { waiting: '…', saving: '◌', done: '✓', error: '✕' }[j.state];
+    const sub = j.state === 'waiting' ? 'Waiting…'
+      : j.state === 'saving' ? `Saving as ${fmtName}… ${j.pct || 0}%`
+      : j.state === 'done' ? `Saved — ${j.file ? j.file.split(/[\\/]/).pop() : ''}${j.mode === 'download' ? ' (in the queue)' : ''}`
+      : `Not saved: ${j.error || 'failed'}`;
+    rows.push(`<div class="yt-job ${j.state}" title="${esc(j.file || '')}"><span class="ic">${ic}</span><div class="t"><div>${esc(j.title || 'YouTube video')}</div><div class="sub">${esc(sub)}</div></div><div class="bar"><i style="width:${j.pct || 0}%"></i></div></div>`);
+  }
+  $('#ytJobs').innerHTML = rows.join('');
+}
+$('#ytClearDone').onclick = () => { for (let i = ytJobList.length - 1; i >= 0; i--) if (ytJobList[i].state === 'done' || ytJobList[i].state === 'error') ytJobList.splice(i, 1); renderYtJobs(); };
+$('#ytOpenFolder').onclick = () => api.yt.openFolder();
 const openYouTubeBox = () => openYT();
 function ytAddLinks(text) {
   const links = parseYouTube(text);
@@ -2279,6 +2370,7 @@ function renderYtList() {
   const qv = ok.filter(r => r.mode !== 'save').reduce((n, r) => n + ytVideosIn(r), 0), sv = vids - qv;
   const vs = (n) => `${n} video${n === 1 ? '' : 's'}`;
   go.textContent = !ok.length ? 'Add to queue' : !sv ? `Add ${vs(qv)} to the queue` : !qv ? `Save ${vs(sv)}` : `Add ${qv} to the queue · save ${sv}`;
+  const cancel = $('#ytCancelBtn'); if (cancel) cancel.textContent = ytRows.length ? 'Cancel' : 'Close';
 }
 async function ytAddAll() {
   if (!ytRows.some(r => r.state !== 'error')) { toast('Add a YouTube link first'); return; }
@@ -2286,7 +2378,6 @@ async function ytAddAll() {
   if (ytRows.some(r => r.state === 'loading')) { go.textContent = 'Reading links…'; go.disabled = true; await Promise.all(ytRows.map(r => r.p)); }
   const rows = ytRows.filter(r => r.state === 'ok');
   if (!rows.length) { renderYtList(); toast('None of those links could be read'); return; }
-  closeModals();
   S.ytWhere = $('#ytWhereSel').value;
   let at = S.ytWhere === 'next' ? (S.current >= 0 ? S.current + 1 : S.queue.length) : S.queue.length;
   const toSave = [];
@@ -2302,6 +2393,12 @@ async function ytAddAll() {
   }
   ytRows.length = 0;
   renderQueue(); save();
+  // downloads: keep the window open so their status can be followed; only streaming: close it
+  if (toSave.length) {
+    const inQueue = new Set(S.queue.filter(isYt).map(t => t.yt));
+    for (const t of toSave) if (!ytJob(t.yt)) ytJobList.push({ id: t.yt, title: t.name || (S.ytInfo[t.yt] && S.ytInfo[t.yt].t) || 'YouTube video', mode: inQueue.has(t.yt) ? 'download' : 'save', state: 'waiting', pct: 0 });
+    renderYtList(); renderYtJobs();
+  } else closeYT();
   const fmtName = S.ytQuality === 'original' ? 'M4A' : 'MP3';
   toast([nStream && `${nStream} streaming`, nDl && `${nDl} downloading as ${fmtName}`].filter(Boolean).join(' · ') + ((nStream || nDl) ? ' — added to the queue' : '') +
     (nSave ? `${(nStream || nDl) ? ' · ' : ''}saving ${nSave} as ${fmtName} to your folder` : ''));
@@ -2385,7 +2482,12 @@ async function saveYouTube(tracks) {
   let ok = 0, lastName = '', firstErr = '';
   await Promise.all(ids.map(async (id) => {            // the app downloads them one after another
     setYtState(id, { saving: 0 });
+    let job = ytJob(id);
+    if (!job) { job = { id, title: (S.ytInfo[id] && S.ytInfo[id].t) || 'YouTube video', mode: 'download', state: 'waiting', pct: 0 }; ytJobList.push(job); }
+    renderYtJobs();
     const r = await api.yt.save(id, S.ytQuality);
+    if (r && r.track) { job.state = 'done'; job.pct = 100; job.file = r.file; } else { job.state = 'error'; job.error = (r && r.error) || 'failed'; }
+    renderYtJobs();
     if (r && r.track) { ok++; lastName = r.file.split(/[\\/]/).pop(); setYtState(id, null); replaceYt(id, r.track); }
     else { const why = (r && r.error) || 'failed'; firstErr = firstErr || why; setYtState(id, { error: 'not saved: ' + why }); }
   }));
@@ -2411,10 +2513,12 @@ function replaceYt(id, track) {
 let toolToastAt = 0;
 api.yt.onProgress((ev) => {
   if (ev.kind === 'tool') {
+    ytToolState = ev.done ? null : { pct: ev.pct || 0 }; renderYtJobs();
     if (ev.done) toast('YouTube tool ready');
     else if (Date.now() - toolToastAt > 700) { toolToastAt = Date.now(); toast(`Getting the YouTube tool (first time only)… ${ev.pct}%`); }
   } else if (ev.kind === 'save' && ev.id && !ev.done && !ev.error) {
     setYtState(ev.id, { saving: ev.pct || 0 });
+    const job = ytJob(ev.id); if (job) { job.state = 'saving'; job.pct = ev.pct || 0; renderYtJobs(); }
     if (!S.queue.some(t => t.yt === ev.id) && Date.now() - toolToastAt > 700) {   // "Save only": nothing in the queue shows it
       toolToastAt = Date.now();
       toast(`Saving “${(S.ytInfo[ev.id] && S.ytInfo[ev.id].t) || 'YouTube video'}”… ${ev.pct || 0}%`);

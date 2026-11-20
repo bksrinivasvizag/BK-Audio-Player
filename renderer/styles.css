@@ -571,6 +571,30 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .yt-where { margin-top: 6px; }
 .yt-where .sub { word-break: break-all; }
 .yt-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+/* status of downloads / saving */
+.yt-status { margin-top: 10px; }
+.yt-jobs { max-height: 200px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 4px; background: var(--input); }
+.yt-job { display: grid; grid-template-columns: 18px 1fr; column-gap: 8px; align-items: center; padding: 5px 6px; border-radius: 6px; }
+.yt-job .ic { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); font-size: 13px; line-height: 1; }
+.yt-job.saving .ic, .yt-job.tool .ic { color: var(--accent); }
+.yt-job.done .ic { color: #3ecf8e; }
+.yt-job.error .ic { color: #ff6b6b; }
+.yt-job .t { min-width: 0; }
+.yt-job .t > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.yt-job .sub { color: var(--muted); font-size: calc(11px * var(--fs)); }
+.yt-job.error .sub { color: #ff6b6b; }
+.yt-job .bar { grid-column: 2; height: 3px; border-radius: 2px; background: var(--track); overflow: hidden; margin-top: 4px; }
+.yt-job .bar i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+.yt-job:not(.saving):not(.tool) .bar { display: none; }
+@keyframes ytspin { to { transform: rotate(360deg); } }
+.yt-job.saving .ic, .yt-job.tool .ic { animation: ytspin 1.2s linear infinite; }
+/* the YouTube window (its own window, like Settings) */
+#app.yt-window { height: 100vh; background: var(--bg); user-select: text; }
+.yt-window .dialog { position: static; width: 100%; max-width: none; height: 100vh; max-height: none; border: none; border-radius: 0; box-shadow: none !important; transform: none !important; }
+.yt-window .dlg-hdr { display: none; }
+.yt-window .dlg-body { flex: 1; padding-top: 8px; display: flex; flex-direction: column; }
+.yt-window .yt-list { max-height: none; flex: 1 1 120px; }
+.yt-window .yt-jobs { max-height: 30vh; }
 .dlg-body button.primary:not(.icon-btn):not([data-theme]) { background: var(--accent); color: var(--play-fg); font-weight: 600; }
 .theme-studio .dlg-body button.primary:not(.icon-btn):not([data-theme]) { color: #111; }
 .theme-midnight .dlg-body button.primary:not(.icon-btn):not([data-theme]) { color: #fff; }

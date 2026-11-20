@@ -97,6 +97,7 @@ function explain(err) {
   if (/sign in to confirm your age|age-restricted/i.test(msg)) return 'This video is age-restricted (needs sign-in)';
   if (/sign in to confirm you.re not a bot/i.test(msg)) return 'YouTube is asking for a sign-in check — try again later';
   if (/unable to download|getaddrinfo|network|timed out|connection/i.test(msg)) return 'No connection to YouTube — check the internet';
+  if (/ffmpeg|ffprobe|postprocess/i.test(msg)) return 'Converting the sound failed — try “Original sound” in Download quality';
   return msg.slice(0, 200) || 'YouTube did not answer';
 }
 
@@ -182,22 +183,38 @@ async function doSave(id, quality) {
   await fsp.mkdir(folder, { recursive: true });
   notify({ kind: 'save', id, pct: 0 });
   let file = '';
+  const started = Date.now();
   const fmt = original ? ['-f', 'bestaudio[ext=m4a]/bestaudio/best', '-x'] : ['-f', 'bestaudio/best', '-x', '--audio-format', 'mp3', '--audio-quality', kbps + 'K'];
   const r = await runTool(['--no-playlist', ...fmt,
     '--embed-metadata', '--no-mtime', '--no-overwrites', '--newline', '--progress',
     '--progress-template', 'download:BKP %(progress._percent_str)s',
-    '-P', folder, '-o', '%(title).150B.%(ext)s', '--print', 'after_move:BKF %(filepath)s', watchUrl(id)], {
+    '-P', folder, '-o', '%(title).150B.%(ext)s', '--print', 'after_move:BKF %(filepath)j', watchUrl(id)], {
     timeout: 0,
     onLine: (l) => {
       if (l.startsWith('BKP ')) { const pct = parseFloat(l.slice(4)); if (isFinite(pct)) notify({ kind: 'save', id, pct: Math.min(99, Math.floor(pct)) }); }
-      else if (l.startsWith('BKF ')) file = l.slice(4).trim();
+      else if (l.startsWith('BKF ')) { const v = l.slice(4).trim(); try { file = JSON.parse(v); } catch { file = v; } }
     },
   });
-  if (!file || !exists(file)) { notify({ kind: 'save', id, error: true }); return { error: explain(r.err) }; }
+  if (!file || !exists(file)) file = await newestSoundIn(folder, started) || file;   // safety net: the file that was just saved
+  if (!file || !exists(file)) { notify({ kind: 'save', id, error: true }); return { error: explain(r.err || r.out) }; }
   c.ytSaved = { ...(c.ytSaved || {}), [id]: file };
   saveConfig();
   notify({ kind: 'save', id, pct: 100, done: true });
   return { file };
+}
+
+// the newest sound file saved in the folder since `since` (in case the tool's message about it was unreadable)
+async function newestSoundIn(folder, since) {
+  try {
+    let best = null;
+    for (const f of await fsp.readdir(folder)) {
+      if (!/\.(mp3|m4a|opus|ogg|webm|aac)$/i.test(f)) continue;
+      const p = path.join(folder, f);
+      const st = await fsp.stat(p);
+      if (st.mtimeMs >= since - 3000 && (!best || st.mtimeMs > best.t)) best = { p, t: st.mtimeMs };
+    }
+    return best ? best.p : '';
+  } catch { return ''; }
 }
 
 // ---------- the tool's version and updates ----------

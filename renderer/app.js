@@ -117,6 +117,9 @@ const S = {
   mediaFilter: 'all',    // song list: all | songs | videos
   ytInfo: {},            // YouTube video id -> { t: title, c: channel, d: seconds } (so titles show at once)
   ytAddLib: true,        // add the YouTube save folder to the library
+  ytMode: 'stream',      // Add from YouTube: stream | download
+  ytWhere: 'end',        // Add from YouTube: end | next
+  ytQuality: '192',      // MP3 kbps for downloads
 };
 const durations = new Map(); // path -> seconds
 
@@ -155,7 +158,7 @@ function saveNow() {
     outputDeviceId: S.outputDeviceId, fadeLen: S.fadeLen, expanded: [...S.expanded],
     favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed, timeMode: S.timeMode, textSize: S.textSize, stopEach: S.stopEach, transition: S.transition, leveling: S.leveling, miniMinimize: S.miniMinimize, miniBounds: S.miniBounds, show: S.show, uiZoom: S.uiZoom, settingsBounds: S.settingsBounds,
     cueDeviceId: S.cueDeviceId, cueVolume: S.cueVolume, globalShortcuts: S.globalShortcuts, layout: S.layout,
-    mediaFilter: S.mediaFilter, ytInfo: S.ytInfo, ytAddLib: S.ytAddLib,
+    mediaFilter: S.mediaFilter, ytInfo: S.ytInfo, ytAddLib: S.ytAddLib, ytMode: S.ytMode, ytWhere: S.ytWhere, ytQuality: S.ytQuality,
   });
 }
 const save = debounce(saveNow, 300);
@@ -545,7 +548,7 @@ function renderQueue() {
       ${studio ? `<span class="fmt">${esc(t.ext)}</span>` : ''}
       <span class="acts">
         <button class="icon-btn" data-act="cue" title="Pre-listen (headphones)">${icon('headphones')}</button>
-        ${isYt(t) ? `<button class="icon-btn" data-act="ytsave" title="Save the sound as MP3">${icon('download')}</button>`
+        ${isYt(t) ? `<button class="icon-btn" data-act="ytsave" title="Save the sound to your folder">${icon('download')}</button>`
           : `<button class="icon-btn" data-act="reveal" title="Show in ${isMac ? 'Finder' : 'Explorer'}">${icon('reveal')}</button>`}
         <button class="icon-btn" data-act="remove" title="Remove from queue">${icon('x')}</button>
       </span>
@@ -1720,7 +1723,7 @@ const queueTools = () => [
   { label: 'Reverse the order', icon: 'reverse', action: () => reorderQueue(q => q.reverse(), 'Queue order reversed') },
   '-',
   { label: 'Add YouTube links…', icon: 'yt', action: () => openYouTubeBox() },
-  S.queue.some(isYt) && { label: `Save YouTube sound as MP3 (${S.queue.filter(isYt).length})`, icon: 'download', action: () => saveYouTube(S.queue.filter(isYt)) },
+  S.queue.some(isYt) && { label: `Save the sound of YouTube songs (${S.queue.filter(isYt).length})`, icon: 'download', action: () => saveYouTube(S.queue.filter(isYt)) },
   '-',
   { label: 'Clear the queue', icon: 'trash', danger: true, action: () => $('#clearBtn').click() },
 ];
@@ -2010,7 +2013,8 @@ window.addEventListener('drop', async (e) => {
   const paths = [...e.dataTransfer.files].map(f => api.pathForFile(f)).filter(Boolean);
   if (!paths.length) {        // a link dragged from the browser
     const links = parseYouTube((e.dataTransfer.getData('text/uri-list') || '') + '\n' + (e.dataTransfer.getData('text/plain') || ''));
-    if (links.length) addYouTube(links, { at: zone === 'queue' ? Math.min(at, S.queue.length) : S.queue.length });
+    const text = (e.dataTransfer.getData('text/uri-list') || '') + '\n' + (e.dataTransfer.getData('text/plain') || '');
+    if (links.length) { if (!$('#ytModal').hidden) ytAddLinks(text); else openYT(text); }
     else toast('Drop YouTube links, music files or folders here');
     return;
   }
@@ -2054,6 +2058,9 @@ const appReady = (async function init() {
   S.mediaFilter = ['all', 'songs', 'videos'].includes(cfg.mediaFilter) ? cfg.mediaFilter : 'all';
   S.ytInfo = cfg.ytInfo && typeof cfg.ytInfo === 'object' ? cfg.ytInfo : {};
   S.ytAddLib = cfg.ytAddLib !== false;
+  S.ytMode = ['stream', 'download', 'save'].includes(cfg.ytMode) ? cfg.ytMode : 'stream';
+  S.ytWhere = cfg.ytWhere === 'next' ? 'next' : 'end';
+  S.ytQuality = ['128', '192', '256', '320', 'original'].includes(String(cfg.ytQuality)) ? String(cfg.ytQuality) : '192';
   for (const [id, i] of Object.entries(S.ytInfo)) if (i && i.d) durations.set(ytWatch(id), i.d);
   await computeAutoZoom(); applyZoom(false);
   setSpeed(cfg.speed || 1, false);
@@ -2108,7 +2115,7 @@ $('#mediaFilter').addEventListener('click', (e) => {
 // ---- right-click items for videos and YouTube ----
 function mediaMenu(t) {
   if (isYt(t)) return [
-    { label: 'Save sound as MP3', icon: 'download', action: () => saveYouTube([t]) },
+    { label: `Save sound (${S.ytQuality === 'original' ? 'M4A' : 'MP3'})`, icon: 'download', action: () => saveYouTube([t]) },
     { label: 'Open on YouTube', icon: 'yt', action: () => api.yt.openPage(t.yt) },
   ];
   if (isVideo(t)) return [{ label: 'Open video', icon: 'video', action: async () => { if (!(await api.openVideo(t.path))) toast('Couldn\'t open the video'); } }];
@@ -2142,7 +2149,7 @@ const ytState = new Map();   // id -> { saving: pct } | { error: text }
 function queueSub(t) {
   if (!isYt(t)) return esc(t.rootName) + (t.rel ? ' › ' + esc(relShow(t)) : '');
   const st = ytState.get(t.yt);
-  if (st && st.saving !== undefined) return `YouTube · saving MP3 ${st.saving}%`;
+  if (st && st.saving !== undefined) return `YouTube · saving ${st.saving}%`;
   if (st && st.error) return `YouTube · <span class="yt-err">${esc(st.error)}</span>`;
   if (!t.name) return 'YouTube · getting the title…';
   return 'YouTube' + (t.rel ? ' · ' + esc(t.rel) : '');
@@ -2204,65 +2211,140 @@ function parseYouTube(text) {
   return out;
 }
 
-// ---- adding links to the queue ----
-async function addYouTube(items, opts = {}) {
-  if (!items || !items.length) { toast('No YouTube links found'); return; }
-  let at = Math.min(opts.at ?? S.queue.length, S.queue.length);
-  const added = [];
-  const insert = (tracks) => {
-    if (!tracks.length) return;
+// ---- "Add from YouTube": build a list of videos / playlists, then add them all (same window as BK Video Player) ----
+const ytRows = [];          // { k, link, kind, id, state: loading | ok | error, items, playlist, error, mode, p }
+let ytKey = 0;
+async function openYT(prefill) {
+  $('#ytQuality2').value = S.ytQuality;
+  $('#ytWhereSel').value = S.ytWhere;
+  try { $('#ytWhere').textContent = `Downloads are saved to: ${(await api.yt.folder()).path}`; } catch {}
+  if (prefill) ytAddLinks(prefill);
+  renderYtList();
+  openModal('#ytModal');
+  setTimeout(() => $('#ytInput').focus(), 50);
+}
+const openYouTubeBox = () => openYT();
+function ytAddLinks(text) {
+  const links = parseYouTube(text);
+  let added = 0;
+  for (const l of links) {
+    if (ytRows.some(r => r.kind === l.kind && r.id === l.id)) continue;
+    const link = l.kind === 'video' ? ytWatch(l.id) : 'https://www.youtube.com/playlist?list=' + l.id;
+    const row = { k: ++ytKey, link, kind: l.kind, id: l.id, state: 'loading', items: [], mode: S.ytMode };
+    row.p = (l.kind === 'video' ? api.yt.video(l.id) : api.yt.playlist(l.id)).then((r) => {
+      const items = ((r && r.items) || []).filter(v => !v.unavailable);
+      const playable = items.filter(v => !v.live);
+      if (!items.length) { row.state = 'error'; row.error = (r && r.error) || 'Could not read this link'; }
+      else if (!playable.length) { row.state = 'error'; row.error = 'Live streams can\'t be played'; }
+      else { row.state = 'ok'; row.items = playable; row.playlist = l.kind === 'list' ? ((r && r.playlist) || 'YouTube playlist') : ''; }
+    }).catch(() => { row.state = 'error'; row.error = 'Could not read this link'; }).finally(renderYtList);
+    ytRows.push(row); added++;
+  }
+  if (links.length && !added) toast('Already in the list');
+  else if (!links.length && String(text || '').trim()) toast('That doesn\'t look like a YouTube link');
+  renderYtList();
+  return added;
+}
+const ytVideosIn = (r) => (r.state === 'ok' ? r.items.length : r.state === 'loading' ? 1 : 0);
+function renderYtList() {
+  const el = $('#ytList'); if (!el) return;
+  if (!ytRows.length) {
+    el.innerHTML = `<div class="empty">Paste one or more YouTube links above and press <b>Add</b>.<br>Keep pasting to add more — videos, Shorts and whole playlists.</div>`;
+  } else {
+    el.innerHTML = ytRows.map((r) => {
+      const thumbId = r.kind === 'video' ? r.id : (r.items[0] && r.items[0].id);
+      const first = r.items[0];
+      const title = r.state === 'ok' ? (r.playlist || (first && first.title) || r.link) : r.link.replace(/^https?:\/\/(www\.)?/, '');
+      const sub = r.state === 'loading' ? 'Reading the link…' : r.state === 'error' ? r.error
+        : r.playlist ? `Playlist · ${r.items.length} video${r.items.length === 1 ? '' : 's'}`
+        : [(first && first.channel) || 'YouTube video', first && first.duration ? fmtTime(first.duration) : ''].filter(Boolean).join(' · ');
+      return `<div class="yt-row ${r.state}" data-k="${r.k}" title="${esc(r.link)}">
+        <span class="thumb">${thumbId ? `<img src="https://i.ytimg.com/vi/${esc(thumbId)}/mqdefault.jpg" alt="">` : ''}${r.playlist ? '<span class="tdur">☰ ' + r.items.length + '</span>' : ''}</span>
+        <div class="t"><div>${esc(title)}</div><div class="sub">${esc(sub)}</div></div>
+        ${r.state === 'error' ? '' : `<span class="seg yt-seg">${[['stream', 'Stream'], ['download', 'Download'], ['save', 'Save only']].map(([m, l]) => `<button data-m="${m}" class="${r.mode === m ? 'on' : ''}">${l}</button>`).join('')}</span>`}
+        <button class="icon-btn small" data-act="rm" title="Remove from the list">${icon('x')}</button>
+      </div>`;
+    }).join('');
+  }
+  const ok = ytRows.filter(r => r.state !== 'error');
+  const vids = ok.reduce((n, r) => n + ytVideosIn(r), 0);
+  const loading = ytRows.some(r => r.state === 'loading');
+  const nDl = ok.filter(r => r.mode === 'download').length, nSv = ok.filter(r => r.mode === 'save').length, nSt = ok.length - nDl - nSv;
+  $('#ytCount').textContent = !ytRows.length ? 'No videos yet'
+    : `${ytRows.length} link${ytRows.length === 1 ? '' : 's'} · ${vids} video${vids === 1 ? '' : 's'}${loading ? ' (reading…)' : ''}` +
+      (ok.length ? ' · ' + [`${nSt} stream`, `${nDl} download`, nSv && `${nSv} save only`].filter(Boolean).join(', ') : '');
+  $('#ytSetAll').querySelectorAll('button').forEach(b => b.classList.toggle('on', ok.length > 0 && ok.every(r => r.mode === b.dataset.m)));
+  const go = $('#ytGoBtn');
+  go.disabled = !ok.length;
+  const qv = ok.filter(r => r.mode !== 'save').reduce((n, r) => n + ytVideosIn(r), 0), sv = vids - qv;
+  const vs = (n) => `${n} video${n === 1 ? '' : 's'}`;
+  go.textContent = !ok.length ? 'Add to queue' : !sv ? `Add ${vs(qv)} to the queue` : !qv ? `Save ${vs(sv)}` : `Add ${qv} to the queue · save ${sv}`;
+}
+async function ytAddAll() {
+  if (!ytRows.some(r => r.state !== 'error')) { toast('Add a YouTube link first'); return; }
+  const go = $('#ytGoBtn');
+  if (ytRows.some(r => r.state === 'loading')) { go.textContent = 'Reading links…'; go.disabled = true; await Promise.all(ytRows.map(r => r.p)); }
+  const rows = ytRows.filter(r => r.state === 'ok');
+  if (!rows.length) { renderYtList(); toast('None of those links could be read'); return; }
+  closeModals();
+  S.ytWhere = $('#ytWhereSel').value;
+  let at = S.ytWhere === 'next' ? (S.current >= 0 ? S.current + 1 : S.queue.length) : S.queue.length;
+  const toSave = [];
+  let nStream = 0, nDl = 0, nSave = 0;
+  for (const r of rows) {
+    r.items.forEach(rememberYt);
+    const tracks = r.items.map(v => ytTrackOf(v.id));
+    if (r.mode === 'save') { toSave.push(...tracks); nSave += tracks.length; continue; }   // saved in the folder only
     S.queue.splice(at, 0, ...tracks);
     if (S.current >= at && S.current !== -1) S.current += tracks.length;
-    at += tracks.length; added.push(...tracks);
-    renderQueue(); save();
-  };
-  for (const it of items) {
-    if (it.kind === 'video') { insert([ytTrackOf(it.id)]); continue; }
-    toast('Reading the YouTube playlist…');
-    const r = await api.yt.playlist(it.id);
-    const list = (r.items || []).filter(v => !v.unavailable && !v.live);
-    if (!list.length) { toast(`Couldn't read the playlist: ${r.error || 'it has no videos'}`); continue; }
-    list.forEach(rememberYt);
-    insert(list.map(v => ytTrackOf(v.id)));
-    if (items.length > 1) toast(`Added ${list.length} videos from a playlist`);
+    at += tracks.length;
+    if (r.mode === 'download') { toSave.push(...tracks); nDl += tracks.length; } else nStream += tracks.length;
   }
-  if (!added.length) return;
-  ytFetchMissing();
-  toast(added.length === 1 ? (opts.play ? 'Starting the YouTube video…' : 'Added a YouTube video to the queue') : `Added ${added.length} YouTube videos to the queue`);
-  if (opts.play) playIndex(S.queue.indexOf(added[0]));
-  if (opts.save) saveYouTube(added);
+  ytRows.length = 0;
+  renderQueue(); save();
+  const fmtName = S.ytQuality === 'original' ? 'M4A' : 'MP3';
+  toast([nStream && `${nStream} streaming`, nDl && `${nDl} downloading as ${fmtName}`].filter(Boolean).join(' · ') + ((nStream || nDl) ? ' — added to the queue' : '') +
+    (nSave ? `${(nStream || nDl) ? ' · ' : ''}saving ${nSave} as ${fmtName} to your folder` : ''));
+  if (toSave.length) saveYouTube(toSave);   // they can already play (streamed) while the MP3 is being saved
 }
-
-// ---- the YouTube box (button above the queue) ----
-function openYouTubeBox() { openModal('#ytModal'); ytCount(); setTimeout(() => $('#ytLinks').focus(), 50); }
-function ytCount() {
-  const l = parseYouTube($('#ytLinks').value);
-  const v = l.filter(x => x.kind === 'video').length, p = l.length - v;
-  $('#ytFound').textContent = !l.length ? 'Paste one or more links — one per line.' :
-    [v && `${v} video${v > 1 ? 's' : ''}`, p && `${p} playlist${p > 1 ? 's' : ''}`].filter(Boolean).join(' + ') + ' found';
-}
-function ytGo(play) {
-  const links = parseYouTube($('#ytLinks').value);
-  if (!links.length) { toast('Paste YouTube links first (one per line)'); return; }
-  const saveToo = $('#ytSaveToo').checked;
-  closeModals(); $('#ytLinks').value = '';
-  addYouTube(links, { play, save: saveToo });
-}
-$('#ytBtn').onclick = openYouTubeBox;
-$('#ytLinks').addEventListener('input', ytCount);
-$('#ytAddBtn').onclick = () => ytGo(false);
-$('#ytPlayBtn').onclick = () => ytGo(true);
-$('#ytLinks').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) ytGo(false); });
+$('#ytBtn').onclick = () => openYT();
+$('#ytAddLinkBtn').onclick = () => { const v = $('#ytInput').value; ytAddLinks(v); if (parseYouTube(v).length) $('#ytInput').value = ''; $('#ytInput').focus(); };
+$('#ytInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ytAddAll(); return; }
+  if (e.key === 'Enter') { e.preventDefault(); $('#ytAddLinkBtn').click(); }
+});
+// pasting into the box adds the links straight away (many at once is fine)
+$('#ytInput').addEventListener('paste', (e) => {
+  const txt = e.clipboardData?.getData('text') || '';
+  if (parseYouTube(txt).length) { e.preventDefault(); e.stopPropagation(); ytAddLinks(txt); $('#ytInput').value = ''; }
+});
+$('#ytList').addEventListener('error', (e) => { if (e.target.tagName === 'IMG') e.target.classList.add('bad'); }, true);
+$('#ytList').addEventListener('click', (e) => {
+  const rowEl = e.target.closest('.yt-row'); if (!rowEl) return;
+  const i = ytRows.findIndex(r => r.k === +rowEl.dataset.k); if (i < 0) return;
+  const b = e.target.closest('button');
+  if (b && b.dataset.act === 'rm') { ytRows.splice(i, 1); renderYtList(); return; }
+  if (b && b.dataset.m) { ytRows[i].mode = b.dataset.m; renderYtList(); }
+});
+$('#ytSetAll').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-m]'); if (!b) return;
+  S.ytMode = b.dataset.m; ytRows.forEach(r => { r.mode = S.ytMode; }); renderYtList(); save();
+});
+$('#ytClearList').onclick = () => { ytRows.length = 0; renderYtList(); };
+$('#ytGoBtn').onclick = ytAddAll;
+$('#ytWhereSel').addEventListener('change', (e) => { S.ytWhere = e.target.value; save(); });
+$('#ytQuality2').addEventListener('change', (e) => { S.ytQuality = e.target.value; $('#ytQualitySet').value = S.ytQuality; save(); });
+$('#ytQualitySet').addEventListener('change', (e) => { S.ytQuality = e.target.value; $('#ytQuality2').value = S.ytQuality; save(); });
 
 // ---- Ctrl+V anywhere in the player (not while typing in a box) ----
 let pasteSeen = 0;
 document.addEventListener('paste', (e) => {
   if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
   pasteSeen = Date.now();
-  const links = parseYouTube(e.clipboardData?.getData('text') || '');
-  if (!links.length) return;
+  const txt = e.clipboardData?.getData('text') || '';
+  if (!parseYouTube(txt).length) return;
   e.preventDefault();
-  addYouTube(links);
+  if (!$('#ytModal').hidden) ytAddLinks(txt); else openYT(txt);
 });
 document.addEventListener('keydown', (e) => {
   if (!((isMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'v')) return;
@@ -2271,7 +2353,7 @@ document.addEventListener('keydown', (e) => {
   // some systems send no paste event outside text boxes: read the clipboard ourselves then
   setTimeout(async () => {
     if (pasteSeen >= t0) return;
-    try { const links = parseYouTube(await navigator.clipboard.readText()); if (links.length) addYouTube(links); } catch {}
+    try { const txt = await navigator.clipboard.readText(); if (parseYouTube(txt).length) { if (!$('#ytModal').hidden) ytAddLinks(txt); else openYT(txt); } } catch {}
   }, 150);
 });
 
@@ -2300,19 +2382,19 @@ async function ytPlayError(t) {
 async function saveYouTube(tracks) {
   const ids = [...new Set(tracks.filter(isYt).map(t => t.yt))];
   if (!ids.length) return;
-  toast(ids.length === 1 ? 'Saving the sound as MP3…' : `Saving ${ids.length} YouTube songs as MP3…`);
   let ok = 0, lastName = '', firstErr = '';
   await Promise.all(ids.map(async (id) => {            // the app downloads them one after another
     setYtState(id, { saving: 0 });
-    const r = await api.yt.save(id);
-    if (r && r.track) { ok++; lastName = r.track.name; setYtState(id, null); replaceYt(id, r.track); }
+    const r = await api.yt.save(id, S.ytQuality);
+    if (r && r.track) { ok++; lastName = r.file.split(/[\\/]/).pop(); setYtState(id, null); replaceYt(id, r.track); }
     else { const why = (r && r.error) || 'failed'; firstErr = firstErr || why; setYtState(id, { error: 'not saved: ' + why }); }
   }));
   if (ok) {
     const f = await api.yt.folder();
-    toast((ok === 1 ? `Saved “${lastName}.mp3”` : `Saved ${ok} MP3 files`) + ` in ${folderName(f.path)}` + (firstErr ? ` (${ids.length - ok} failed)` : ''));
-    if (S.ytAddLib && !S.folders.some(x => x.path === f.path)) addFolders([f.path]);
+    let added = false;
+    if (S.ytAddLib && !S.folders.some(x => x.path === f.path)) { addFolders([f.path]); added = true; }
     else { const lib = S.folders.find(x => x.path === f.path); if (lib && !lib.scanning) scan(lib); }
+    toast((ok === 1 ? `Saved “${lastName}”` : `Saved ${ok} files`) + ` in ${folderName(f.path)}` + (added ? ' (folder added to the library)' : '') + (firstErr ? ` — ${ids.length - ok} failed` : ''));
   } else if (firstErr) toast(`Couldn't save: ${firstErr}`);
 }
 // a saved YouTube song becomes the MP3 file in the queue (the playing one keeps playing)
@@ -2331,7 +2413,13 @@ api.yt.onProgress((ev) => {
   if (ev.kind === 'tool') {
     if (ev.done) toast('YouTube tool ready');
     else if (Date.now() - toolToastAt > 700) { toolToastAt = Date.now(); toast(`Getting the YouTube tool (first time only)… ${ev.pct}%`); }
-  } else if (ev.kind === 'save' && ev.id && !ev.done && !ev.error) setYtState(ev.id, { saving: ev.pct || 0 });
+  } else if (ev.kind === 'save' && ev.id && !ev.done && !ev.error) {
+    setYtState(ev.id, { saving: ev.pct || 0 });
+    if (!S.queue.some(t => t.yt === ev.id) && Date.now() - toolToastAt > 700) {   // "Save only": nothing in the queue shows it
+      toolToastAt = Date.now();
+      toast(`Saving “${(S.ytInfo[ev.id] && S.ytInfo[ev.id].t) || 'YouTube video'}”… ${ev.pct || 0}%`);
+    }
+  }
 });
 
 // ---- Settings › YouTube ----
@@ -2340,6 +2428,7 @@ async function refreshYtSettings() {
     const f = await api.yt.folder();
     $('#ytFolderPath').textContent = f.path;
     $('#ytAddLibSet').checked = S.ytAddLib;
+    $('#ytQualitySet').value = S.ytQuality;
     const i = await api.yt.tool();
     $('#ytToolInfo').textContent = i.installed ? (i.version ? 'version ' + i.version : 'ready') : 'downloads the first time you add a YouTube link';
   } catch {}

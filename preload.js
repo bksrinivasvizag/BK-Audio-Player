@@ -42,7 +42,7 @@ contextBridge.exposeInMainWorld('api', {
     video: (id) => ipcRenderer.invoke('yt:video', id),
     playlist: (id) => ipcRenderer.invoke('yt:playlist', id),
     prepare: (id) => ipcRenderer.invoke('yt:prepare', id),
-    save: (id) => ipcRenderer.invoke('yt:save', id),
+    save: (id, quality) => ipcRenderer.invoke('yt:save', id, quality),
     folder: () => ipcRenderer.invoke('yt:folder'),
     chooseFolder: () => ipcRenderer.invoke('yt:chooseFolder'),
     openFolder: () => ipcRenderer.invoke('yt:openFolder'),

@@ -283,8 +283,8 @@ ipcMain.handle('yt:ensure', () => ytCall(async () => ({ ok: !!(await youtube.ens
 ipcMain.handle('yt:video', (_e, id) => ytCall(() => youtube.resolveVideo(String(id))));
 ipcMain.handle('yt:playlist', (_e, id) => ytCall(() => youtube.resolvePlaylist(String(id))));
 ipcMain.handle('yt:prepare', (_e, id) => ytCall(async () => { const st = await youtube.stream(String(id)); return { ok: true, duration: st.duration }; }));
-ipcMain.handle('yt:save', async (_e, id) => {
-  const r = await ytCall(() => youtube.save(String(id)));
+ipcMain.handle('yt:save', async (_e, id, quality) => {
+  const r = await ytCall(() => youtube.save(String(id), quality));
   if (r.file) { const t = makeTrack(r.file); return { file: r.file, track: t }; }
   return r;
 });

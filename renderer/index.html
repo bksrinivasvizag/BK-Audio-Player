@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' file: blob: apmedia:; img-src 'self' data: file:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' file: blob: apmedia:; img-src 'self' data: file: https://i.ytimg.com; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>BK Audio Player</title>
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="styles.css">
@@ -74,7 +74,7 @@
         <div class="hdr">
           <span class="hdr-title" id="queueTitle">Queue</span>
           <div class="hdr-actions">
-            <button id="ytBtn" class="icon-btn" title="Add YouTube links (only the sound plays) — or press Ctrl+V / drag a link here"><i data-icon="yt"></i></button>
+            <button id="ytBtn" class="icon-btn yt-btn" title="Add from YouTube — stream or download the sound (Ctrl+V or drag a link also opens it)"><i data-icon="yt"></i></button>
             <span class="q-tools">
               <button id="savePlBtn" class="icon-btn" title="Save queue as playlist"><i data-icon="save"></i></button>
               <button id="loadPlBtn" class="icon-btn" title="Playlists"><i data-icon="list"></i></button>
@@ -241,15 +241,18 @@
         <label class="set-row check"><input type="checkbox" id="miniMinSet" checked> Minimize the main window when the mini player opens</label>
 
         <h4>YouTube</h4>
-        <div class="set-note">Add YouTube links with the YouTube button above the queue, <span class="mod">Ctrl</span>+V, or by dragging a link from your browser onto the queue. Only the sound plays. Right-click a YouTube song → “Save sound as MP3” to keep it.</div>
+        <div class="set-note">Use the YouTube button above the queue, <span class="mod">Ctrl</span>+V or drag a link from your browser — the “Add from YouTube” window opens. Choose <b>Stream</b> or <b>Download</b> (MP3) for each link. Only the sound plays. Right-click a YouTube song → “Save sound” to keep it later.</div>
         <div class="pl-folder">
           <i data-icon="folder"></i>
-          <div class="t"><div>MP3 save folder</div><div class="sub" id="ytFolderPath"></div></div>
+          <div class="t"><div>Save folder</div><div class="sub" id="ytFolderPath"></div></div>
         </div>
         <div class="set-row inline">
           <button id="ytFolderChoose">Choose folder…</button>
           <button id="ytFolderOpen">Open folder</button>
         </div>
+        <label class="set-row">Download quality
+          <select id="ytQualitySet"><option value="128">MP3 128 kbps (smaller files)</option><option value="192">MP3 192 kbps (recommended)</option><option value="256">MP3 256 kbps</option><option value="320">MP3 320 kbps</option><option value="original">Original sound — M4A, no conversion</option></select>
+        </label>
         <label class="set-row check"><input type="checkbox" id="ytAddLibSet" checked> Add the save folder to the library</label>
         <div class="set-row">YouTube tool (yt-dlp): <span id="ytToolInfo" class="yt-tool"></span> <button id="ytUpdateBtn" class="link-btn">Update now</button></div>
 
@@ -276,7 +279,7 @@
           <tr><td><span class="mod">Ctrl</span> + Shift + / −</td><td>Text bigger / smaller</td></tr>
           <tr><td>Right-click</td><td>More options on songs and folders</td></tr>
           <tr><td>Drag from Explorer / Finder</td><td>Left box: folders → library · Right box: songs → queue</td></tr>
-          <tr><td><span class="mod">Ctrl</span> + V</td><td>Add copied YouTube links to the queue</td></tr>
+          <tr><td><span class="mod">Ctrl</span> + V</td><td>Open “Add from YouTube” with the copied links</td></tr>
           <tr><td><span class="mod">Ctrl</span> + F</td><td>Search</td></tr>
           <tr><td>Enter</td><td>Play the selected queue song</td></tr>
           <tr><td>Delete</td><td>Remove selected song from queue</td></tr>
@@ -319,18 +322,39 @@
     </div>
   </div>
 
-  <!-- YouTube links -->
+  <!-- Add from YouTube: build a list of videos / playlists, then add them all (same window as BK Video Player) -->
   <div class="modal" id="ytModal" hidden>
-    <div class="dialog">
+    <div class="dialog yt-dialog">
       <div class="dlg-hdr" title="Drag to move"><span>Add from YouTube</span><button class="icon-btn" data-close><i data-icon="x"></i></button></div>
       <div class="dlg-body">
-        <div class="set-note">Paste YouTube links — one per line. A playlist link adds every video in it. Only the sound is played.</div>
-        <textarea id="ytLinks" class="yt-links" rows="6" spellcheck="false" placeholder="https://www.youtube.com/watch?v=…&#10;https://youtu.be/…&#10;https://www.youtube.com/playlist?list=…"></textarea>
-        <div class="set-note" id="ytFound">Paste one or more links — one per line.</div>
-        <label class="set-row check"><input type="checkbox" id="ytSaveToo"> Also save the sound as MP3 (in the YouTube folder set in Settings)</label>
-        <div class="set-row inline">
-          <button id="ytAddBtn" class="primary">Add to queue</button>
-          <button id="ytPlayBtn">Add and play</button>
+        <div class="yt-add-row">
+          <input id="ytInput" type="text" spellcheck="false" placeholder="Paste YouTube links here — one or many, videos, Shorts or playlists">
+          <button id="ytAddLinkBtn" class="primary" title="Add the link to the list (Enter)">Add</button>
+        </div>
+        <div class="yt-list-hdr">
+          <span id="ytCount" class="sub">No videos yet</span>
+          <span class="spacer"></span>
+          <span class="sub">Set all:</span>
+          <span class="seg yt-seg" id="ytSetAll"><button data-m="stream">Stream</button><button data-m="download">Download</button><button data-m="save">Save only</button></span>
+          <button id="ytClearList" class="link-btn" title="Remove everything from the list">Clear</button>
+        </div>
+        <div class="yt-list" id="ytList"></div>
+        <div class="yt-help">
+          <div><b>Stream</b> — plays the sound straight from YouTube, through your chosen sound card. Needs internet the whole time.</div>
+          <div><b>Download</b> — saves the sound as a file and adds it to the queue; it plays like any song, no internet needed.</div>
+          <div><b>Save only</b> — just saves the sound file in your folder; nothing is added to the queue.</div>
+          <div>Downloading is only for your own videos or videos you have permission to download.</div>
+        </div>
+        <label class="set-row">Add to
+          <select id="ytWhereSel"><option value="end">The end of the queue</option><option value="next">After the current song</option></select>
+        </label>
+        <label class="set-row">Download quality
+          <select id="ytQuality2"><option value="128">MP3 128 kbps (smaller files)</option><option value="192">MP3 192 kbps (recommended)</option><option value="256">MP3 256 kbps</option><option value="320">MP3 320 kbps</option><option value="original">Original sound — M4A, no conversion (fastest, best)</option></select>
+        </label>
+        <div class="set-row yt-where"><span class="sub" id="ytWhere">Downloads are saved to …</span></div>
+        <div class="yt-actions">
+          <button id="ytCancelBtn" data-close>Cancel</button>
+          <button id="ytGoBtn" class="primary" title="Add everything in the list (Ctrl/⌘ + Enter)">Add to queue</button>
         </div>
       </div>
     </div>

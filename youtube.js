@@ -101,16 +101,18 @@ function explain(err) {
 }
 
 // ---------- links → videos ----------
-const FIELDS = '%(.{id,title,duration,channel,uploader,live_status,_type,url})j';
+const FIELDS = '%(.{id,title,duration,channel,uploader,live_status,_type,url,playlist_title})j';
 async function resolve(links) {
   await ensure();
   const r = await runTool(['--flat-playlist', '--ignore-errors', '--ignore-no-formats-error', '--skip-download', '-O', FIELDS, ...links], { timeout: 300000 });
   const items = [];
+  let playlist = '';
   for (const l of r.out.split(/\r?\n/)) {
     if (!l.trim().startsWith('{')) continue;
     try {
       const j = JSON.parse(l);
       if (!j.id || !/^[\w-]{11}$/.test(j.id)) continue;
+      if (j.playlist_title && !playlist) playlist = j.playlist_title;
       items.push({
         id: j.id, title: j.title || '', duration: +j.duration || 0, channel: j.channel || j.uploader || '',
         live: j.live_status === 'is_live' || j.live_status === 'is_upcoming',
@@ -118,7 +120,7 @@ async function resolve(links) {
       });
     } catch {}
   }
-  return { items, error: items.length ? '' : explain(r.err) };
+  return { items, playlist, error: items.length ? '' : explain(r.err) };
 }
 const resolveVideo = (id) => resolve([watchUrl(id)]);
 const resolvePlaylist = (id) => resolve([playlistUrl(id)]);
@@ -163,13 +165,15 @@ const invalidate = (id) => streams.delete(id);
 const defaultFolder = () => path.join(app.getPath('music'), 'BK Audio Player YouTube');
 function saveFolder() { const f = getConfig().ytFolder; return f || defaultFolder(); }
 let saveChain = Promise.resolve();
-function save(id) {
+function save(id, quality) {
   // one download at a time, in the order they were asked for
-  const job = saveChain.then(() => doSave(id));
+  const job = saveChain.then(() => doSave(id, quality));
   saveChain = job.catch(() => {});
   return job;
 }
-async function doSave(id) {
+async function doSave(id, quality) {
+  const original = String(quality) === 'original';   // keep YouTube's own sound file (M4A), no conversion
+  const kbps = ['128', '192', '256', '320'].includes(String(quality)) ? String(quality) : '192';
   const c = getConfig();
   const known = c.ytSaved && c.ytSaved[id];
   if (known && exists(known)) return { file: known };
@@ -178,7 +182,8 @@ async function doSave(id) {
   await fsp.mkdir(folder, { recursive: true });
   notify({ kind: 'save', id, pct: 0 });
   let file = '';
-  const r = await runTool(['--no-playlist', '-f', 'bestaudio/best', '-x', '--audio-format', 'mp3', '--audio-quality', '192K',
+  const fmt = original ? ['-f', 'bestaudio[ext=m4a]/bestaudio/best', '-x'] : ['-f', 'bestaudio/best', '-x', '--audio-format', 'mp3', '--audio-quality', kbps + 'K'];
+  const r = await runTool(['--no-playlist', ...fmt,
     '--embed-metadata', '--no-mtime', '--no-overwrites', '--newline', '--progress',
     '--progress-template', 'download:BKP %(progress._percent_str)s',
     '-P', folder, '-o', '%(title).150B.%(ext)s', '--print', 'after_move:BKF %(filepath)s', watchUrl(id)], {

@@ -657,8 +657,11 @@ function removeFromQueue(i) {
   if (S.selected >= S.queue.length) S.selected = S.queue.length - 1;
   renderQueue(); save();
 }
+const queueDurationCells = new Map();
+
 function renderQueue() {
   const el = $('#queueList');
+  queueDurationCells.clear();
   updateQueueTitle();
   syncQueueSel();
   if (!S.queue.length) {
@@ -686,6 +689,11 @@ function renderQueue() {
       <span class="dur">${d ? fmtTime(d) : ''}</span>
     </div>`;
   }).join('');
+  el.querySelectorAll('.dur').forEach((cell, i) => {
+    const path = S.queue[i].path;
+    if (!queueDurationCells.has(path)) queueDurationCells.set(path, []);
+    queueDurationCells.get(path).push(cell);
+  });
   updateSelBar();
 }
 $('#queueList').addEventListener('click', (e) => {
@@ -764,29 +772,75 @@ document.addEventListener('dragend', () => { clearDropMarks(); drag = null; });
 // ---- durations (read lazily from file metadata) ----
 const probe = new Audio(); probe.preload = 'metadata'; probe.muted = true;
 let probing = false;
+let pendingDurations = [][Symbol.iterator]();
 function probeDurations() {
+  pendingDurations = S.queue.filter(t => !t.yt && !durations.has(t.path)).values();
+  probeNextDuration();
+}
+function probeNextDuration() {
   if (probing) return;
-  const t = S.queue.find(t => !durations.has(t.path) && !t.yt);   // YouTube lengths come with the title
-  if (!t) return;
+  let item = pendingDurations.next();
+  while (!item.done && durations.has(item.value.path)) item = pendingDurations.next();
+  if (item.done) return;
+  const t = item.value;
   probing = true;
   let done = false;
+  let timeout;
   const finish = (d) => {
-    if (done) return; done = true;
-    durations.set(t.path, isFinite(d) ? d : 0);
-    probing = false; renderQueueDebounced(); setTimeout(probeDurations, 0);
+    if (done) return;
+    done = true;
+    clearTimeout(timeout);
+    probe.onloadedmetadata = probe.onerror = null;
+    probe.removeAttribute('src');
+    probe.load();
+    if (!durations.has(t.path)) updateTrackDuration(t.path, d);
+    probing = false;
+    setTimeout(probeNextDuration, 0);
   };
   const viaInfo = () => api.mediaInfo(t.path).then(i => finish(i && i.audio ? i.duration : 0), () => finish(0));
-  if (isVideo(t) || viaConverter.has(t.path)) { setTimeout(() => finish(0), 30000); viaInfo(); return; }
+  if (isVideo(t) || viaConverter.has(t.path)) { timeout = setTimeout(() => finish(0), 30000); viaInfo(); return; }
   probe.onloadedmetadata = () => finish(probe.duration);
   probe.onerror = () => { if (done) return; viaInfo(); };       // a format the built-in player doesn't know
-  setTimeout(() => finish(0), 8000);
+  timeout = setTimeout(() => finish(0), 8000);
   probe.src = t.url;
 }
 const renderQueueDebounced = debounce(renderQueue, 150);
+const updateQueueTitleDebounced = debounce(updateQueueTitle, 150);
+
+function updateTrackDuration(path, seconds) {
+  const duration = Number.isFinite(seconds) ? seconds : 0;
+  durations.set(path, duration);
+  for (const cell of queueDurationCells.get(path) || []) {
+    cell.textContent = duration ? fmtTime(duration) : '';
+  }
+  updateQueueTitleDebounced();
+}
 
 // ================= PLAYBACK =================
+let playbackAttempt = 0;
+let playbackStopped = false;
+let skipTimer;
+let resumeMetadata;
+
+function cancelPendingPlayback() {
+  playbackAttempt++;
+  clearTimeout(skipTimer);
+  if (resumeMetadata) audio.removeEventListener('loadedmetadata', resumeMetadata);
+  resumeMetadata = null;
+}
+
+function scheduleErrorSkip(attempt, delay) {
+  clearTimeout(skipTimer);
+  skipTimer = setTimeout(() => {
+    if (attempt === playbackAttempt) next(true);
+  }, delay);
+}
+
 async function playIndex(i, { autoplay = true, startAt = 0, auto = false } = {}) {
   if (!Number.isInteger(i) || i < 0 || i >= S.queue.length || !S.queue[i]) return;
+  cancelPendingPlayback();
+  playbackStopped = false;
+  const attempt = playbackAttempt;
   cancelFade(); sleepStopping = false; clearGap();
   autoStarted = auto; tGain = auto && S.transition.startsWith('fade') ? 0.05 : 1; applyVolume();   // no loud blip before the fade-in
   S.current = i;
@@ -797,15 +851,20 @@ async function playIndex(i, { autoplay = true, startAt = 0, auto = false } = {})
   audio.defaultPlaybackRate = audio.playbackRate = S.speed;
   audio.loop = S.loopMode === 'one' && S.sleep?.mode !== 'end';
   const resumeAt = !startAt && S.resumeLong ? (S.resume[t.path] || 0) : 0;
-  if (startAt || resumeAt) audio.addEventListener('loadedmetadata', () => {
-    if (startAt) audio.currentTime = Math.min(startAt, audio.duration - 1 || 0);
-    else if (audio.duration >= LONG_TRACK && resumeAt < audio.duration - 15) { audio.currentTime = resumeAt; toast(`Resuming “${t.name}” at ${fmtTime(resumeAt)}`); }
-  }, { once: true });
+  if (startAt || resumeAt) {
+    resumeMetadata = () => {
+      resumeMetadata = null;
+      if (attempt !== playbackAttempt) return;
+      if (startAt) audio.currentTime = Math.min(startAt, Math.max(0, audio.duration - 1) || 0);
+      else if (audio.duration >= LONG_TRACK && resumeAt < audio.duration - 15) { audio.currentTime = resumeAt; toast(`Resuming “${t.name}” at ${fmtTime(resumeAt)}`); }
+    };
+    audio.addEventListener('loadedmetadata', resumeMetadata, { once: true });
+  }
   showNowPlaying();
   renderQueue();
   scrollCurrentIntoView();
   if (autoplay) {
-    try { await audio.play(); } catch (err) { if (err.name !== 'AbortError' && !t.yt) { toast(`Can't play “${t.name}”`); } }   // YouTube problems are explained by ytPlayError
+    try { await audio.play(); } catch (err) { if (attempt === playbackAttempt && err.name !== 'AbortError' && !t.yt) { toast(`Can't play “${t.name}”`); } }   // YouTube problems are explained by ytPlayError
   }
   save();
 }
@@ -819,10 +878,13 @@ function togglePlay() {
     else if (results.length) { addToQueue(results.slice(0, 1)); playIndex(S.queue.length - 1); }
     return;
   }
-  if (!audio.src) return playIndex(S.current);
+  if (!audio.src || (playbackStopped && audio.error)) return playIndex(S.current);
+  playbackStopped = false;
   if (audio.paused) { cancelFade(); clearGap(); audio.play().catch(() => {}); } else audio.pause();
 }
 function stop(silent) {
+  cancelPendingPlayback();
+  playbackStopped = true;
   cancelFade(); clearGap();
   audio.pause();
   if (audio.src) audio.currentTime = 0;
@@ -893,21 +955,21 @@ audio.addEventListener('pause', updatePlayState);
 let errorRun = 0;
 audio.addEventListener('playing', () => { errorRun = 0; });
 audio.addEventListener('error', () => {
-  if (S.current < 0 || !audio.src) return;
+  if (playbackStopped || S.current < 0 || !audio.src) return;
   const t = S.queue[S.current];
   // a song in a format the built-in player can't open: try once more through the converter
   if (t && !t.yt && !isVideo(t) && !viaConverter.has(t.path) && audio.error && audio.error.code >= 3) {
     viaConverter.add(t.path); playIndex(S.current); return;
   }
-  if (t && t.yt) { ytPlayError(t); return; }
+  if (t && t.yt) { ytPlayError(t, playbackAttempt); return; }
   errorRun++;
   if (errorRun >= S.queue.length) { toast("Couldn't play any song in the queue"); errorRun = 0; return; }
   toast(`Couldn't play “${S.queue[S.current]?.name}” — skipping`);
-  setTimeout(() => next(true), 600);
+  scheduleErrorSkip(playbackAttempt, 600);
 });
 audio.addEventListener('loadedmetadata', () => {
   const t = S.queue[S.current];
-  if (t && isFinite(audio.duration)) { durations.set(t.path, audio.duration); renderQueueDebounced(); }
+  if (t && isFinite(audio.duration)) updateTrackDuration(t.path, audio.duration);
   updateTime();
 });
 let lastSave = 0;
@@ -2649,16 +2711,16 @@ function ytWaitHint(t) {
   }, 1500);
 }
 audio.addEventListener('playing', () => { const t = S.queue[S.current]; if (t && t.yt) { t._retried = false; if (ytState.get(t.yt)?.error) setYtState(t.yt, null); } });
-async function ytPlayError(t) {
+async function ytPlayError(t, attempt) {
   errorRun++;
   const r = await api.yt.prepare(t.yt);
-  if (S.queue[S.current] !== t) return;                       // moved on meanwhile
+  if (attempt !== playbackAttempt || S.queue[S.current] !== t) return;
   if (r && r.ok && !t._retried) { t._retried = true; playIndex(S.current); return; }   // the address had run out: once more
   const why = (r && r.error) || 'YouTube did not answer';
   setYtState(t.yt, { error: why });
   if (errorRun >= S.queue.length) { toast(`Couldn't play “${t.name || 'YouTube video'}”: ${why}`); errorRun = 0; return; }
   toast(`Couldn't play “${t.name || 'YouTube video'}”: ${why} — skipping`);
-  setTimeout(() => next(true), 1500);
+  scheduleErrorSkip(attempt, 1500);
 }
 
 // ---- saving the sound as MP3 ----

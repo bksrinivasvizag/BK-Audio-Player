@@ -29,9 +29,14 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            args: --win
+            target: windows-x64
+            args: --win --x64
           - os: macos-latest
-            args: --mac --x64 --arm64
+            target: macos-x64
+            args: --mac --x64
+          - os: macos-latest
+            target: macos-arm64
+            args: --mac --arm64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -50,7 +55,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: audio-player-${{ runner.os }}
+          name: audio-player-${{ matrix.target }}
           path: |
             dist/*.exe
             dist/*.dmg

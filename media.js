@@ -124,8 +124,19 @@ function wavHeader(dataLen) {
 // bytes [start, end] of a WAV whose sound comes from `input` (a file, or a web address with headers)
 function wavStream(input, dataLen, start, end, onFail) {
   const want = end - start + 1;
-  let proc = null, sent = 0, pcmSent = 0, closed = false;
+  let proc = null, sent = 0, closed = false, padding = false;
   const stop = () => { if (proc) { try { proc.kill(); } catch {} proc = null; } };
+  const pad = (c) => {
+    while (sent < want && c.desiredSize > 0) {
+      const size = Math.min(1 << 16, want - sent, c.desiredSize);
+      c.enqueue(new Uint8Array(size));
+      sent += size;
+    }
+    if (sent === want) {
+      closed = true;
+      c.close();
+    }
+  };
   return new ReadableStream({
     start(c) {
       const push = (u8) => { c.enqueue(u8); sent += u8.length; };
@@ -148,28 +159,30 @@ function wavStream(input, dataLen, start, end, onFail) {
         if (skip) { const k = Math.min(skip, buf.length); buf = buf.subarray(k); skip -= k; if (!buf.length) return; }
         const n = Math.min(buf.length, want - sent);
         try { c.enqueue(new Uint8Array(buf.subarray(0, n))); } catch { closed = true; stop(); return; }
-        sent += n; pcmSent += n;
+        sent += n;
         if (sent >= want) { closed = true; try { c.close(); } catch {} stop(); return; }
         if (c.desiredSize !== null && c.desiredSize <= 0) p.stdout.pause();
       });
       const finish = (code) => {
-        if (closed) return;
-        closed = true;
-        if (!pcmSent && code) {                       // nothing decoded at all: report it instead of playing silence
+        if (closed || padding) return;
+        proc = null;
+        if (code !== 0) {
+          closed = true;
           onFail?.(errText);
-          try { c.error(new Error(errText.trim() || 'ffmpeg failed')); } catch {}
+          c.error(new Error(errText.trim() || 'ffmpeg failed'));
           return;
         }
-        // the sound ended a little before the length the file promised: fill the rest with silence
-        try {
-          while (sent < want) { const k = Math.min(1 << 16, want - sent); c.enqueue(new Uint8Array(k)); sent += k; }
-          c.close();
-        } catch {}
+        // Pad a clean early EOF on demand to honor the advertised WAV length.
+        padding = true;
+        pad(c);
       };
       p.on('close', finish);
       p.on('error', () => finish(1));
     },
-    pull() { if (proc) proc.stdout.resume(); },
+    pull(c) {
+      if (padding) pad(c);
+      else if (proc) proc.stdout.resume();
+    },
     cancel() { closed = true; stop(); },
   }, { highWaterMark: 1 << 20, size: (u8) => u8.byteLength });
 }

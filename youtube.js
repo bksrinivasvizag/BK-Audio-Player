@@ -167,54 +167,48 @@ const defaultFolder = () => path.join(app.getPath('music'), 'BK Audio Player You
 function saveFolder() { const f = getConfig().ytFolder; return f || defaultFolder(); }
 let saveChain = Promise.resolve();
 function save(id, quality) {
-  // one download at a time, in the order they were asked for
-  const job = saveChain.then(() => doSave(id, quality));
+  // One download at a time. Keep the destination selected when this request was made.
+  const folder = path.resolve(saveFolder());
+  const job = saveChain.then(() => doSave(id, quality, folder));
   saveChain = job.catch(() => {});
   return job;
 }
-async function doSave(id, quality) {
-  const original = String(quality) === 'original';   // keep YouTube's own sound file (M4A), no conversion
-  const kbps = ['128', '192', '256', '320'].includes(String(quality)) ? String(quality) : '192';
+async function doSave(id, quality, folder) {
+  const requested = String(quality);
+  const original = requested === 'original';
+  const kbps = ['128', '192', '256', '320'].includes(requested) ? requested : '192';
+  const variant = original ? 'original' : kbps + 'k';
+  // Legacy entries keyed only by video ID cannot identify the saved quality.
+  const key = JSON.stringify([id, variant, folder]);
   const c = getConfig();
-  const known = c.ytSaved && c.ytSaved[id];
+  const known = c.ytSaved && c.ytSaved[key];
   if (known && exists(known)) return { file: known };
   await ensure();
-  const folder = saveFolder();
   await fsp.mkdir(folder, { recursive: true });
   notify({ kind: 'save', id, pct: 0 });
   let file = '';
-  const started = Date.now();
   const fmt = original ? ['-f', 'bestaudio[ext=m4a]/bestaudio/best', '-x'] : ['-f', 'bestaudio/best', '-x', '--audio-format', 'mp3', '--audio-quality', kbps + 'K'];
+  const filename = `%(title).150B [%(id)s] [${variant}].%(ext)s`;
   const r = await runTool(['--no-playlist', ...fmt,
     '--embed-metadata', '--no-mtime', '--no-overwrites', '--newline', '--progress',
     '--progress-template', 'download:BKP %(progress._percent_str)s',
-    '-P', folder, '-o', '%(title).150B.%(ext)s', '--print', 'after_move:BKF %(filepath)j', watchUrl(id)], {
+    '-P', folder, '-o', filename, '--print', 'after_move:BKF %(filepath)j', watchUrl(id)], {
     timeout: 0,
     onLine: (l) => {
       if (l.startsWith('BKP ')) { const pct = parseFloat(l.slice(4)); if (isFinite(pct)) notify({ kind: 'save', id, pct: Math.min(99, Math.floor(pct)) }); }
-      else if (l.startsWith('BKF ')) { const v = l.slice(4).trim(); try { file = JSON.parse(v); } catch { file = v; } }
+      else if (l.startsWith('BKF ')) {
+        try { const reported = JSON.parse(l.slice(4)); if (typeof reported === 'string') file = reported; } catch {}
+      }
     },
   });
-  if (!file || !exists(file)) file = await newestSoundIn(folder, started) || file;   // safety net: the file that was just saved
-  if (!file || !exists(file)) { notify({ kind: 'save', id, error: true }); return { error: explain(r.err || r.out) }; }
-  c.ytSaved = { ...(c.ytSaved || {}), [id]: file };
+  if (r.code !== 0 || !file || !exists(file)) {
+    notify({ kind: 'save', id, error: true });
+    return { error: r.code !== 0 ? explain(r.err || r.out) : 'Could not identify the saved audio file' };
+  }
+  c.ytSaved = { ...(c.ytSaved || {}), [key]: file };
   saveConfig();
   notify({ kind: 'save', id, pct: 100, done: true });
   return { file };
-}
-
-// the newest sound file saved in the folder since `since` (in case the tool's message about it was unreadable)
-async function newestSoundIn(folder, since) {
-  try {
-    let best = null;
-    for (const f of await fsp.readdir(folder)) {
-      if (!/\.(mp3|m4a|opus|ogg|webm|aac)$/i.test(f)) continue;
-      const p = path.join(folder, f);
-      const st = await fsp.stat(p);
-      if (st.mtimeMs >= since - 3000 && (!best || st.mtimeMs > best.t)) best = { p, t: st.mtimeMs };
-    }
-    return best ? best.p : '';
-  } catch { return ''; }
 }
 
 // ---------- the tool's version and updates ----------

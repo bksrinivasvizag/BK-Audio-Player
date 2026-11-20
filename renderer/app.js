@@ -57,6 +57,9 @@ const ICONS = {
   chev: '<path d="M9 6l6 6-6 6" stroke-width="2.5"/>',
   playSmall: '<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>',
   reveal: '<path d="M14 3h7v7"/><path d="M10 14 21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/>',
+  video: '<rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 10.5 21.5 7v10l-6-3.5z"/>',
+  yt: '<rect x="2" y="5" width="20" height="14" rx="4"/><path d="M10 9v6l5.2-3z" fill="currentColor" stroke="none"/>',
+  download: '<path d="M12 4v11M7 10l5 5 5-5"/><path d="M5 20h14"/>',
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
 const icon = (name) => `<i data-icon="${name}">${svg(name)}</i>`;
@@ -111,8 +114,32 @@ const S = {
   cueDeviceId: 'default', cueVolume: 80,
   layout: { leftPct: 38, leftPctStacked: 45, foldersPct: 45 },
   shuffleHistory: [],
+  mediaFilter: 'all',    // song list: all | songs | videos
+  ytInfo: {},            // YouTube video id -> { t: title, c: channel, d: seconds } (so titles show at once)
+  ytAddLib: true,        // add the YouTube save folder to the library
 };
 const durations = new Map(); // path -> seconds
+
+// ---- video files & YouTube: only their sound is played ----
+const VIDEO_EXTS = new Set(['MP4', 'M4V', 'MOV', 'MKV', 'AVI', 'WMV', 'FLV', 'MPG', 'MPEG']);
+const isYt = (t) => !!(t && t.yt);
+const isVideo = (t) => !!t && !t.yt && (t.video === true || (t.video === undefined && VIDEO_EXTS.has(t.ext)));
+const viaConverter = new Set();   // songs the built-in player can't open: their sound goes through the converter too
+function playUrl(t) {
+  if (t.yt) return 'apmedia://local/sound.wav?yt=' + encodeURIComponent(t.yt);
+  if (isVideo(t) || viaConverter.has(t.path)) return 'apmedia://local/sound.wav?p=' + encodeURIComponent(t.path);
+  return t.url;
+}
+function setSource(el, t) {
+  const u = playUrl(t);
+  el.crossOrigin = u.startsWith('apmedia:') ? 'anonymous' : null;   // lets the sound go through the loudness / sound-card chain
+  el.src = u;
+}
+function mediaMark(t) {
+  if (isYt(t)) return `<i class="mmark yt" title="YouTube — only the sound plays">${svg('yt')}</i>`;
+  if (isVideo(t)) return `<i class="mmark vid" title="Video file — only the sound plays">${svg('video')}</i>`;
+  return '';
+}
 let favSet = new Set();       // favourite paths
 const audio = new Audio();
 audio.preload = 'auto';
@@ -128,6 +155,7 @@ function saveNow() {
     outputDeviceId: S.outputDeviceId, fadeLen: S.fadeLen, expanded: [...S.expanded],
     favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed, timeMode: S.timeMode, textSize: S.textSize, stopEach: S.stopEach, transition: S.transition, leveling: S.leveling, miniMinimize: S.miniMinimize, miniBounds: S.miniBounds, show: S.show, uiZoom: S.uiZoom, settingsBounds: S.settingsBounds,
     cueDeviceId: S.cueDeviceId, cueVolume: S.cueVolume, globalShortcuts: S.globalShortcuts, layout: S.layout,
+    mediaFilter: S.mediaFilter, ytInfo: S.ytInfo, ytAddLib: S.ytAddLib,
   });
 }
 const save = debounce(saveNow, 300);
@@ -351,16 +379,20 @@ let results = [];
 function computeResults() {
   const q = $('#searchInput').value.trim().toLowerCase();
   const terms = q.split(/\s+/).filter(Boolean);
-  const matches = (t) => !terms.length || terms.every(w => (t.name + ' ' + t.rel + ' ' + t.rootName + ' ' + t.ext).toLowerCase().includes(w));
-  if (S.scope?.coll) return rankResults(collTracks(S.scope.coll).filter(matches), q, terms);
+  const kind = (t) => (isVideo(t) ? ' video' : isYt(t) ? ' youtube' : '');
+  const matches = (t) => !terms.length || terms.every(w => (t.name + ' ' + t.rel + ' ' + t.rootName + ' ' + t.ext + kind(t)).toLowerCase().includes(w));
+  const mf = mediaFilterOn() ? S.mediaFilter : 'all';
+  const fits = (t) => mf === 'all' || (mf === 'videos' ? isVideo(t) : !isVideo(t));
+  if (S.scope?.coll) return rankResults(collTracks(S.scope.coll).filter(t => fits(t) && matches(t)), q, terms);
   const out = [];
   for (const f of S.folders) {
     if (!f.enabled || (S.scope && S.scope.root !== f.path)) continue;
     const sk = S.scope?.key || '';
     for (const t of f.tracks) {
+      if (mf !== 'all' && !fits(t)) continue;
       if (sk) { const rk = relKey(t); if (rk !== sk && !rk.startsWith(sk + '/')) continue; }
       if (terms.length) {
-        const hay = (t.name + ' ' + t.rel + ' ' + t.rootName + ' ' + t.ext).toLowerCase();
+        const hay = (t.name + ' ' + t.rel + ' ' + t.rootName + ' ' + t.ext + kind(t)).toLowerCase();
         if (!terms.every(w => hay.includes(w))) continue;
       }
       out.push(t);
@@ -421,7 +453,9 @@ function renderResults() {
   const scopeF = S.scope && S.folders.find(f => f.path === S.scope.root);
   const scopeName = scopeF ? [folderName(scopeF.path), ...S.scope.key.split('/').filter(Boolean)].join(' › ') : '';
   const collName = { fav: 'Favourites', recent: 'Recently played', most: 'Most played' }[S.scope?.coll];
-  $('#resultsTitle').innerHTML = (collName ? `${collName} (${results.length})` : q ? `Results (${results.length})` : `Songs (${results.length})`) +
+  showMediaFilter();
+  const noun = mediaFilterOn() && S.mediaFilter === 'videos' ? 'Videos' : 'Songs';
+  $('#resultsTitle').innerHTML = (collName ? `${collName} (${results.length})` : q ? `Results (${results.length})` : `${noun} (${results.length})`) +
     (scopeF ? `<span class="scope-chip" id="scopeChip" title="Show all folders">in ${esc(scopeName)} ✕</span>` : '') +
     (collName ? `<span class="scope-chip" id="scopeChip" title="Back to all folders">✕</span>` : '');
   $('#searchInput').placeholder = `Search ${total} song${total === 1 ? '' : 's'} in selected folders…`;
@@ -434,7 +468,7 @@ function renderResults() {
   const shown = results.slice(0, RESULT_LIMIT);
   el.innerHTML = shown.map((t, i) => `
     <div class="row res" data-i="${i}" draggable="true" title="${esc(t.path)}\nDouble-click to add to the end of the queue · drag to the queue">
-      <div class="t"><div>${markName(t.name)}${favMark(t)}</div><div class="sub">${esc(t.rootName)}${t.rel ? ' › ' + esc(relShow(t)) : ''}${extraInfo(t)}</div></div>
+      <div class="t"><div>${mediaMark(t)}${markName(t.name)}${favMark(t)}</div><div class="sub">${esc(t.rootName)}${t.rel ? ' › ' + esc(relShow(t)) : ''}${extraInfo(t)}</div></div>
       <span class="fmt">${esc(t.ext)}</span>
       <span class="acts">
         <button class="icon-btn" data-act="cue" title="Pre-listen (headphones)">${icon('headphones')}</button>
@@ -507,11 +541,12 @@ function renderQueue() {
     return `
     <div class="row q ${cur ? 'cur' : ''} ${i === S.selected ? 'sel' : ''} ${S.current > i && !S.shuffle ? 'played' : ''}" data-i="${i}" draggable="true" title="${esc(t.path)}">
       <span class="grip">${icon('grip')}</span>${lead}
-      <div class="t"><div>${esc(t.name)}${favMark(t)}</div><div class="sub">${esc(t.rootName)}${t.rel ? ' › ' + esc(relShow(t)) : ''}</div></div>
+      <div class="t"><div>${mediaMark(t)}${esc(t.name || 'YouTube video')}${favMark(t)}</div><div class="sub">${queueSub(t)}</div></div>
       ${studio ? `<span class="fmt">${esc(t.ext)}</span>` : ''}
       <span class="acts">
         <button class="icon-btn" data-act="cue" title="Pre-listen (headphones)">${icon('headphones')}</button>
-        <button class="icon-btn" data-act="reveal" title="Show in ${isMac ? 'Finder' : 'Explorer'}">${icon('reveal')}</button>
+        ${isYt(t) ? `<button class="icon-btn" data-act="ytsave" title="Save the sound as MP3">${icon('download')}</button>`
+          : `<button class="icon-btn" data-act="reveal" title="Show in ${isMac ? 'Finder' : 'Explorer'}">${icon('reveal')}</button>`}
         <button class="icon-btn" data-act="remove" title="Remove from queue">${icon('x')}</button>
       </span>
       <span class="dur">${d ? fmtTime(d) : ''}</span>
@@ -524,6 +559,7 @@ $('#queueList').addEventListener('click', (e) => {
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'remove') return removeFromQueue(i);
   if (act === 'reveal') return api.reveal(S.queue[i].path);
+  if (act === 'ytsave') return saveYouTube([S.queue[i]]);
   if (act === 'cue') return prelisten(S.queue[i]);
   // update the selection without redrawing the list (a redraw would swallow double-clicks)
   S.selected = i;
@@ -603,7 +639,7 @@ const probe = new Audio(); probe.preload = 'metadata'; probe.muted = true;
 let probing = false;
 function probeDurations() {
   if (probing) return;
-  const t = S.queue.find(t => !durations.has(t.path));
+  const t = S.queue.find(t => !durations.has(t.path) && !t.yt);   // YouTube lengths come with the title
   if (!t) return;
   probing = true;
   let done = false;
@@ -612,9 +648,11 @@ function probeDurations() {
     durations.set(t.path, isFinite(d) ? d : 0);
     probing = false; renderQueueDebounced(); setTimeout(probeDurations, 0);
   };
+  const viaInfo = () => api.mediaInfo(t.path).then(i => finish(i && i.audio ? i.duration : 0), () => finish(0));
+  if (isVideo(t) || viaConverter.has(t.path)) { setTimeout(() => finish(0), 30000); viaInfo(); return; }
   probe.onloadedmetadata = () => finish(probe.duration);
-  probe.onerror = () => finish(0);
-  setTimeout(() => finish(0), 6000);
+  probe.onerror = () => { if (done) return; viaInfo(); };       // a format the built-in player doesn't know
+  setTimeout(() => finish(0), 8000);
   probe.src = t.url;
 }
 const renderQueueDebounced = debounce(renderQueue, 150);
@@ -627,7 +665,8 @@ async function playIndex(i, { autoplay = true, startAt = 0, auto = false } = {})
   S.current = i;
   const t = S.queue[i];
   counted = false;
-  audio.src = t.url;
+  setSource(audio, t);
+  if (t.yt) ytWaitHint(t);
   audio.defaultPlaybackRate = audio.playbackRate = S.speed;
   audio.loop = S.loopMode === 'one' && S.sleep?.mode !== 'end';
   const resumeAt = !startAt && S.resumeLong ? (S.resume[t.path] || 0) : 0;
@@ -639,7 +678,7 @@ async function playIndex(i, { autoplay = true, startAt = 0, auto = false } = {})
   renderQueue();
   scrollCurrentIntoView();
   if (autoplay) {
-    try { await audio.play(); } catch (err) { if (err.name !== 'AbortError') { toast(`Can't play “${t.name}”`); } }
+    try { await audio.play(); } catch (err) { if (err.name !== 'AbortError' && !t.yt) { toast(`Can't play “${t.name}”`); } }   // YouTube problems are explained by ytPlayError
   }
   save();
 }
@@ -709,6 +748,12 @@ let errorRun = 0;
 audio.addEventListener('playing', () => { errorRun = 0; });
 audio.addEventListener('error', () => {
   if (S.current < 0 || !audio.src) return;
+  const t = S.queue[S.current];
+  // a song in a format the built-in player can't open: try once more through the converter
+  if (t && !t.yt && !isVideo(t) && !viaConverter.has(t.path) && audio.error && audio.error.code >= 3) {
+    viaConverter.add(t.path); playIndex(S.current); return;
+  }
+  if (t && t.yt) { ytPlayError(t); return; }
   errorRun++;
   if (errorRun >= S.queue.length) { toast("Couldn't play any song in the queue"); errorRun = 0; return; }
   toast(`Couldn't play “${S.queue[S.current]?.name}” — skipping`);
@@ -807,7 +852,7 @@ seek.addEventListener('change', () => {
 
 function showNowPlaying() {
   const t = S.queue[S.current];
-  $('#npTitle').textContent = t ? t.name : 'Nothing playing';
+  $('#npTitle').innerHTML = t ? mediaMark(t) + esc(t.name || 'YouTube video') : 'Nothing playing';
   $('#npSub').textContent = t ? t.rootName + (t.rel ? ' › ' + relShow(t) : '') : 'Add songs from the left to start';
   $('#npFmt').textContent = t ? t.ext : '';
   updateFavBtn();
@@ -980,15 +1025,16 @@ async function savePlaylist() {
   const name = $('#plName').value.trim();
   if (!name) return toast('Type a name for the playlist');
   if (!S.queue.length) return toast('The queue is empty');
-  await api.playlists.save(name, S.queue.map(t => t.path));
+  await api.playlists.save(name, plItems(S.queue));
   $('#plName').value = ''; renderPlaylists(); toast(`Saved playlist “${name}”`);
 }
 $('#plSaveBtn').onclick = savePlaylist;
 $('#plName').addEventListener('keydown', (e) => { if (e.key === 'Enter') savePlaylist(); });
 function loadTracks(tracks, replace, missing, label) {
+  tracks = tracks.map(ytFill);
   if (replace) { stop(true); S.queue = []; S.current = -1; S.selected = -1; showNowPlaying(); }
   S.queue.push(...tracks);
-  renderQueue(); probeDurations(); save();
+  renderQueue(); probeDurations(); save(); ytFetchMissing();
   toast(`${replace ? 'Loaded' : 'Appended'} “${label}” — ${tracks.length} songs${missing ? ` (${missing} missing)` : ''}`);
 }
 $('#plList').addEventListener('click', async (e) => {
@@ -999,7 +1045,7 @@ $('#plList').addEventListener('click', async (e) => {
   if (act === 'export') {
     const r = await api.playlists.load(name);
     if (!r.tracks.length) return toast('That playlist has no songs that can be found');
-    const file = await api.playlists.exportM3U(r.tracks.map(t => t.path), name);
+    const file = await api.playlists.exportM3U(plItems(r.tracks.map(ytFill)), name);
     if (file) toast(`Saved “${name}” to ${file}`);
     return;
   }
@@ -1013,7 +1059,7 @@ $('#m3uImportBtn').onclick = async () => {
 };
 $('#m3uExportBtn').onclick = async () => {
   if (!S.queue.length) return toast('The queue is empty');
-  const file = await api.playlists.exportM3U(S.queue.map(t => t.path), $('#plName').value.trim() || 'Queue');
+  const file = await api.playlists.exportM3U(plItems(S.queue), $('#plName').value.trim() || 'Queue');
   if (file) toast(`Queue saved to ${file}`);
 };
 $('#plFolderChoose').onclick = async () => {
@@ -1208,7 +1254,7 @@ $('#cueSelect').addEventListener('change', (e) => setCueOutput(e.target.value));
 function prelisten(t) {
   if (!t) return;
   cueTrack = t;
-  cue.src = t.url;
+  setSource(cue, t);
   cue.play().catch(() => toast(`Can't pre-listen “${t.name}”`));
   $('#cueName').textContent = t.name;
   $('#cueRow').hidden = false;
@@ -1300,7 +1346,8 @@ qList.addEventListener('contextmenu', (e) => {
     '-',
     { label: 'Pre-listen', icon: 'headphones', action: () => prelisten(t) },
     favItem(t),
-    { label: revealLabel, icon: 'reveal', action: () => api.reveal(t.path) },
+    ...mediaMenu(t),
+    !isYt(t) && { label: revealLabel, icon: 'reveal', action: () => api.reveal(t.path) },
     '-',
     { label: 'Remove from queue', icon: 'x', danger: true, action: () => removeFromQueue(i) },
   ]);
@@ -1316,7 +1363,8 @@ $('#resultsList').addEventListener('contextmenu', (e) => {
     '-',
     { label: 'Pre-listen', icon: 'headphones', action: () => prelisten(t) },
     favItem(t),
-    { label: revealLabel, icon: 'reveal', action: () => api.reveal(t.path) },
+    ...mediaMenu(t),
+    !isYt(t) && { label: revealLabel, icon: 'reveal', action: () => api.reveal(t.path) },
     c === 'recent' && '-',
     c === 'recent' && { label: 'Remove from history', icon: 'x', danger: true, action: () => { S.recent = S.recent.filter(r => r.track.path !== t.path); refreshLists(); save(); } },
     c === 'most' && '-',
@@ -1398,8 +1446,8 @@ $('#uiZoom').addEventListener('change', (e) => { S.uiZoom = e.target.value; appl
 // every part of the window that can be hidden
 const SHOW_ITEMS = [
   ['Library list', [['fav', 'Favourites'], ['recent', 'Recently played'], ['most', 'Most played'], ['addAll', '“Add all” button'], ['rescan', 'Rescan button']]],
-  ['Songs', [['sub', 'Folder name under each song'], ['fmt', 'Format tags (MP3, FLAC…)'], ['dur', 'Song lengths in the queue'], ['acts', 'Quick buttons on hover'], ['cueBtn', 'Pre-listen buttons']]],
-  ['Queue', [['queueTools', 'Save / playlists / clear buttons'], ['queueMore', 'Queue tools (⋯) button']]],
+  ['Songs', [['mediaFilter', 'All / Songs / Videos filter'], ['sub', 'Folder name under each song'], ['fmt', 'Format tags (MP3, FLAC…)'], ['dur', 'Song lengths in the queue'], ['acts', 'Quick buttons on hover'], ['cueBtn', 'Pre-listen buttons']]],
+  ['Queue', [['ytBtn', 'YouTube button'], ['queueTools', 'Save / playlists / clear buttons'], ['queueMore', 'Queue tools (⋯) button']]],
   ['Player', [['art', 'Album art'], ['favBtn', 'Favourite (♡) button'], ['times', 'Time counters'], ['shuffle', 'Shuffle'], ['loopAll', 'Loop all'], ['loopOne', 'Loop one'],
               ['stop', 'Stop'], ['fade', 'Fade out'], ['stopEachBtn', 'Stop after each song'], ['volume', 'Volume'], ['output', 'Sound output'], ['speed', 'Speed'], ['sleep', 'Sleep timer']]],
   ['Panel divider', [['splitArrow', 'Arrow between the library and the queue']]],
@@ -1431,7 +1479,7 @@ buildShowChecks();
 // right-click a control → "Hide"
 const HIDE_TARGETS = [['.theme-pick', 'themePick'], ['#addAllBtn', 'addAll'], ['#rescanBtn', 'rescan'], ['.queue-pane .q-tools', 'queueTools'],
   ['.art', 'art'], ['#favBtn', 'favBtn'], ['.seek-row .time', 'times'], ['#shuffleBtn', 'shuffle'], ['#loopAllBtn', 'loopAll'], ['#loopOneBtn', 'loopOne'],
-  ['#stopBtn', 'stop'], ['#fadeBtn', 'fade'], ['#stopEachBtn', 'stopEachBtn'], ['#queueMoreBtn', 'queueMore'], ['#miniBtn', 'miniBtn'], ['#libBtn', 'libBtn'], ['#splitArrow', 'splitArrow'], ['.vol-g', 'volume'], ['.out-dev', 'output'], ['#speedMini', 'speed'], ['#sleepMini', 'sleep']];
+  ['#stopBtn', 'stop'], ['#fadeBtn', 'fade'], ['#stopEachBtn', 'stopEachBtn'], ['#queueMoreBtn', 'queueMore'], ['#ytBtn', 'ytBtn'], ['#mediaFilter', 'mediaFilter'], ['#miniBtn', 'miniBtn'], ['#libBtn', 'libBtn'], ['#splitArrow', 'splitArrow'], ['.vol-g', 'volume'], ['.out-dev', 'output'], ['#speedMini', 'speed'], ['#sleepMini', 'sleep']];
 const showLabel = (k) => SHOW_ITEMS.flatMap(g => g[1]).find(([kk]) => kk === k)?.[1] || k;
 function hidePart(k) {
   S.show[k] = false; applyShow(); renderFolders(); renderResults(); save();
@@ -1496,7 +1544,7 @@ function settingsClosed() {
   settingsWin = null;
 }
 function openSettings() {
-  refreshDevices();
+  refreshDevices(); refreshYtSettings();
   if (settingsWin && !settingsWin.closed) { settingsWin.focus(); return; }
   const b = S.settingsBounds || {};
   const w = b.w || 560, h = b.h || Math.min(780, screen.availHeight - 40);
@@ -1568,7 +1616,7 @@ function updateTopBar() {
   const el = $('#tbNow'), brand = $('#tbBrand');
   if (!el) return;
   if (!t) { el.textContent = 'BK Audio Player'; el.title = ''; brand.className = 'brand idle'; return; }
-  const file = t.path.split(/[\\/]/).pop();
+  const file = t.yt ? (t.name || 'YouTube video') + ' (YouTube)' : t.path.split(/[\\/]/).pop();
   el.textContent = file;
   el.title = t.path;
   brand.className = 'brand' + (audio.paused ? ' paused' : '');
@@ -1671,6 +1719,9 @@ const queueTools = () => [
   { label: 'Sort by folder', icon: 'folder', action: () => reorderQueue(q => q.sort((a, b) => coll.compare(a.rootName + '/' + a.rel, b.rootName + '/' + b.rel) || coll.compare(a.name, b.name)), 'Queue sorted by folder') },
   { label: 'Reverse the order', icon: 'reverse', action: () => reorderQueue(q => q.reverse(), 'Queue order reversed') },
   '-',
+  { label: 'Add YouTube links…', icon: 'yt', action: () => openYouTubeBox() },
+  S.queue.some(isYt) && { label: `Save YouTube sound as MP3 (${S.queue.filter(isYt).length})`, icon: 'download', action: () => saveYouTube(S.queue.filter(isYt)) },
+  '-',
   { label: 'Clear the queue', icon: 'trash', danger: true, action: () => $('#clearBtn').click() },
 ];
 $('#queueMoreBtn').onclick = (e) => {
@@ -1738,7 +1789,7 @@ function updateMini(full) {
   if (!miniWin || miniWin.closed) return;
   const t = S.queue[S.current];
   if (full) {
-    miniEl('mTitle').textContent = t ? t.name : 'Nothing playing';
+    miniEl('mTitle').innerHTML = t ? mediaMark(t) + esc(t.name || 'YouTube video') : 'Nothing playing';
     miniEl('mTitle').title = t ? t.path : '';
     syncMiniTheme();
   }
@@ -1925,7 +1976,7 @@ document.addEventListener('contextmenu', (e) => {
 //   left box  → folders are added to the library, audio files go to the end of the queue
 //   right box → audio files (and the songs inside dropped folders) go into the queue where you drop them
 let dragDepth = 0;
-const isExternal = (e) => !drag && [...(e.dataTransfer?.types || [])].includes('Files');
+const isExternal = (e) => !drag && [...(e.dataTransfer?.types || [])].some(t => t === 'Files' || t === 'text/uri-list' || t === 'text/plain');
 const dropZoneOf = (e) => (e.target.closest?.('#rightBox') ? 'queue' : 'library');
 function markDropZone(zone) {
   const L = $('#leftBox'), R = $('#rightBox');
@@ -1957,7 +2008,12 @@ window.addEventListener('drop', async (e) => {
   const at = zone === 'queue' && e.target.closest('#queueList') ? dropIndex(e) : S.queue.length;
   markDropZone(null); clearDropMarks();
   const paths = [...e.dataTransfer.files].map(f => api.pathForFile(f)).filter(Boolean);
-  if (!paths.length) return;
+  if (!paths.length) {        // a link dragged from the browser
+    const links = parseYouTube((e.dataTransfer.getData('text/uri-list') || '') + '\n' + (e.dataTransfer.getData('text/plain') || ''));
+    if (links.length) addYouTube(links, { at: zone === 'queue' ? Math.min(at, S.queue.length) : S.queue.length });
+    else toast('Drop YouTube links, music files or folders here');
+    return;
+  }
   const { folders, tracks } = await api.classifyPaths(paths);
   if (zone === 'library') {
     if (folders.length) addFolders(folders);
@@ -1995,6 +2051,10 @@ const appReady = (async function init() {
   setStopEach(!!cfg.stopEach); setTransition(cfg.transition || 'none');
   S.miniMinimize = cfg.miniMinimize !== false; $('#miniMinSet').checked = S.miniMinimize; S.miniBounds = cfg.miniBounds || null;
   S.settingsBounds = cfg.settingsBounds || null;
+  S.mediaFilter = ['all', 'songs', 'videos'].includes(cfg.mediaFilter) ? cfg.mediaFilter : 'all';
+  S.ytInfo = cfg.ytInfo && typeof cfg.ytInfo === 'object' ? cfg.ytInfo : {};
+  S.ytAddLib = cfg.ytAddLib !== false;
+  for (const [id, i] of Object.entries(S.ytInfo)) if (i && i.d) durations.set(ytWatch(id), i.d);
   await computeAutoZoom(); applyZoom(false);
   setSpeed(cfg.speed || 1, false);
   applyShow();
@@ -2016,8 +2076,8 @@ const appReady = (async function init() {
   syncWatchers();
 
   if (cfg.queue?.length) {
-    S.queue = await api.tracksFromPaths(cfg.queue);
-    renderQueue(); probeDurations();
+    S.queue = (await api.tracksFromPaths(cfg.queue)).map(ytFill);
+    renderQueue(); probeDurations(); ytFetchMissing();
     const cur = cfg.current >= 0 ? S.queue.findIndex(t => t.path === cfg.queue[cfg.current]) : -1;
     if (cur >= 0) playIndex(cur, { autoplay: false, startAt: cfg.position || 0 });
   } else renderQueue();
@@ -2028,3 +2088,269 @@ const appReady = (async function init() {
   if (S.cueDeviceId !== 'default') await setCueOutput(S.cueDeviceId, false);
 })();
 window.addEventListener('beforeunload', () => { rememberPosition(); saveNow(); });   // save right away when closing
+
+// ================= VIDEO FILES & YOUTUBE (sound only) =================
+// ---- song list filter: All / Songs / Videos (shown only when the library has videos) ----
+function mediaFilterOn() {
+  if (S.scope?.coll) return collTracks(S.scope.coll).some(isVideo);
+  return S.folders.some(f => f.enabled && f.tracks.some(isVideo));
+}
+function showMediaFilter() {
+  const el = $('#mediaFilter'); if (!el) return;
+  el.hidden = !mediaFilterOn();
+  el.querySelectorAll('[data-mf]').forEach(b => b.classList.toggle('on', b.dataset.mf === S.mediaFilter));
+}
+$('#mediaFilter').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mf]'); if (!b) return;
+  S.mediaFilter = b.dataset.mf; renderResults(); save();
+});
+
+// ---- right-click items for videos and YouTube ----
+function mediaMenu(t) {
+  if (isYt(t)) return [
+    { label: 'Save sound as MP3', icon: 'download', action: () => saveYouTube([t]) },
+    { label: 'Open on YouTube', icon: 'yt', action: () => api.yt.openPage(t.yt) },
+  ];
+  if (isVideo(t)) return [{ label: 'Open video', icon: 'video', action: async () => { if (!(await api.openVideo(t.path))) toast('Couldn\'t open the video'); } }];
+  return [];
+}
+
+// ---- YouTube tracks ----
+function ytWatch(id) { return 'https://www.youtube.com/watch?v=' + id; }
+function ytTrackOf(id) {
+  const i = S.ytInfo[id] || {};
+  return { path: ytWatch(id), url: ytWatch(id), yt: id, name: i.t || '', ext: 'YT', root: 'YouTube', rootName: 'YouTube', rel: i.c || '' };
+}
+function ytFill(t) {
+  if (!isYt(t)) return t;
+  const i = S.ytInfo[t.yt];
+  if (i) { if (!t.name) t.name = i.t || ''; if (!t.rel) t.rel = i.c || ''; }
+  return t;
+}
+function rememberYt(v) {
+  if (!v || !v.id) return;
+  delete S.ytInfo[v.id];
+  S.ytInfo[v.id] = { t: v.title || '', c: v.channel || '', d: v.duration || 0 };
+  if (v.duration) durations.set(ytWatch(v.id), v.duration);
+  const keys = Object.keys(S.ytInfo);
+  for (let k = 0; k < keys.length - 1000; k++) delete S.ytInfo[keys[k]];   // keep the newest 1000
+}
+const plItems = (list) => list.map(t => (isYt(t) ? { path: t.path, name: t.name } : t.path));
+
+// what the second line of a YouTube row says: channel, loading, saving %, problems
+const ytState = new Map();   // id -> { saving: pct } | { error: text }
+function queueSub(t) {
+  if (!isYt(t)) return esc(t.rootName) + (t.rel ? ' › ' + esc(relShow(t)) : '');
+  const st = ytState.get(t.yt);
+  if (st && st.saving !== undefined) return `YouTube · saving MP3 ${st.saving}%`;
+  if (st && st.error) return `YouTube · <span class="yt-err">${esc(st.error)}</span>`;
+  if (!t.name) return 'YouTube · getting the title…';
+  return 'YouTube' + (t.rel ? ' · ' + esc(t.rel) : '');
+}
+function setYtState(id, st) {
+  if (st) ytState.set(id, st); else ytState.delete(id);
+  // update just those rows (redrawing the whole queue would swallow clicks while downloads report progress)
+  qList.querySelectorAll('.q').forEach(row => {
+    const t = S.queue[+row.dataset.i];
+    if (t && t.yt === id) { const sub = row.querySelector('.sub'); if (sub) sub.innerHTML = queueSub(t); }
+  });
+}
+function applyYtInfo(id) {
+  let touched = false;
+  for (const t of S.queue) if (t.yt === id) { ytFill(Object.assign(t, { name: '', rel: '' })); touched = true; }
+  if (!touched) return;
+  renderQueueDebounced();
+  if (S.queue[S.current]?.yt === id) { showNowPlaying(); updateMini?.(true); }
+}
+
+// titles (and lengths) of YouTube videos that don't have one yet — two at a time
+const ytWaiting = [], ytAsked = new Set();
+let ytFetchRunning = 0;
+function ytFetchMissing() {
+  for (const t of S.queue) {
+    if (!isYt(t) || S.ytInfo[t.yt] || ytAsked.has(t.yt) || ytState.get(t.yt)?.error) continue;
+    ytAsked.add(t.yt); ytWaiting.push(t.yt);
+  }
+  while (ytFetchRunning < 2 && ytWaiting.length) {
+    const id = ytWaiting.shift();
+    ytFetchRunning++;
+    api.yt.video(id).then((r) => {
+      const v = r && r.items && r.items[0];
+      if (v) { rememberYt(v); applyYtInfo(id); save(); if (v.live) setYtState(id, { error: 'live stream — can\'t be played' }); }
+      else setYtState(id, { error: (r && r.error) || 'not available' });
+    }, () => setYtState(id, { error: 'not available' })).finally(() => { ytAsked.delete(id); ytFetchRunning--; ytFetchMissing(); });
+  }
+}
+
+// ---- links: watch / youtu.be / shorts / live / embed links, and playlist pages ----
+function parseYouTube(text) {
+  const out = [], seen = new Set();
+  const found = String(text || '').match(/(?:https?:\/\/)?(?:[\w-]+\.)?(?:youtube(?:-nocookie)?\.com|youtu\.be)\/[^\s"'<>]+/gi) || [];
+  for (let raw of found) {
+    if (!/^https?:/i.test(raw)) raw = 'https://' + raw;
+    let u; try { u = new URL(raw); } catch { continue; }
+    const host = u.hostname.replace(/^(www|m|music)\./i, '').toLowerCase();
+    let it = null;
+    if (host === 'youtu.be') { const id = u.pathname.slice(1, 12); if (/^[\w-]{11}$/.test(id)) it = { kind: 'video', id }; }
+    else {
+      const v = u.searchParams.get('v'), list = u.searchParams.get('list');
+      const pm = u.pathname.match(/^\/(?:shorts|live|embed|v)\/([\w-]{11})/);
+      if (v && /^[\w-]{11}$/.test(v)) it = { kind: 'video', id: v };               // a video (even if opened from a playlist)
+      else if (pm) it = { kind: 'video', id: pm[1] };
+      else if (list && /^\/playlist/i.test(u.pathname) && /^[\w-]+$/.test(list)) it = { kind: 'list', id: list };
+    }
+    if (it && !seen.has(it.kind + it.id)) { seen.add(it.kind + it.id); out.push(it); }
+  }
+  return out;
+}
+
+// ---- adding links to the queue ----
+async function addYouTube(items, opts = {}) {
+  if (!items || !items.length) { toast('No YouTube links found'); return; }
+  let at = Math.min(opts.at ?? S.queue.length, S.queue.length);
+  const added = [];
+  const insert = (tracks) => {
+    if (!tracks.length) return;
+    S.queue.splice(at, 0, ...tracks);
+    if (S.current >= at && S.current !== -1) S.current += tracks.length;
+    at += tracks.length; added.push(...tracks);
+    renderQueue(); save();
+  };
+  for (const it of items) {
+    if (it.kind === 'video') { insert([ytTrackOf(it.id)]); continue; }
+    toast('Reading the YouTube playlist…');
+    const r = await api.yt.playlist(it.id);
+    const list = (r.items || []).filter(v => !v.unavailable && !v.live);
+    if (!list.length) { toast(`Couldn't read the playlist: ${r.error || 'it has no videos'}`); continue; }
+    list.forEach(rememberYt);
+    insert(list.map(v => ytTrackOf(v.id)));
+    if (items.length > 1) toast(`Added ${list.length} videos from a playlist`);
+  }
+  if (!added.length) return;
+  ytFetchMissing();
+  toast(added.length === 1 ? (opts.play ? 'Starting the YouTube video…' : 'Added a YouTube video to the queue') : `Added ${added.length} YouTube videos to the queue`);
+  if (opts.play) playIndex(S.queue.indexOf(added[0]));
+  if (opts.save) saveYouTube(added);
+}
+
+// ---- the YouTube box (button above the queue) ----
+function openYouTubeBox() { openModal('#ytModal'); ytCount(); setTimeout(() => $('#ytLinks').focus(), 50); }
+function ytCount() {
+  const l = parseYouTube($('#ytLinks').value);
+  const v = l.filter(x => x.kind === 'video').length, p = l.length - v;
+  $('#ytFound').textContent = !l.length ? 'Paste one or more links — one per line.' :
+    [v && `${v} video${v > 1 ? 's' : ''}`, p && `${p} playlist${p > 1 ? 's' : ''}`].filter(Boolean).join(' + ') + ' found';
+}
+function ytGo(play) {
+  const links = parseYouTube($('#ytLinks').value);
+  if (!links.length) { toast('Paste YouTube links first (one per line)'); return; }
+  const saveToo = $('#ytSaveToo').checked;
+  closeModals(); $('#ytLinks').value = '';
+  addYouTube(links, { play, save: saveToo });
+}
+$('#ytBtn').onclick = openYouTubeBox;
+$('#ytLinks').addEventListener('input', ytCount);
+$('#ytAddBtn').onclick = () => ytGo(false);
+$('#ytPlayBtn').onclick = () => ytGo(true);
+$('#ytLinks').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) ytGo(false); });
+
+// ---- Ctrl+V anywhere in the player (not while typing in a box) ----
+let pasteSeen = 0;
+document.addEventListener('paste', (e) => {
+  if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  pasteSeen = Date.now();
+  const links = parseYouTube(e.clipboardData?.getData('text') || '');
+  if (!links.length) return;
+  e.preventDefault();
+  addYouTube(links);
+});
+document.addEventListener('keydown', (e) => {
+  if (!((isMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'v')) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  const t0 = Date.now();
+  // some systems send no paste event outside text boxes: read the clipboard ourselves then
+  setTimeout(async () => {
+    if (pasteSeen >= t0) return;
+    try { const links = parseYouTube(await navigator.clipboard.readText()); if (links.length) addYouTube(links); } catch {}
+  }, 150);
+});
+
+// ---- playing ----
+let ytHintTimer = null;
+function ytWaitHint(t) {
+  clearTimeout(ytHintTimer);
+  ytHintTimer = setTimeout(() => {
+    if (S.queue[S.current] === t && audio.readyState < 2 && !audio.error) toast('Getting the sound from YouTube…');
+  }, 1500);
+}
+audio.addEventListener('playing', () => { const t = S.queue[S.current]; if (t && t.yt) { t._retried = false; if (ytState.get(t.yt)?.error) setYtState(t.yt, null); } });
+async function ytPlayError(t) {
+  errorRun++;
+  const r = await api.yt.prepare(t.yt);
+  if (S.queue[S.current] !== t) return;                       // moved on meanwhile
+  if (r && r.ok && !t._retried) { t._retried = true; playIndex(S.current); return; }   // the address had run out: once more
+  const why = (r && r.error) || 'YouTube did not answer';
+  setYtState(t.yt, { error: why });
+  if (errorRun >= S.queue.length) { toast(`Couldn't play “${t.name || 'YouTube video'}”: ${why}`); errorRun = 0; return; }
+  toast(`Couldn't play “${t.name || 'YouTube video'}”: ${why} — skipping`);
+  setTimeout(() => next(true), 1500);
+}
+
+// ---- saving the sound as MP3 ----
+async function saveYouTube(tracks) {
+  const ids = [...new Set(tracks.filter(isYt).map(t => t.yt))];
+  if (!ids.length) return;
+  toast(ids.length === 1 ? 'Saving the sound as MP3…' : `Saving ${ids.length} YouTube songs as MP3…`);
+  let ok = 0, lastName = '', firstErr = '';
+  await Promise.all(ids.map(async (id) => {            // the app downloads them one after another
+    setYtState(id, { saving: 0 });
+    const r = await api.yt.save(id);
+    if (r && r.track) { ok++; lastName = r.track.name; setYtState(id, null); replaceYt(id, r.track); }
+    else { const why = (r && r.error) || 'failed'; firstErr = firstErr || why; setYtState(id, { error: 'not saved: ' + why }); }
+  }));
+  if (ok) {
+    const f = await api.yt.folder();
+    toast((ok === 1 ? `Saved “${lastName}.mp3”` : `Saved ${ok} MP3 files`) + ` in ${folderName(f.path)}` + (firstErr ? ` (${ids.length - ok} failed)` : ''));
+    if (S.ytAddLib && !S.folders.some(x => x.path === f.path)) addFolders([f.path]);
+    else { const lib = S.folders.find(x => x.path === f.path); if (lib && !lib.scanning) scan(lib); }
+  } else if (firstErr) toast(`Couldn't save: ${firstErr}`);
+}
+// a saved YouTube song becomes the MP3 file in the queue (the playing one keeps playing)
+function replaceYt(id, track) {
+  const old = ytWatch(id);
+  if (S.resume[old]) { S.resume[track.path] = S.resume[old]; delete S.resume[old]; }
+  if (S.ytInfo[id]?.d && !durations.has(track.path)) durations.set(track.path, S.ytInfo[id].d);
+  S.queue.forEach((t, i) => { if (t.yt === id) S.queue[i] = { ...track }; });
+  renderQueue(); save();
+  if (S.queue[S.current]?.path === track.path) { showNowPlaying(); updateMini?.(true); }
+}
+
+// ---- progress from the app: the YouTube tool download, MP3 saving ----
+let toolToastAt = 0;
+api.yt.onProgress((ev) => {
+  if (ev.kind === 'tool') {
+    if (ev.done) toast('YouTube tool ready');
+    else if (Date.now() - toolToastAt > 700) { toolToastAt = Date.now(); toast(`Getting the YouTube tool (first time only)… ${ev.pct}%`); }
+  } else if (ev.kind === 'save' && ev.id && !ev.done && !ev.error) setYtState(ev.id, { saving: ev.pct || 0 });
+});
+
+// ---- Settings › YouTube ----
+async function refreshYtSettings() {
+  try {
+    const f = await api.yt.folder();
+    $('#ytFolderPath').textContent = f.path;
+    $('#ytAddLibSet').checked = S.ytAddLib;
+    const i = await api.yt.tool();
+    $('#ytToolInfo').textContent = i.installed ? (i.version ? 'version ' + i.version : 'ready') : 'downloads the first time you add a YouTube link';
+  } catch {}
+}
+$('#ytFolderChoose').onclick = async () => { const r = await api.yt.chooseFolder(); if (r) refreshYtSettings(); };
+$('#ytFolderOpen').onclick = () => api.yt.openFolder();
+$('#ytAddLibSet').addEventListener('change', (e) => { S.ytAddLib = e.target.checked; save(); });
+$('#ytUpdateBtn').onclick = async () => {
+  $('#ytToolInfo').textContent = 'updating…';
+  const r = await api.yt.update();
+  if (r && r.error) toast(`Couldn't update the YouTube tool: ${r.error}`);
+  else toast('YouTube tool is up to date');
+  refreshYtSettings();
+};

@@ -1,0 +1,217 @@
+// BK Audio Player — YouTube links (sound only), using the free yt-dlp tool.
+//
+// yt-dlp is fetched from its official GitHub releases the first time YouTube is used (checked against the
+// release's SHA-256 list) and kept up to date by itself, because YouTube changes often.
+// YouTube now needs a JavaScript engine to unlock its videos: the app's own engine is lent to yt-dlp for that
+// (the app's program run with ELECTRON_RUN_AS_NODE behaves like Node.js), so nothing else has to be installed.
+const { app, net } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const fsp = fs.promises;
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+const media = require('./media');
+
+const RELEASES = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/';
+const ASSET = process.platform === 'win32' ? 'yt-dlp.exe'
+  : process.platform === 'darwin' ? 'yt-dlp_macos'
+  : process.arch === 'arm64' ? 'yt-dlp_linux_aarch64' : 'yt-dlp_linux';
+const toolDir = () => path.join(app.getPath('userData'), 'tools');
+const toolPath = () => process.env.BKAP_YTDLP || path.join(toolDir(), process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp');
+const watchUrl = (id) => `https://www.youtube.com/watch?v=${id}`;
+const playlistUrl = (id) => `https://www.youtube.com/playlist?list=${encodeURIComponent(id)}`;
+
+let notify = () => {};           // (event) → sent to the window as 'yt:progress'
+let getConfig = () => ({});
+let saveConfig = () => {};
+function init(opts) { notify = opts.notify || notify; getConfig = opts.getConfig || getConfig; saveConfig = opts.saveConfig || saveConfig; }
+
+// ---------- the tool ----------
+function exists(p) { try { return fs.statSync(p).isFile(); } catch { return false; } }
+let fetching = null;
+async function download() {
+  await fsp.mkdir(toolDir(), { recursive: true });
+  notify({ kind: 'tool', pct: 0 });
+  const sums = await (await net.fetch(RELEASES + 'SHA2-256SUMS')).text();
+  const line = sums.split(/\r?\n/).find(l => l.trim().split(/\s+/).pop() === ASSET);
+  const want = line && line.trim().split(/\s+/)[0].toLowerCase();
+  const res = await net.fetch(RELEASES + ASSET);
+  if (!res.ok) throw new Error(`download failed (${res.status})`);
+  const total = +res.headers.get('content-length') || 0;
+  const reader = res.body.getReader();
+  const chunks = []; let got = 0, lastPct = -1;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(Buffer.from(value)); got += value.length;
+    const pct = total ? Math.floor(got / total * 100) : 0;
+    if (pct !== lastPct) { lastPct = pct; notify({ kind: 'tool', pct }); }
+  }
+  const buf = Buffer.concat(chunks);
+  const have = crypto.createHash('sha256').update(buf).digest('hex');
+  if (want && have !== want) throw new Error('the download was damaged (checksum mismatch)');
+  const tmp = toolPath() + '.part';
+  await fsp.writeFile(tmp, buf, { mode: 0o755 });
+  await fsp.rename(tmp, toolPath());
+  const c = getConfig(); c.ytChecked = Date.now(); saveConfig();
+  notify({ kind: 'tool', pct: 100, done: true });
+}
+async function ensure() {
+  if (exists(toolPath())) return toolPath();
+  if (!fetching) fetching = download().finally(() => { fetching = null; });
+  await fetching;
+  return toolPath();
+}
+function ytEnv() { return { ...process.env, ELECTRON_RUN_AS_NODE: '1', PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }; }
+function commonArgs() {
+  return ['--no-warnings', '--ignore-config', '--no-colors',
+    '--js-runtimes', `node:${process.execPath}`, '--remote-components', 'ejs:github',
+    '--ffmpeg-location', media.ffmpegPath()];
+}
+// runs yt-dlp; onLine gets every line it prints; resolves {code, out, err}
+function runTool(args, { onLine, timeout = 120000 } = {}) {
+  return new Promise((resolve) => {
+    const p = spawn(toolPath(), [...commonArgs(), ...args], { windowsHide: true, env: ytEnv() });
+    let out = '', err = '', partial = '';
+    const t = timeout ? setTimeout(() => { try { p.kill(); } catch {} }, timeout) : null;
+    p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8');
+    p.stdout.on('data', d => {
+      out += d;
+      if (!onLine) return;
+      partial += d;
+      const lines = partial.split(/\r?\n|\r/); partial = lines.pop();
+      for (const l of lines) if (l.trim()) onLine(l.trim());
+    });
+    p.stderr.on('data', d => { if (err.length < 20000) err += d; });
+    const done = (code) => { if (t) clearTimeout(t); if (onLine && partial.trim()) onLine(partial.trim()); resolve({ code, out, err }); };
+    p.on('close', done);
+    p.on('error', (e) => { err += String(e.message || e); done(-1); });
+  });
+}
+// the first useful line of yt-dlp's error output, in plain words where we can
+function explain(err) {
+  const line = String(err || '').split(/\r?\n/).map(l => l.trim()).find(l => /^ERROR:/i.test(l)) || String(err || '').trim().split(/\r?\n/).pop() || '';
+  const msg = line.replace(/^ERROR:\s*(\[[^\]]+\]\s*)?([\w-]{11}:\s*)?/i, '');
+  if (/private video/i.test(msg)) return 'This video is private';
+  if (/(video unavailable|not available|has been removed)/i.test(msg)) return 'This video is not available';
+  if (/sign in to confirm your age|age-restricted/i.test(msg)) return 'This video is age-restricted (needs sign-in)';
+  if (/sign in to confirm you.re not a bot/i.test(msg)) return 'YouTube is asking for a sign-in check — try again later';
+  if (/unable to download|getaddrinfo|network|timed out|connection/i.test(msg)) return 'No connection to YouTube — check the internet';
+  return msg.slice(0, 200) || 'YouTube did not answer';
+}
+
+// ---------- links → videos ----------
+const FIELDS = '%(.{id,title,duration,channel,uploader,live_status,_type,url})j';
+async function resolve(links) {
+  await ensure();
+  const r = await runTool(['--flat-playlist', '--ignore-errors', '--ignore-no-formats-error', '--skip-download', '-O', FIELDS, ...links], { timeout: 300000 });
+  const items = [];
+  for (const l of r.out.split(/\r?\n/)) {
+    if (!l.trim().startsWith('{')) continue;
+    try {
+      const j = JSON.parse(l);
+      if (!j.id || !/^[\w-]{11}$/.test(j.id)) continue;
+      items.push({
+        id: j.id, title: j.title || '', duration: +j.duration || 0, channel: j.channel || j.uploader || '',
+        live: j.live_status === 'is_live' || j.live_status === 'is_upcoming',
+        unavailable: /^\[(private|deleted) video\]$/i.test(j.title || ''),
+      });
+    } catch {}
+  }
+  return { items, error: items.length ? '' : explain(r.err) };
+}
+const resolveVideo = (id) => resolve([watchUrl(id)]);
+const resolvePlaylist = (id) => resolve([playlistUrl(id)]);
+
+// ---------- playing: where the sound is ----------
+const streams = new Map();   // id → { src, headers, duration, expires } or a pending promise
+async function stream(id) {
+  const c = streams.get(id);
+  if (c && c.then) return c;
+  if (c && c.expires > Date.now()) return c;
+  const job = (async () => {
+    await ensure();
+    const r = await runTool(['--no-playlist', '-f', 'bestaudio[protocol=https]/bestaudio[protocol=http]/bestaudio/best', '-O', '%(.{url,duration,http_headers,live_status,protocol})j', watchUrl(id)]);
+    const line = r.out.split(/\r?\n/).find(l => l.trim().startsWith('{'));
+    if (!line) throw new Error(explain(r.err));
+    const j = JSON.parse(line);
+    if (j.live_status === 'is_live' || j.live_status === 'is_upcoming') throw new Error('Live streams can\'t be played');
+    if (!j.url) throw new Error('No sound found for this video');
+    const h = j.http_headers || {};
+    const headers = [];
+    if (h['User-Agent']) headers.push('-user_agent', h['User-Agent']);
+    const extra = Object.entries(h).filter(([k]) => k !== 'User-Agent').map(([k, v]) => `${k}: ${v}\r\n`).join('');
+    if (extra) headers.push('-headers', extra);
+    if (/^https?:/i.test(j.url)) headers.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_on_network_error', '1', '-reconnect_delay_max', '5');
+    const exp = +(/[?&]expire=(\d+)/.exec(j.url) || [])[1];
+    return {
+      src: j.url, headers, duration: +j.duration || 0,
+      expires: exp ? Math.min(exp * 1000 - 10 * 60000, Date.now() + 5 * 3600000) : Date.now() + 3 * 3600000,
+    };
+  })();
+  streams.set(id, job);
+  try {
+    const s = await job;
+    if (!(s.duration > 0)) throw new Error('Could not read the length of this video');
+    streams.set(id, s);
+    return s;
+  } catch (e) { streams.delete(id); throw e; }
+}
+const invalidate = (id) => streams.delete(id);
+
+// ---------- saving the sound as MP3 ----------
+const defaultFolder = () => path.join(app.getPath('music'), 'BK Audio Player YouTube');
+function saveFolder() { const f = getConfig().ytFolder; return f || defaultFolder(); }
+let saveChain = Promise.resolve();
+function save(id) {
+  // one download at a time, in the order they were asked for
+  const job = saveChain.then(() => doSave(id));
+  saveChain = job.catch(() => {});
+  return job;
+}
+async function doSave(id) {
+  const c = getConfig();
+  const known = c.ytSaved && c.ytSaved[id];
+  if (known && exists(known)) return { file: known };
+  await ensure();
+  const folder = saveFolder();
+  await fsp.mkdir(folder, { recursive: true });
+  notify({ kind: 'save', id, pct: 0 });
+  let file = '';
+  const r = await runTool(['--no-playlist', '-f', 'bestaudio/best', '-x', '--audio-format', 'mp3', '--audio-quality', '192K',
+    '--embed-metadata', '--no-mtime', '--no-overwrites', '--newline', '--progress',
+    '--progress-template', 'download:BKP %(progress._percent_str)s',
+    '-P', folder, '-o', '%(title).150B.%(ext)s', '--print', 'after_move:BKF %(filepath)s', watchUrl(id)], {
+    timeout: 0,
+    onLine: (l) => {
+      if (l.startsWith('BKP ')) { const pct = parseFloat(l.slice(4)); if (isFinite(pct)) notify({ kind: 'save', id, pct: Math.min(99, Math.floor(pct)) }); }
+      else if (l.startsWith('BKF ')) file = l.slice(4).trim();
+    },
+  });
+  if (!file || !exists(file)) { notify({ kind: 'save', id, error: true }); return { error: explain(r.err) }; }
+  c.ytSaved = { ...(c.ytSaved || {}), [id]: file };
+  saveConfig();
+  notify({ kind: 'save', id, pct: 100, done: true });
+  return { file };
+}
+
+// ---------- the tool's version and updates ----------
+async function version() {
+  if (!exists(toolPath())) return '';
+  const r = await runTool(['--version'], { timeout: 30000 });
+  return (r.out.trim().split(/\r?\n/).pop() || '').trim();
+}
+async function update() {
+  if (!exists(toolPath())) { await ensure(); return version(); }
+  await runTool(['-U'], { timeout: 180000 });
+  const c = getConfig(); c.ytChecked = Date.now(); saveConfig();
+  return version();
+}
+// once a day, a little after start-up
+function autoUpdate() {
+  if (process.env.BKAP_YTDLP || !exists(toolPath())) return;
+  if (Date.now() - (getConfig().ytChecked || 0) < 20 * 3600000) return;
+  setTimeout(() => { update().catch(() => {}); }, 30000);
+}
+
+module.exports = { init, ensure, resolve, resolveVideo, resolvePlaylist, stream, invalidate, save, saveFolder, defaultFolder, version, update, autoUpdate, watchUrl, toolPath, exists };

@@ -16,6 +16,9 @@ const os = require('os');
 const { execFile } = require('child_process');
 
 const AUDIO_EXTS = ['.mp3', '.m4a', '.m4b', '.aac', '.wav', '.flac', '.ogg', '.oga', '.opus', '.weba', '.webm'];
+// video files: their sound is played
+const VIDEO_EXTS = ['.mp4', '.m4v', '.mov', '.mkv', '.avi', '.wmv', '.flv', '.mpg', '.mpeg'];
+const MENU_EXTS = [...AUDIO_EXTS, ...VIDEO_EXTS];
 const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { windowsHide: true }, (err) => resolve(!err)));
 
 // ---------------- Windows ----------------
@@ -23,7 +26,7 @@ const HK = 'HKEY_CURRENT_USER\\Software\\Classes';
 const regStr = (s) => '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
 function winKeys() {
   const keys = [`${HK}\\Directory\\shell\\AudioPlayer.AddLibrary`, `${HK}\\Drive\\shell\\AudioPlayer.AddLibrary`];
-  for (const e of AUDIO_EXTS) {
+  for (const e of MENU_EXTS) {
     keys.push(`${HK}\\SystemFileAssociations\\${e}\\shell\\AudioPlayer.Queue`);
     keys.push(`${HK}\\SystemFileAssociations\\${e}\\shell\\AudioPlayer.Play`);
   }
@@ -48,7 +51,7 @@ async function winRegister() {
   add(`${HK}\\Directory\\shell\\AudioPlayer.AddLibrary`, 'Add to BK Audio Player library', '--ap-add-folder=%V', true);
   // drive roots end with "\" — the trailing "." stops it from escaping the closing quote ("I:\." = "I:\")
   add(`${HK}\\Drive\\shell\\AudioPlayer.AddLibrary`, 'Add to BK Audio Player library', '--ap-add-folder=%V.', false);
-  for (const e of AUDIO_EXTS) {
+  for (const e of MENU_EXTS) {
     add(`${HK}\\SystemFileAssociations\\${e}\\shell\\AudioPlayer.Queue`, 'Add to BK Audio Player queue', '--ap-queue=%1', true);
     add(`${HK}\\SystemFileAssociations\\${e}\\shell\\AudioPlayer.Play`, 'Play in BK Audio Player', '--ap-play=%1', true);
   }
@@ -62,8 +65,8 @@ async function winUnregister() {
 const servicesDir = () => path.join(os.homedir(), 'Library', 'Services');
 const MAC_ACTIONS = [
   { file: 'Add to BK Audio Player Library.workflow', label: 'Add to BK Audio Player Library', flag: '--ap-add-folder', test: '-d', types: ['public.folder'] },
-  { file: 'Add to BK Audio Player Queue.workflow', label: 'Add to BK Audio Player Queue', flag: '--ap-queue', test: '-f', types: ['public.audio'] },
-  { file: 'Play in BK Audio Player.workflow', label: 'Play in BK Audio Player', flag: '--ap-play', test: '-f', types: ['public.audio'] },
+  { file: 'Add to BK Audio Player Queue.workflow', label: 'Add to BK Audio Player Queue', flag: '--ap-queue', test: '-f', types: ['public.audio', 'public.movie'] },
+  { file: 'Play in BK Audio Player.workflow', label: 'Play in BK Audio Player', flag: '--ap-play', test: '-f', types: ['public.audio', 'public.movie'] },
 ];
 const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const uuid = () => require('crypto').randomUUID().toUpperCase();
@@ -202,4 +205,4 @@ async function setShellMenu(on) {
   } catch (e) { console.error('shell menu', e); return false; }
 }
 
-module.exports = { setShellMenu, supported, AUDIO_EXTS };
+module.exports = { setShellMenu, supported, AUDIO_EXTS, VIDEO_EXTS };

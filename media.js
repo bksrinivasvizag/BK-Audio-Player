@@ -1,0 +1,234 @@
+// BK Audio Player — sound from video files (and YouTube), played through the bundled ffmpeg.
+//
+// The window asks for  apmedia://local/sound.wav?p=<file>   or   apmedia://local/sound.wav?yt=<video id>
+// and gets back an ordinary WAV file. Only the sound is decoded (the picture is skipped), so it is light
+// on the computer, works with every format ffmpeg knows (AVI, WMV, FLV, MPG, MKV/MP4 with AC3/DTS sound …)
+// and seeking works: every byte range the player asks for is produced on the spot from that point in time.
+const { protocol } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const fsp = fs.promises;
+const { spawn } = require('child_process');
+
+const AUDIO_EXT = new Set(['.mp3', '.m4a', '.m4b', '.aac', '.wav', '.flac', '.ogg', '.oga', '.opus', '.weba', '.webm']);
+const VIDEO_EXT = new Set(['.mp4', '.m4v', '.mov', '.mkv', '.avi', '.wmv', '.flv', '.mpg', '.mpeg']);
+// .webm can be a song or a video: it counts as a video when its header names a picture codec
+const extOf = (p) => path.extname(String(p)).toLowerCase();
+const isAudio = (p) => AUDIO_EXT.has(extOf(p));
+const isVideoExt = (p) => VIDEO_EXT.has(extOf(p));
+const isMedia = (p) => isAudio(p) || isVideoExt(p);
+const MEDIA_EXTS = [...AUDIO_EXT, ...VIDEO_EXT];
+
+// ---------- ffmpeg ----------
+function ffmpegPath() {
+  const exe = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
+  const cands = [
+    process.resourcesPath && path.join(process.resourcesPath, 'ffmpeg', exe),   // installed app
+    path.join(__dirname, 'vendor', 'ffmpeg', 'current', exe),                   // development copy
+  ].filter(Boolean);
+  for (const c of cands) { try { if (fs.statSync(c).isFile()) return c; } catch {} }
+  return exe;                                                                   // ffmpeg on the PATH
+}
+const procs = new Set();
+function run(args, opts = {}) {
+  const p = spawn(ffmpegPath(), args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...opts });
+  procs.add(p);
+  p.on('close', () => procs.delete(p));
+  p.on('error', () => procs.delete(p));
+  // never let more than a handful of decoders pile up (each seek starts a new one)
+  if (procs.size > 10) { const old = procs.values().next().value; try { old.kill(); } catch {} procs.delete(old); }
+  return p;
+}
+function killAll() { for (const p of procs) { try { p.kill(); } catch {} } procs.clear(); }
+
+// ---------- .webm: song or video? ----------
+const webmCache = new Map();
+async function webmHasVideo(p) {
+  if (webmCache.has(p)) return webmCache.get(p);
+  let v = false;
+  try {
+    const fh = await fsp.open(p, 'r');
+    try {
+      const buf = Buffer.alloc(16384);
+      const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+      v = /V_VP8|V_VP9|V_AV1|V_MPEG|V_THEORA/.test(buf.subarray(0, bytesRead).toString('latin1'));
+    } finally { await fh.close(); }
+  } catch {}
+  webmCache.set(p, v);
+  return v;
+}
+// marks video files in a list of tracks (t.video = true)
+async function markVideos(tracks) {
+  const webms = [];
+  for (const t of tracks) {
+    if (isVideoExt(t.path)) t.video = true;
+    else if (extOf(t.path) === '.webm') webms.push(t);
+  }
+  for (let i = 0; i < webms.length; i += 8) {
+    await Promise.all(webms.slice(i, i + 8).map(async t => { if (await webmHasVideo(t.path)) t.video = true; }));
+  }
+  return tracks;
+}
+
+// ---------- length and contents of a file ----------
+const infoCache = new Map();
+function parseInfo(text) {
+  const m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(text);
+  return {
+    duration: m ? (+m[1]) * 3600 + (+m[2]) * 60 + parseFloat(m[3]) : 0,
+    audio: /Stream #\d+:\d+[^\n]*: Audio:/.test(text),
+    video: /Stream #\d+:\d+[^\n]*: Video:(?![^\n]*attached pic)/.test(text),
+  };
+}
+function readStderr(p, limit, ms) {
+  return new Promise((resolve) => {
+    let err = '';
+    const t = setTimeout(() => { try { p.kill(); } catch {} }, ms);
+    p.stderr.on('data', d => { if (err.length < limit) err += d; });
+    p.stdout.resume();
+    const done = () => { clearTimeout(t); resolve(err); };
+    p.on('close', done); p.on('error', done);
+  });
+}
+async function mediaInfo(file) {
+  let st;
+  try { st = await fsp.stat(file); } catch { return null; }
+  const key = file + '|' + st.size + '|' + st.mtimeMs;
+  if (infoCache.has(key)) return infoCache.get(key);
+  const job = (async () => {
+    const info = parseInfo(await readStderr(run(['-hide_banner', '-nostdin', '-i', file]), 400000, 20000));
+    if (info.audio && !(info.duration > 0)) {
+      // no length in the file's header (some old MPG/FLV files): decode the sound once to measure it
+      const text = await readStderr(run(['-hide_banner', '-nostdin', '-i', file, '-map', '0:a:0', '-vn', '-f', 'null', '-']), 2000000, 180000);
+      const all = [...text.matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)].pop();
+      if (all) info.duration = (+all[1]) * 3600 + (+all[2]) * 60 + parseFloat(all[3]);
+    }
+    return info;
+  })();
+  infoCache.set(key, job);
+  const r = await job;
+  if (!r.audio) infoCache.delete(key);
+  return r;
+}
+
+// ---------- the WAV stream ----------
+const RATE = 44100, FRAME = 4;   // 16-bit stereo
+function wavHeader(dataLen) {
+  const b = Buffer.alloc(44);
+  b.write('RIFF', 0); b.writeUInt32LE(Math.min(0xFFFFFFFF, 36 + dataLen), 4); b.write('WAVE', 8);
+  b.write('fmt ', 12); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(2, 22);
+  b.writeUInt32LE(RATE, 24); b.writeUInt32LE(RATE * FRAME, 28); b.writeUInt16LE(FRAME, 32); b.writeUInt16LE(16, 34);
+  b.write('data', 36); b.writeUInt32LE(Math.min(0xFFFFFFFF - 36, dataLen), 40);
+  return b;
+}
+// bytes [start, end] of a WAV whose sound comes from `input` (a file, or a web address with headers)
+function wavStream(input, dataLen, start, end, onFail) {
+  const want = end - start + 1;
+  let proc = null, sent = 0, pcmSent = 0, closed = false;
+  const stop = () => { if (proc) { try { proc.kill(); } catch {} proc = null; } };
+  return new ReadableStream({
+    start(c) {
+      const push = (u8) => { c.enqueue(u8); sent += u8.length; };
+      if (start < 44) push(new Uint8Array(wavHeader(dataLen).subarray(start, Math.min(44, end + 1))));
+      if (sent >= want) { closed = true; c.close(); return; }
+      const pcmStart = Math.max(0, start - 44);
+      const frame = Math.floor(pcmStart / FRAME);
+      let skip = pcmStart - frame * FRAME;
+      const args = ['-hide_banner', '-loglevel', 'error', '-nostdin'];
+      if (input.headers) args.push(...input.headers);
+      if (frame > 0) args.push('-ss', (frame / RATE).toFixed(6));
+      args.push('-i', input.src, '-map', '0:a:0', '-vn', '-sn', '-dn', '-ac', '2', '-ar', String(RATE),
+        '-f', 's16le', '-acodec', 'pcm_s16le', 'pipe:1');
+      proc = run(args);
+      const p = proc;
+      let errText = '';
+      p.stderr.on('data', d => { if (errText.length < 4000) errText += d; });
+      p.stdout.on('data', (buf) => {
+        if (closed) return;
+        if (skip) { const k = Math.min(skip, buf.length); buf = buf.subarray(k); skip -= k; if (!buf.length) return; }
+        const n = Math.min(buf.length, want - sent);
+        try { c.enqueue(new Uint8Array(buf.subarray(0, n))); } catch { closed = true; stop(); return; }
+        sent += n; pcmSent += n;
+        if (sent >= want) { closed = true; try { c.close(); } catch {} stop(); return; }
+        if (c.desiredSize !== null && c.desiredSize <= 0) p.stdout.pause();
+      });
+      const finish = (code) => {
+        if (closed) return;
+        closed = true;
+        if (!pcmSent && code) {                       // nothing decoded at all: report it instead of playing silence
+          onFail?.(errText);
+          try { c.error(new Error(errText.trim() || 'ffmpeg failed')); } catch {}
+          return;
+        }
+        // the sound ended a little before the length the file promised: fill the rest with silence
+        try {
+          while (sent < want) { const k = Math.min(1 << 16, want - sent); c.enqueue(new Uint8Array(k)); sent += k; }
+          c.close();
+        } catch {}
+      };
+      p.on('close', finish);
+      p.on('error', () => finish(1));
+    },
+    pull() { if (proc) proc.stdout.resume(); },
+    cancel() { closed = true; stop(); },
+  }, { highWaterMark: 1 << 20, size: (u8) => u8.byteLength });
+}
+
+// ---------- apmedia:// ----------
+function registerScheme() {
+  protocol.registerSchemesAsPrivileged([{
+    scheme: 'apmedia',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
+  }]);
+}
+// youtube: optional { stream(id) → {src, headers, duration}, invalidate(id) }
+function handleProtocol(youtube) {
+  protocol.handle('apmedia', async (req) => {
+    const cors = { 'Access-Control-Allow-Origin': '*' };
+    const fail = (status, msg) => new Response(msg || null, { status, headers: { ...cors, 'Content-Type': 'text/plain' } });
+    try {
+      const u = new URL(req.url);
+      let input, duration;
+      if (u.searchParams.get('yt')) {
+        const id = u.searchParams.get('yt');
+        if (!youtube || !/^[\w-]{11}$/.test(id)) return fail(400);
+        const s = await youtube.stream(id);
+        input = { src: s.src, headers: s.headers };
+        duration = s.duration + 1;                    // YouTube gives whole seconds: never cut the last word
+        input.onFail = () => youtube.invalidate(id);
+      } else {
+        const file = u.searchParams.get('p') || '';
+        if (!path.isAbsolute(file) || !isMedia(file)) return fail(403);
+        const info = await mediaInfo(file);
+        if (!info) return fail(404, 'File not found');
+        if (!info.audio) return fail(415, 'This file has no sound');
+        if (!(info.duration > 0)) return fail(415, 'Could not read the length of this file');
+        input = { src: file };
+        duration = info.duration;
+      }
+      const dataLen = Math.ceil(duration * RATE) * FRAME, total = 44 + dataLen;
+      let start = 0, end = total - 1, partial = false;
+      const m = /bytes=(\d*)-(\d*)/.exec(req.headers.get('range') || '');
+      if (m && (m[1] || m[2])) {
+        partial = true;
+        if (m[1]) { start = +m[1]; if (m[2]) end = Math.min(+m[2], total - 1); }
+        else { start = Math.max(0, total - +m[2]); }
+      }
+      if (start >= total) return new Response(null, { status: 416, headers: { ...cors, 'Content-Range': `bytes */${total}` } });
+      const headers = {
+        ...cors, 'Content-Type': 'audio/wav', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store',
+        'Content-Length': String(end - start + 1),
+      };
+      if (partial) headers['Content-Range'] = `bytes ${start}-${end}/${total}`;
+      const body = req.method === 'HEAD' ? null : wavStream(input, dataLen, start, end, input.onFail);
+      return new Response(body, { status: partial ? 206 : 200, headers });
+    } catch (e) {
+      return fail(502, String(e && e.message || e));
+    }
+  });
+}
+
+module.exports = {
+  AUDIO_EXT, VIDEO_EXT, MEDIA_EXTS, isAudio, isVideoExt, isMedia, extOf, webmHasVideo, markVideos,
+  ffmpegPath, mediaInfo, registerScheme, handleProtocol, killAll, run,
+};

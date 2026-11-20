@@ -5,7 +5,10 @@ const fs = require('fs');
 const fsp = fs.promises;
 const { pathToFileURL } = require('url');
 
-const AUDIO_EXT = new Set(['.mp3', '.m4a', '.m4b', '.aac', '.wav', '.flac', '.ogg', '.oga', '.opus', '.weba', '.webm']);
+const media = require('./media');        // video files: their sound, through the bundled ffmpeg
+const youtube = require('./youtube');    // YouTube links: sound only
+const { isMedia } = media;
+media.registerScheme();                  // apmedia:// (must be set up before the app is ready)
 
 // The app was renamed "Audio Player" → "BK Audio Player". Keep using the original settings folder
 // so the library, queue, favourites, playlists and settings carry over.
@@ -36,6 +39,11 @@ function saveConfigSoon() {
 }
 
 // ---------- tracks ----------
+// YouTube links are kept as tracks too (path = the watch address)
+const YT_WATCH = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com\/watch\?(?:.*&)?v=|youtu\.be\/)([\w-]{11})/i;
+function ytTrack(id, title) {
+  return { path: youtube.watchUrl(id), url: youtube.watchUrl(id), yt: id, name: title || '', ext: 'YT', root: 'YouTube', rootName: 'YouTube', rel: '' };
+}
 function makeTrack(p, root) {
   const ext = path.extname(p);
   const r = root || path.dirname(p);
@@ -48,9 +56,9 @@ function makeTrack(p, root) {
     root: r,
     rootName: path.basename(r) || r,
     rel: rel === '.' ? '' : rel,
+    ...(media.isVideoExt(p) ? { video: true } : {}),
   };
 }
-const isAudio = (p) => AUDIO_EXT.has(path.extname(p).toLowerCase());
 
 async function scanFolder(root) {
   const out = [];
@@ -62,13 +70,13 @@ async function scanFolder(root) {
       if (e.name.startsWith('.') || e.name.startsWith('$')) continue;
       const full = path.join(dir, e.name);
       if (e.isDirectory()) await walk(full, depth + 1);
-      else if (e.isFile() && isAudio(e.name)) out.push(makeTrack(full, root));
+      else if (e.isFile() && isMedia(e.name)) out.push(makeTrack(full, root));
     }
   }
   await walk(root, 0);
   const coll = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
   out.sort((a, b) => coll.compare(a.rel, b.rel) || coll.compare(a.name, b.name));
-  return out;
+  return media.markVideos(out);
 }
 
 // ---------- window ----------
@@ -185,9 +193,11 @@ ipcMain.handle('library:scan', async (_e, root) => {
 ipcMain.handle('tracks:fromPaths', async (_e, paths) => {
   const out = [];
   for (const p of paths || []) {
-    try { if ((await fsp.stat(p)).isFile() && isAudio(p)) out.push(makeTrack(p)); } catch {}
+    const yt = YT_WATCH.exec(String(p));
+    if (yt) { out.push(ytTrack(yt[1])); continue; }
+    try { if ((await fsp.stat(p)).isFile() && isMedia(p)) out.push(makeTrack(p)); } catch {}
   }
-  return out;
+  return media.markVideos(out);
 });
 
 // dropped items: folders become library folders, files go to the queue
@@ -197,10 +207,10 @@ ipcMain.handle('paths:classify', async (_e, paths) => {
     try {
       const st = await fsp.stat(p);
       if (st.isDirectory()) folders.push(p);
-      else if (st.isFile() && isAudio(p)) tracks.push(makeTrack(p));
+      else if (st.isFile() && isMedia(p)) tracks.push(makeTrack(p));
     } catch {}
   }
-  return { folders, tracks };
+  return { folders, tracks: await media.markVideos(tracks) };
 });
 
 ipcMain.handle('shell:reveal', (_e, p) => shell.showItemInFolder(p));
@@ -253,6 +263,43 @@ ipcMain.on('remote:state', (_e, s) => remote.setState(s));
 
 ipcMain.handle('shell:openFolder', (_e, p) => shell.openPath(p));
 
+// ---------- video files ----------
+ipcMain.handle('media:info', (_e, p) => (typeof p === 'string' && path.isAbsolute(p) && isMedia(p) ? media.mediaInfo(p) : null));
+// "Open video": only video files are handed to the computer's video player
+ipcMain.handle('media:openVideo', async (_e, p) => {
+  if (typeof p !== 'string' || !path.isAbsolute(p)) return false;
+  if (!(media.isVideoExt(p) || (media.extOf(p) === '.webm' && await media.webmHasVideo(p)))) return false;
+  return (await shell.openPath(p)) === '';
+});
+
+// ---------- YouTube ----------
+youtube.init({
+  notify: (ev) => { if (win && !win.isDestroyed()) win.webContents.send('yt:progress', ev); },
+  getConfig: () => config,
+  saveConfig: () => saveConfigSoon(),
+});
+const ytCall = async (fn) => { try { return await fn(); } catch (e) { return { error: String(e && e.message || e) }; } };
+ipcMain.handle('yt:ensure', () => ytCall(async () => ({ ok: !!(await youtube.ensure()) })));
+ipcMain.handle('yt:video', (_e, id) => ytCall(() => youtube.resolveVideo(String(id))));
+ipcMain.handle('yt:playlist', (_e, id) => ytCall(() => youtube.resolvePlaylist(String(id))));
+ipcMain.handle('yt:prepare', (_e, id) => ytCall(async () => { const st = await youtube.stream(String(id)); return { ok: true, duration: st.duration }; }));
+ipcMain.handle('yt:save', async (_e, id) => {
+  const r = await ytCall(() => youtube.save(String(id)));
+  if (r.file) { const t = makeTrack(r.file); return { file: r.file, track: t }; }
+  return r;
+});
+ipcMain.handle('yt:folder', () => ({ path: youtube.saveFolder(), custom: !!config.ytFolder }));
+ipcMain.handle('yt:chooseFolder', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Folder for sound saved from YouTube', defaultPath: youtube.saveFolder(), properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  config.ytFolder = r.filePaths[0]; saveConfigSoon();
+  return { path: config.ytFolder, custom: true };
+});
+ipcMain.handle('yt:openFolder', async () => { const f = youtube.saveFolder(); await fsp.mkdir(f, { recursive: true }).catch(() => {}); return shell.openPath(f); });
+ipcMain.handle('yt:openPage', (_e, id) => (/^[\w-]{11}$/.test(String(id)) ? shell.openExternal(youtube.watchUrl(id)) : false));
+ipcMain.handle('yt:tool', async () => ({ installed: youtube.exists(youtube.toolPath()), version: await youtube.version().catch(() => ''), checked: config.ytChecked || 0 }));
+ipcMain.handle('yt:update', () => ytCall(async () => ({ version: await youtube.update() })));
+
 // start with Windows / open at login (same registry name the installer uses)
 const LOGIN_OPTS = process.platform === 'win32' ? { name: 'BK Audio Player' } : {};
 ipcMain.handle('login:get', () => app.getLoginItemSettings(LOGIN_OPTS).openAtLogin);
@@ -269,7 +316,7 @@ ipcMain.handle('library:watch', (_e, roots) => {
     try {
       const w = fs.watch(r, { recursive: true }, (_type, file) => {
         const f = file ? String(file) : '';
-        if (f && path.extname(f) && !isAudio(f)) return;   // ignore non-audio files (folders have no extension)
+        if (f && path.extname(f) && !isMedia(f)) return;   // ignore other files (folders have no extension)
         clearTimeout(watchTimers.get(r));
         watchTimers.set(r, setTimeout(() => {
           watchTimers.delete(r);
@@ -292,20 +339,31 @@ const safeName = (n) => String(n).replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 
 const userPlFolder = () => (config.playlistFolder && fs.existsSync(config.playlistFolder) ? config.playlistFolder : null);
 const isM3U = (f) => /\.m3u8?$/i.test(f);
 
-function m3uText(name, paths) {
-  return '#EXTM3U\n#PLAYLIST:' + name + '\n' +
-    paths.map(p => `#EXTINF:-1,${path.basename(p, path.extname(p))}\n${p}`).join('\n') + '\n';
+// items are paths, or {path, name} (YouTube links keep their titles)
+function m3uText(name, items) {
+  return '#EXTM3U\n#PLAYLIST:' + name + '\n' + items.map(it => {
+    const p = typeof it === 'string' ? it : it.path;
+    const title = (typeof it === 'object' && it.name) || (YT_WATCH.test(p) ? 'YouTube' : path.basename(p, path.extname(p)));
+    return `#EXTINF:-1,${String(title).replace(/[\r\n]+/g, ' ')}\n${p}`;
+  }).join('\n') + '\n';
 }
 async function readM3U(file) {
   const base = path.dirname(file);
-  const lines = (await fsp.readFile(file, 'utf8')).replace(/^﻿/, '').split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'));
+  const all = (await fsp.readFile(file, 'utf8')).replace(/^﻿/, '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   const out = [];
-  for (let l of lines) {
+  let title = '', count = 0;
+  for (let l of all) {
+    if (l.startsWith('#')) { const m = /^#EXTINF:[^,]*,(.*)$/.exec(l); if (m) title = m[1].trim(); continue; }
+    count++;
+    const yt = YT_WATCH.exec(l);
+    if (yt) { out.push(ytTrack(yt[1], title === 'YouTube' ? '' : title)); title = ''; continue; }
+    title = '';
     if (l.startsWith('file://')) { try { l = require('url').fileURLToPath(l); } catch { continue; } }
     const p = path.isAbsolute(l) ? l : path.resolve(base, l);
-    try { await fsp.access(p); if (isAudio(p)) out.push(makeTrack(p)); } catch {}
+    try { await fsp.access(p); if (isMedia(p)) out.push(makeTrack(p)); } catch {}
   }
-  return { tracks: out, missing: lines.length - out.length, count: lines.length };
+  await media.markVideos(out);
+  return { tracks: out, missing: count - out.length, count };
 }
 async function m3uFileFor(folder, name) {
   for (const ext of ['.m3u8', '.m3u']) {
@@ -347,7 +405,10 @@ ipcMain.handle('playlists:save', async (_e, name, paths) => {
     await fsp.writeFile(path.join(folder, safeName(name) + '.m3u8'), m3uText(name, paths), 'utf8');
   } else {
     await fsp.mkdir(playlistDir, { recursive: true });
-    await fsp.writeFile(path.join(playlistDir, safeName(name) + '.json'), JSON.stringify({ name, saved: Date.now(), paths }, null, 2));
+    const names = {};
+    for (const it of paths) if (typeof it === 'object' && it && YT_WATCH.test(it.path) && it.name) names[it.path] = it.name;
+    const list = paths.map(it => (typeof it === 'string' ? it : it.path));
+    await fsp.writeFile(path.join(playlistDir, safeName(name) + '.json'), JSON.stringify({ name, saved: Date.now(), paths: list, names }, null, 2));
   }
   return true;
 });
@@ -361,7 +422,13 @@ ipcMain.handle('playlists:load', async (_e, name) => {
   }
   const d = JSON.parse(await fsp.readFile(path.join(playlistDir, safeName(name) + '.json'), 'utf8'));
   const out = [];
-  for (const p of d.paths || []) { try { await fsp.access(p); out.push(makeTrack(p)); } catch {} }
+  const names = d.names || {};
+  for (const p of d.paths || []) {
+    const yt = YT_WATCH.exec(p);
+    if (yt) { out.push(ytTrack(yt[1], names[p])); continue; }
+    try { await fsp.access(p); out.push(makeTrack(p)); } catch {}
+  }
+  await media.markVideos(out);
   return { tracks: out, missing: (d.paths || []).length - out.length };
 });
 ipcMain.handle('playlists:delete', async (_e, name) => {
@@ -449,11 +516,11 @@ function parseArgs(argv) {
     try {
       const st = fs.statSync(p);
       if (st.isDirectory()) out.folders.push(p);
-      else if (st.isFile() && isAudio(p)) out.play.push(p);
+      else if (st.isFile() && isMedia(p)) out.play.push(p);
     } catch {}
   }
-  out.queue = out.queue.filter(isAudio);
-  out.play = out.play.filter(isAudio);
+  out.queue = out.queue.filter(isMedia);
+  out.play = out.play.filter(isMedia);
   return out;
 }
 // Explorer starts one copy per selected file — collect them for a moment, then send together
@@ -470,11 +537,8 @@ function flushActions() {
   const a = pendingActions;
   pendingActions = { folders: [], queue: [], play: [] };
   const uniq = (arr) => [...new Set(arr)];
-  win.webContents.send('shell-actions', {
-    folders: uniq(a.folders),
-    queue: uniq(a.queue).map(p => makeTrack(p)),
-    play: uniq(a.play).map(p => makeTrack(p)),
-  });
+  Promise.all([media.markVideos(uniq(a.queue).map(p => makeTrack(p))), media.markVideos(uniq(a.play).map(p => makeTrack(p)))])
+    .then(([queue, play]) => { if (win && !win.isDestroyed()) win.webContents.send('shell-actions', { folders: uniq(a.folders), queue, play }); });
 }
 
 // installer runs "BK Audio Player.exe --ap-register-menu" once so the menu works straight after setup
@@ -518,8 +582,10 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler(() => true);
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, cb) => cb(true));
 
+  media.handleProtocol(youtube);
   createWindow();
   applyGlobalShortcuts(config.globalShortcuts !== false);
+  youtube.autoUpdate();
   if (config.shellMenu !== false) setTimeout(() => shellMenu.setShellMenu(true), 3000);
   if (config.remote && config.remote.on) {
     const r = remoteConfig();
@@ -530,5 +596,5 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', writeConfigNow);
-app.on('will-quit', () => { globalShortcut.unregisterAll(); remote.stop(); });
+app.on('will-quit', () => { globalShortcut.unregisterAll(); remote.stop(); media.killAll(); });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

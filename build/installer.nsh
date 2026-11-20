@@ -123,5 +123,14 @@
   !insertmacro apDelExt ".opus"
   !insertmacro apDelExt ".weba"
   !insertmacro apDelExt ".webm"
+  !insertmacro apDelExt ".mp4"
+  !insertmacro apDelExt ".m4v"
+  !insertmacro apDelExt ".mov"
+  !insertmacro apDelExt ".mkv"
+  !insertmacro apDelExt ".avi"
+  !insertmacro apDelExt ".wmv"
+  !insertmacro apDelExt ".flv"
+  !insertmacro apDelExt ".mpg"
+  !insertmacro apDelExt ".mpeg"
   System::Call 'Shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)'
 !macroend

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' file: blob:; img-src 'self' data: file:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' file: blob: apmedia:; img-src 'self' data: file:; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>BK Audio Player</title>
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="styles.css">
@@ -50,6 +50,9 @@
           <button class="icon-btn small collapse-btn" data-collapse="results" title="Fold away the song list"><i data-icon="chev"></i></button>
           <span class="hdr-title" id="resultsTitle" data-collapse-title="results">Songs</span>
           <div class="hdr-actions">
+            <div class="media-filter" id="mediaFilter" hidden>
+              <button data-mf="all" title="Songs and videos">All</button><button data-mf="songs" title="Only songs"><i data-icon="note"></i></button><button data-mf="videos" title="Only videos (only their sound plays)"><i data-icon="video"></i></button>
+            </div>
             <button id="addAllBtn" class="text-btn" title="Add every song shown to the queue"><i data-icon="plus"></i><span>Add all</span></button>
           </div>
         </div>
@@ -71,6 +74,7 @@
         <div class="hdr">
           <span class="hdr-title" id="queueTitle">Queue</span>
           <div class="hdr-actions">
+            <button id="ytBtn" class="icon-btn" title="Add YouTube links (only the sound plays) — or press Ctrl+V / drag a link here"><i data-icon="yt"></i></button>
             <span class="q-tools">
               <button id="savePlBtn" class="icon-btn" title="Save queue as playlist"><i data-icon="save"></i></button>
               <button id="loadPlBtn" class="icon-btn" title="Playlists"><i data-icon="list"></i></button>
@@ -220,7 +224,7 @@
         <label class="set-row check"><input type="checkbox" id="resumeLong" checked> Remember where I stopped in long tracks (10 min or more)</label>
         <label class="set-row check"><input type="checkbox" id="startLogin"> <span id="startLoginLabel">Open BK Audio Player when I log in</span></label>
         <label class="set-row check"><input type="checkbox" id="shellMenu" checked> <span id="shellMenuLabel">Show BK Audio Player in the File Explorer right-click menu</span></label>
-        <div class="set-note" id="shellMenuNote">Right-click a folder → “Add to BK Audio Player library”, or an audio file → “Add to BK Audio Player queue” / “Play in BK Audio Player”. On Windows 11 these are under “Show more options”.</div>
+        <div class="set-note" id="shellMenuNote">Right-click a folder → “Add to BK Audio Player library”, or an audio or video file → “Add to BK Audio Player queue” / “Play in BK Audio Player”. On Windows 11 these are under “Show more options”.</div>
         <label class="set-row check"><input type="checkbox" id="globalKeys"> Global shortcuts (work while the app is in the background)</label>
 
         <h4>Extra features</h4>
@@ -235,6 +239,19 @@
         </label>
         <label class="set-row check"><input type="checkbox" id="levelingSet"> Even out loudness (quiet and loud recordings play at a similar level)</label>
         <label class="set-row check"><input type="checkbox" id="miniMinSet" checked> Minimize the main window when the mini player opens</label>
+
+        <h4>YouTube</h4>
+        <div class="set-note">Add YouTube links with the YouTube button above the queue, <span class="mod">Ctrl</span>+V, or by dragging a link from your browser onto the queue. Only the sound plays. Right-click a YouTube song → “Save sound as MP3” to keep it.</div>
+        <div class="pl-folder">
+          <i data-icon="folder"></i>
+          <div class="t"><div>MP3 save folder</div><div class="sub" id="ytFolderPath"></div></div>
+        </div>
+        <div class="set-row inline">
+          <button id="ytFolderChoose">Choose folder…</button>
+          <button id="ytFolderOpen">Open folder</button>
+        </div>
+        <label class="set-row check"><input type="checkbox" id="ytAddLibSet" checked> Add the save folder to the library</label>
+        <div class="set-row">YouTube tool (yt-dlp): <span id="ytToolInfo" class="yt-tool"></span> <button id="ytUpdateBtn" class="link-btn">Update now</button></div>
 
         <h4>Remote control (Stream Deck / phone)</h4>
         <label class="set-row check"><input type="checkbox" id="remoteOn"> Turn on remote control</label>
@@ -259,6 +276,7 @@
           <tr><td><span class="mod">Ctrl</span> + Shift + / −</td><td>Text bigger / smaller</td></tr>
           <tr><td>Right-click</td><td>More options on songs and folders</td></tr>
           <tr><td>Drag from Explorer / Finder</td><td>Left box: folders → library · Right box: songs → queue</td></tr>
+          <tr><td><span class="mod">Ctrl</span> + V</td><td>Add copied YouTube links to the queue</td></tr>
           <tr><td><span class="mod">Ctrl</span> + F</td><td>Search</td></tr>
           <tr><td>Enter</td><td>Play the selected queue song</td></tr>
           <tr><td>Delete</td><td>Remove selected song from queue</td></tr>
@@ -297,6 +315,23 @@
 
         <h4>Saved playlists</h4>
         <div id="plList" class="pl-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- YouTube links -->
+  <div class="modal" id="ytModal" hidden>
+    <div class="dialog">
+      <div class="dlg-hdr" title="Drag to move"><span>Add from YouTube</span><button class="icon-btn" data-close><i data-icon="x"></i></button></div>
+      <div class="dlg-body">
+        <div class="set-note">Paste YouTube links — one per line. A playlist link adds every video in it. Only the sound is played.</div>
+        <textarea id="ytLinks" class="yt-links" rows="6" spellcheck="false" placeholder="https://www.youtube.com/watch?v=…&#10;https://youtu.be/…&#10;https://www.youtube.com/playlist?list=…"></textarea>
+        <div class="set-note" id="ytFound">Paste one or more links — one per line.</div>
+        <label class="set-row check"><input type="checkbox" id="ytSaveToo"> Also save the sound as MP3 (in the YouTube folder set in Settings)</label>
+        <div class="set-row inline">
+          <button id="ytAddBtn" class="primary">Add to queue</button>
+          <button id="ytPlayBtn">Add and play</button>
+        </div>
       </div>
     </div>
   </div>

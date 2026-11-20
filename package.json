@@ -1,8 +1,8 @@
 {
   "name": "audio-player",
   "productName": "BK Audio Player",
-  "version": "1.4.4",
-  "description": "BK Audio Player \u2014 desktop audio player for Windows and macOS",
+  "version": "1.5.0",
+  "description": "BK Audio Player — desktop audio player for Windows and macOS (songs, the sound of video files, YouTube)",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -22,6 +22,8 @@
       "preload.js",
       "shell-integration.js",
       "remote.js",
+      "media.js",
+      "youtube.js",
       "renderer/**/*"
     ],
     "win": {
@@ -61,6 +63,13 @@
     },
     "dmg": {
       "artifactName": "BK-Audio-Player-${version}-${arch}.${ext}"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "vendor/ffmpeg/current",
+        "to": "ffmpeg"
+      }
+    ],
+    "beforePack": "build/get-ffmpeg.js"
   }
 }

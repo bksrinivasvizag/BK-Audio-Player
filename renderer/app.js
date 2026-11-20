@@ -452,8 +452,17 @@ function markName(name) {
   }
   return out + esc(name.slice(pos));
 }
+function updateAddAll(count) {
+  const button = $('#addAllBtn');
+  const label = count ? `Add ${count.toLocaleString()} ${count === 1 ? 'result' : 'results'}` : 'Add all';
+  button.querySelector('span').textContent = label;
+  button.title = count ? `${label} to the queue` : 'No matching results to add';
+  button.disabled = count === 0;
+}
+
 function renderResults() {
   results = computeResults();
+  updateAddAll(results.length);
   const q = $('#searchInput').value.trim();
   const total = S.folders.filter(f => f.enabled).reduce((n, f) => n + f.tracks.length, 0);
   const scopeF = S.scope && S.folders.find(f => f.path === S.scope.root);
@@ -590,16 +599,52 @@ function moveEntries(list, to) {
   S.shuffleHistory = [];
   renderQueue(); save();
 }
+let queueUndo = null;
+
+function rememberQueueRemoval(remaining) {
+  queueUndo = {
+    before: S.queue.slice(), remaining: remaining.slice(),
+    selected: S.selected, selection: [...qSel],
+  };
+}
+
+function syncQueueUndo() {
+  if (queueUndo && (S.queue.length !== queueUndo.remaining.length ||
+    S.queue.some((track, index) => track !== queueUndo.remaining[index]))) queueUndo = null;
+  $('#undoQueueBtn').hidden = !queueUndo;
+}
+
+function undoQueueRemoval() {
+  syncQueueUndo();
+  if (!queueUndo) return;
+  const { before, selected, selection } = queueUndo;
+  const playing = S.queue[S.current];
+  queueUndo = null;
+  S.queue = before;
+  S.current = playing ? before.indexOf(playing) : -1;
+  S.selected = selected;
+  qSel.clear();
+  for (const track of selection) qSel.add(track);
+  S.shuffleHistory = [];
+  renderQueue();
+  probeDurations();
+  save();
+  toast('Queue restored');
+}
+
 function removeEntries(list) {
-  list = list.filter(t => S.queue.includes(t));
+  const tracksInQueue = new Set(S.queue);
+  list = list.filter(t => tracksInQueue.has(t));
   if (!list.length) return;
   if (list.length === 1) { removeFromQueue(S.queue.indexOf(list[0])); return; }
   const curT = S.queue[S.current], gone = new Set(list);
-  S.queue = S.queue.filter(t => !gone.has(t));
+  const remaining = S.queue.filter(t => !gone.has(t));
+  rememberQueueRemoval(remaining);
+  S.queue = remaining;
   if (curT && gone.has(curT)) { stop(true); S.current = -1; showNowPlaying(); }
   else S.current = curT ? S.queue.indexOf(curT) : -1;
   qSel.clear(); S.selected = -1; S.shuffleHistory = [];
-  renderQueue(); save();
+  renderQueue(); probeDurations(); save();
   toast(`Removed ${list.length} songs from the queue`);
 }
 const nextSlot = () => (S.current >= 0 ? S.current + 1 : 0);
@@ -624,6 +669,8 @@ $('#qSelBar').addEventListener('click', (e) => { const b = e.target.closest('[da
 $('#rSelBar').addEventListener('click', (e) => { const b = e.target.closest('[data-sa]'); if (b) resultsSelAction(b.dataset.sa); });
 $('#queueList').addEventListener('mousedown', () => { activeList = 'queue'; });
 $('#resultsList').addEventListener('mousedown', () => { activeList = 'results'; });
+$('.queue-pane').addEventListener('focusin', () => { activeList = 'queue'; });
+$('.search-pane').addEventListener('focusin', () => { activeList = 'results'; });
 function addFavs(list) {
   let n = 0;
   for (const t of list) if (!favSet.has(t.path)) { S.favs.unshift(slim(t)); favSet.add(t.path); n++; }
@@ -662,6 +709,7 @@ const queueDurationCells = new Map();
 function renderQueue() {
   const el = $('#queueList');
   queueDurationCells.clear();
+  syncQueueUndo();
   updateQueueTitle();
   syncQueueSel();
   if (!S.queue.length) {
@@ -718,12 +766,20 @@ $('#queueList').addEventListener('dblclick', (e) => {
   const row = e.target.closest('.q'); if (!row || e.target.closest('[data-act]')) return;
   playFromQueue(+row.dataset.i);
 });
+$('#undoQueueBtn').onclick = undoQueueRemoval;
 $('#clearBtn').onclick = () => {
   if (!S.queue.length) return;
   const keep = S.current >= 0 && !audio.paused ? S.queue[S.current] : null;
-  S.queue = keep ? [keep] : []; S.current = keep ? 0 : -1; S.selected = -1; qSel.clear();
+  const remaining = keep ? [keep] : [];
+  if (remaining.length === S.queue.length) return;
+  rememberQueueRemoval(remaining);
+  S.queue = remaining;
+  S.current = keep ? 0 : -1;
+  S.selected = -1;
+  S.shuffleHistory = [];
+  qSel.clear();
   if (!keep) { stop(true); showNowPlaying(); }
-  renderQueue(); save();
+  renderQueue(); probeDurations(); save();
   toast(keep ? 'Queue cleared (kept the playing song)' : 'Queue cleared');
 };
 
@@ -1288,7 +1344,9 @@ if (isMac) document.querySelectorAll('.mod').forEach(m => m.textContent = '⌘')
 
 // ================= KEYBOARD =================
 document.addEventListener('keydown', (e) => {
-  const typing = e.target.matches('input[type=text], input[type=search], textarea, select');
+  if (e.defaultPrevented) return;
+  const editing = e.target.isContentEditable || e.target.matches('input, textarea, select');
+  const activating = (e.key === ' ' || e.key === 'Enter') && e.target.closest('button, a[href]');
   const mod = isMac ? e.metaKey : e.ctrlKey;
   if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); setLeftHidden(!S.layout.leftHidden, true); return; }
   if (mod && e.key.toLowerCase() === 'f') {
@@ -1304,8 +1362,13 @@ document.addEventListener('keydown', (e) => {
   if (mod && (e.key === '+' || e.key === '=')) { e.preventDefault(); stepZoom(1); return; }
   if (mod && (e.key === '-' || e.key === '_')) { e.preventDefault(); stepZoom(-1); return; }
   if (mod && e.key === '0') { e.preventDefault(); S.uiZoom = 'auto'; applyZoom(true); save(); return; }
-  if (e.key === 'Escape') { hideMenu(); closeModals(); if (typing) e.target.blur(); return; }
-  if (typing || !$('#playlistModal').hidden || e.target.closest?.('.dialog')) return;
+  if (e.key === 'Escape') { hideMenu(); closeModals(); if (editing) e.target.blur(); return; }
+  if (editing || activating || !$('#playlistModal').hidden || e.target.closest('.dialog')) return;
+  if (queueUndo && mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    undoQueueRemoval();
+    return;
+  }
   if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAllIn(activeList); return; }
   if (e.shiftKey && !mod && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); setClearEnd(!S.clearEnd, true); return; }
   switch (e.key) {
@@ -1319,12 +1382,14 @@ document.addEventListener('keydown', (e) => {
     case 'f': case 'F': if (!mod && S.queue[S.current]) toggleFav(S.queue[S.current]); break;
     case 's': case 'S': if (!mod) { setShuffle(!S.shuffle); toast(S.shuffle ? 'Shuffle: on' : 'Shuffle: off'); } break;
     case 'Delete':
-      if (activeList === 'queue' && qSel.size > 1) removeEntries(qSelected());
+      if (activeList !== 'queue') break;
+      if (qSel.size > 1) removeEntries(qSelected());
       else if (S.selected >= 0) removeFromQueue(S.selected);
       break;
     case 'Enter':
-      if (activeList === 'results' && rSel.size) { resultsSelAction('add'); break; }
-      if (S.selected >= 0) playFromQueue(S.selected);
+      if (activeList === 'results') {
+        if (rSel.size) resultsSelAction('add');
+      } else if (S.selected >= 0) playFromQueue(S.selected);
       break;
   }
 });

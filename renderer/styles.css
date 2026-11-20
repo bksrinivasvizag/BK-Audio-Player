@@ -75,6 +75,10 @@ select option { background: var(--panel2); color: var(--text); }
 .icon-btn:hover, .text-btn:hover, .mode-btn:hover { background: var(--hover); color: var(--text); }
 .text-btn { display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px; border-radius: 6px; font-size: calc(12px * var(--fs)); color: var(--accent); }
 .text-btn i { width: 14px; height: 14px; }
+.text-btn[hidden] { display: none; }
+.text-btn:disabled { color: var(--muted); cursor: default; }
+.hdr-actions .text-btn { white-space: nowrap; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .toggle.on { color: var(--accent) !important; background: color-mix(in srgb, var(--accent) 16%, transparent); }
 
 /* ================= LAYOUT ================= */
@@ -146,7 +150,7 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .fmt { font-size: calc(10px * var(--fs)); padding: 1px 6px; border-radius: 4px; background: var(--chip); color: var(--chip-text); flex: none; font-family: var(--mono); }
 .fmt:empty { display: none; }
 .row .acts { display: flex; gap: 2px; opacity: 0; flex: none; }
-.row:hover .acts, .row.sel .acts { opacity: 1; }
+.row:hover .acts, .row:focus-within .acts, .row.sel .acts { opacity: 1; }
 .row .acts .icon-btn { width: 24px; height: 24px; color: inherit; }
 .row .acts .icon-btn i { width: 14px; height: 14px; }
 .grip { color: var(--muted); opacity: .35; cursor: grab; display: inline-flex; }

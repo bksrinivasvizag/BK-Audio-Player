@@ -53,7 +53,7 @@
             <div class="media-filter" id="mediaFilter" hidden>
               <button data-mf="all" title="Songs and videos">All</button><button data-mf="songs" title="Only songs"><i data-icon="note"></i></button><button data-mf="videos" title="Only videos (only their sound plays)"><i data-icon="video"></i></button>
             </div>
-            <button id="addAllBtn" class="text-btn" title="Add every song shown to the queue"><i data-icon="plus"></i><span>Add all</span></button>
+            <button id="addAllBtn" class="text-btn" title="Add all matching results to the queue" disabled><i data-icon="plus"></i><span>Add all</span></button>
           </div>
         </div>
         <div class="list" id="resultsList"></div>
@@ -80,6 +80,7 @@
         <div class="hdr">
           <span class="hdr-title" id="queueTitle">Queue</span>
           <div class="hdr-actions">
+            <button id="undoQueueBtn" class="text-btn" title="Undo the last bulk queue removal" hidden>Undo</button>
             <button id="ytBtn" class="icon-btn yt-btn" title="Add from YouTube — stream or download the sound (Ctrl+V or drag a link also opens it)"><i data-icon="yt"></i></button>
             <span class="q-tools">
               <button id="savePlBtn" class="icon-btn" title="Save queue as playlist"><i data-icon="save"></i></button>

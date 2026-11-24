@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('api', {
   watchFolders: (roots) => ipcRenderer.invoke('library:watch', roots),
   onLibraryChanged: (cb) => ipcRenderer.on('library:changed', (_e, root) => cb(root)),
   setGlobalShortcuts: (on) => ipcRenderer.invoke('shortcuts:set', on),
+  globalShortcutState: () => ipcRenderer.invoke('shortcuts:state'),
+  confirm: (o) => ipcRenderer.invoke('dialog:confirm', o),
   playlists: {
     list: () => ipcRenderer.invoke('playlists:list'),
     save: (name, paths) => ipcRenderer.invoke('playlists:save', name, paths),
@@ -32,10 +34,13 @@ contextBridge.exposeInMainWorld('api', {
     importM3U: () => ipcRenderer.invoke('m3u:import'),
   },
   onCommand: (cb) => ipcRenderer.on('command', (_e, cmd, arg) => cb(cmd, arg)),
+  onWindowShown: (cb) => ipcRenderer.on('window:shown', (_e, v) => cb(v)),
   showMain: () => ipcRenderer.invoke('main:show'),
   minimizeMain: () => ipcRenderer.invoke('main:minimize'),
   resizeMainBy: (axis, d) => ipcRenderer.invoke('main:resizeBy', axis, d),
   mediaInfo: (p) => ipcRenderer.invoke('media:info', p),
+  mediaInUse: (urls) => ipcRenderer.send('media:inUse', urls),
+  decoderCount: () => ipcRenderer.invoke('media:decoders'),
   openVideo: (p) => ipcRenderer.invoke('media:openVideo', p),
   yt: {
     ensure: () => ipcRenderer.invoke('yt:ensure'),

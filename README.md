@@ -18,10 +18,10 @@
 - **Resizing:** the window resizes freely (minimum 360×300). Drag the bar between the two boxes, or the bar inside the left box. Double-click a bar to reset it. If the window is narrower than 640 px, the two boxes stack on top of each other.
 - **Themes:** Midnight, Studio, Serene and Serene Dark. Pick one from the toolbar or in Settings.
 - **Loop:** use **All** to repeat the whole queue or **One** to repeat the current song. Press L to switch between off, all and one.
-- **Shuffle, stop, and fade out and stop:** set the fade length in Settings.
+- **Shuffle, stop, and fade out and stop:** set the fade length in Settings. Shuffle plays every song once per round; with Loop off the queue then ends, with Loop all a new round starts.
 - **Sound output:** choose which sound card or speaker plays the audio. The list updates when devices are plugged in or removed.
 - **Playlists:** save and load named playlists, or import and export `.m3u` files.
-- **Keyboard:** Space, the arrow keys, M, L and S work in the app. Ctrl/⌘+Alt shortcuts work while the app is in the background, and the keyboard media keys also work.
+- **Keyboard:** Space, the arrow keys, M, L and S work in the app. Ctrl/⌘ + Alt/⌥ + Shift + Space / arrow shortcuts work while the app is in the background (they don't clash with BK Video Player's Ctrl/⌘ + Alt/⌥ keys; if another app holds one, Settings says which), and the keyboard media keys also work.
 - **Drag and drop:** reorder the queue, or drag songs from the results into the queue. You can also drop folders or audio files onto the window from Explorer or Finder.
 - **Saved settings:** the app remembers your folders, queue, playback position, theme, sound output, volume and layout.
 

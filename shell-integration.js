@@ -69,7 +69,11 @@ const MAC_ACTIONS = [
   { file: 'Play in BK Audio Player.workflow', label: 'Play in BK Audio Player', flag: '--ap-play', test: '-f', types: ['public.audio', 'public.movie'] },
 ];
 const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const uuid = () => require('crypto').randomUUID().toUpperCase();
+// fixed IDs, made from the Quick Action's name: the file comes out the same at every start, so it isn't rewritten
+const uuid = (seed) => {
+  const h = require('crypto').createHash('sha1').update('BK Audio Player|' + seed).digest('hex').toUpperCase();
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+};
 function macBundlePath() { return path.resolve(process.execPath, '..', '..', '..'); }   // …/BK Audio Player.app
 function infoPlist(a) {
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -131,10 +135,10 @@ function wflow(a, appPath) {
 				<key>CanShowWhenRun</key><true/>
 				<key>Category</key><array><string>AMCategoryUtilities</string></array>
 				<key>Class Name</key><string>RunShellScriptAction</string>
-				<key>InputUUID</key><string>${uuid()}</string>
+				<key>InputUUID</key><string>${uuid(a.file + '|input')}</string>
 				<key>Keywords</key><array><string>Shell</string><string>Script</string></array>
-				<key>OutputUUID</key><string>${uuid()}</string>
-				<key>UUID</key><string>${uuid()}</string>
+				<key>OutputUUID</key><string>${uuid(a.file + '|output')}</string>
+				<key>UUID</key><string>${uuid(a.file + '|action')}</string>
 				<key>UnlocalizedApplications</key><array><string>Automator</string></array>
 				<key>arguments</key>
 				<dict>
@@ -174,18 +178,29 @@ function wflow(a, appPath) {
 }
 const OLD_MAC_FILES = ['Add to Audio Player Library.workflow', 'Add to Audio Player Queue.workflow', 'Play in Audio Player.workflow'];
 function removeOldMacActions() {
-  for (const f of OLD_MAC_FILES) { try { fs.rmSync(path.join(servicesDir(), f), { recursive: true, force: true }); } catch {} }
+  let removed = false;
+  for (const f of OLD_MAC_FILES) {
+    const p = path.join(servicesDir(), f);
+    if (fs.existsSync(p)) { try { fs.rmSync(p, { recursive: true, force: true }); removed = true; } catch {} }
+  }
+  return removed;
+}
+// write only when the file is missing or different (the app checks the Quick Actions at every start)
+function writeIfChanged(file, content) {
+  try { if (fs.readFileSync(file, 'utf8') === content) return false; } catch {}
+  fs.writeFileSync(file, content);
+  return true;
 }
 async function macRegister() {
-  removeOldMacActions();
+  let changed = removeOldMacActions();
   const appPath = macBundlePath();
   for (const a of MAC_ACTIONS) {
     const dir = path.join(servicesDir(), a.file, 'Contents');
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'Info.plist'), infoPlist(a));
-    fs.writeFileSync(path.join(dir, 'document.wflow'), wflow(a, appPath));
+    if (writeIfChanged(path.join(dir, 'Info.plist'), infoPlist(a))) changed = true;
+    if (writeIfChanged(path.join(dir, 'document.wflow'), wflow(a, appPath))) changed = true;
   }
-  await run('/System/Library/CoreServices/pbs', ['-update']);
+  if (changed) await run('/System/Library/CoreServices/pbs', ['-update']);   // tell macOS only when something changed
   return true;
 }
 async function macUnregister() {

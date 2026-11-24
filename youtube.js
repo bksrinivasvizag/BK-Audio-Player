@@ -161,6 +161,22 @@ async function stream(id) {
   } catch (e) { streams.delete(id); throw e; }
 }
 const invalidate = (id) => streams.delete(id);
+// the sound stream failed while playing (after the retries in media.js): forget the address, keep the reason
+const failures = new Map();   // id → { why, at }
+function streamFailed(id, errText) {
+  invalidate(id);
+  const t = String(errText || '');
+  const why = /\b403\b|forbidden/i.test(t) ? 'YouTube refused the sound stream (HTTP 403) — try again in a moment'
+    : /\b404\b|\b410\b/.test(t) ? 'the sound address had expired'
+    : /timed? ?out|connection|network|resolve|getaddrinfo|unreachable/i.test(t) ? 'No connection to YouTube — check the internet'
+    : /\b5\d\d\b/.test(t) ? 'YouTube had a server problem — try again in a moment'
+    : 'the sound stream stopped';
+  failures.set(id, { why, at: Date.now() });
+}
+function lastFailure(id) {
+  const f = failures.get(id);
+  return f && Date.now() - f.at < 60000 ? f.why : '';
+}
 
 // ---------- saving the sound as MP3 ----------
 const defaultFolder = () => path.join(app.getPath('music'), 'BK Audio Player YouTube');
@@ -230,4 +246,4 @@ function autoUpdate() {
   setTimeout(() => { update().catch(() => {}); }, 30000);
 }
 
-module.exports = { init, ensure, resolve, resolveVideo, resolvePlaylist, stream, invalidate, save, saveFolder, defaultFolder, version, update, autoUpdate, watchUrl, toolPath, exists };
+module.exports = { init, ensure, resolve, resolveVideo, resolvePlaylist, stream, invalidate, streamFailed, lastFailure, save, saveFolder, defaultFolder, version, update, autoUpdate, watchUrl, toolPath, exists };

@@ -30,16 +30,53 @@ function ffmpegPath() {
   return exe;                                                                   // ffmpeg on the PATH
 }
 const procs = new Set();
+// Stop an ffmpeg for sure. On macOS / Linux a plain kill() only asks it to quit (SIGTERM), and a decoder whose
+// output is paused is stuck writing to its full pipe, so it never gets to quit: close the pipe and force it.
+// (Windows always ends the process at once.) Marked, so its stream doesn't count as a failed sound.
+function hardKill(p) {
+  if (!p) return;
+  p.released = true;
+  try { if (p.stdout) p.stdout.destroy(); } catch {}
+  try { p.kill('SIGKILL'); } catch {}
+}
 function run(args, opts = {}) {
   const p = spawn(ffmpegPath(), args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...opts });
   procs.add(p);
   p.on('close', () => procs.delete(p));
   p.on('error', () => procs.delete(p));
   // never let more than a handful of decoders pile up (each seek starts a new one)
-  if (procs.size > 10) { const old = procs.values().next().value; try { old.kill(); } catch {} procs.delete(old); }
+  if (procs.size > 10) { const old = procs.values().next().value; hardKill(old); procs.delete(old); }
   return p;
 }
-function killAll() { for (const p of procs) { try { p.kill(); } catch {} } procs.clear(); }
+function killAll() { for (const p of procs) hardKill(p); procs.clear(); }
+
+// ---------- decoders that are no longer needed ----------
+// A cancelled request does not always reach the stream below, so a decoder could stay paused (alive) after
+// the player moved on. The window says which sounds it still uses; every other decoder is stopped.
+const decoders = new Map();   // ffmpeg process → key ('p:<file>' or 'yt:<id>')
+const keyOfUrl = (u) => {
+  try {
+    const url = new URL(u);
+    if (url.protocol !== 'apmedia:') return '';
+    const yt = url.searchParams.get('yt'); if (yt) return 'yt:' + yt;
+    const p = url.searchParams.get('p'); return p ? 'p:' + p : '';
+  } catch { return ''; }
+};
+const KEEP_PER_SOUND = 2;      // each seek starts a decoder: the newest ones of a sound in use are kept
+function trackDecoder(p, key) {
+  decoders.set(p, key);
+  const forget = () => decoders.delete(p);
+  p.on('close', forget); p.on('error', forget);
+  const same = [...decoders].filter(([, k]) => k === key).map(([proc]) => proc);
+  for (const old of same.slice(0, Math.max(0, same.length - KEEP_PER_SOUND))) { hardKill(old); decoders.delete(old); }
+}
+function releaseUnused(urlsInUse) {
+  const keep = new Set((Array.isArray(urlsInUse) ? urlsInUse : []).map(keyOfUrl).filter(Boolean));
+  let n = 0;
+  for (const [p, key] of decoders) if (!keep.has(key)) { hardKill(p); decoders.delete(p); n++; }
+  return n;
+}
+const decoderCount = () => decoders.size;
 
 // ---------- .webm: song or video? ----------
 const webmCache = new Map();
@@ -83,7 +120,7 @@ function parseInfo(text) {
 function readStderr(p, limit, ms) {
   return new Promise((resolve) => {
     let err = '';
-    const t = setTimeout(() => { try { p.kill(); } catch {} }, ms);
+    const t = setTimeout(() => hardKill(p), ms);
     p.stderr.on('data', d => { if (err.length < limit) err += d; });
     p.stdout.resume();
     const done = () => { clearTimeout(t); resolve(err); };
@@ -122,10 +159,13 @@ function wavHeader(dataLen) {
   return b;
 }
 // bytes [start, end] of a WAV whose sound comes from `input` (a file, or a web address with headers)
+// A YouTube address can answer "403 Forbidden" for the first seconds after yt-dlp handed it out:
+// the same address is then tried again a few times (2 s, 3 s, 4 s later) before giving up.
+const RETRY_403 = [2000, 3000, 4000];
 function wavStream(input, dataLen, start, end, onFail) {
   const want = end - start + 1;
-  let proc = null, sent = 0, closed = false, padding = false;
-  const stop = () => { if (proc) { try { proc.kill(); } catch {} proc = null; } };
+  let proc = null, sent = 0, closed = false, padding = false, retryTimer = null, tries = 0;
+  const stop = () => { clearTimeout(retryTimer); if (proc) { hardKill(proc); proc = null; } };
   const pad = (c) => {
     while (sent < want && c.desiredSize > 0) {
       const size = Math.min(1 << 16, want - sent, c.desiredSize);
@@ -144,40 +184,51 @@ function wavStream(input, dataLen, start, end, onFail) {
       if (sent >= want) { closed = true; c.close(); return; }
       const pcmStart = Math.max(0, start - 44);
       const frame = Math.floor(pcmStart / FRAME);
-      let skip = pcmStart - frame * FRAME;
       const args = ['-hide_banner', '-loglevel', 'error', '-nostdin'];
       if (input.headers) args.push(...input.headers);
       if (frame > 0) args.push('-ss', (frame / RATE).toFixed(6));
       args.push('-i', input.src, '-map', '0:a:0', '-vn', '-sn', '-dn', '-ac', '2', '-ar', String(RATE),
         '-f', 's16le', '-acodec', 'pcm_s16le', 'pipe:1');
-      proc = run(args);
-      const p = proc;
-      let errText = '';
-      p.stderr.on('data', d => { if (errText.length < 4000) errText += d; });
-      p.stdout.on('data', (buf) => {
-        if (closed) return;
-        if (skip) { const k = Math.min(skip, buf.length); buf = buf.subarray(k); skip -= k; if (!buf.length) return; }
-        const n = Math.min(buf.length, want - sent);
-        try { c.enqueue(new Uint8Array(buf.subarray(0, n))); } catch { closed = true; stop(); return; }
-        sent += n;
-        if (sent >= want) { closed = true; try { c.close(); } catch {} stop(); return; }
-        if (c.desiredSize !== null && c.desiredSize <= 0) p.stdout.pause();
-      });
-      const finish = (code) => {
-        if (closed || padding) return;
-        proc = null;
-        if (code !== 0) {
-          closed = true;
-          onFail?.(errText);
-          c.error(new Error(errText.trim() || 'ffmpeg failed'));
-          return;
-        }
-        // Pad a clean early EOF on demand to honor the advertised WAV length.
-        padding = true;
-        pad(c);
+      const begin = () => {
+        let skip = pcmStart - frame * FRAME, gotData = false;
+        proc = run(args);
+        const p = proc;
+        if (input.key) trackDecoder(p, input.key);
+        let errText = '';
+        p.stderr.on('data', d => { if (errText.length < 4000) errText += d; });
+        p.stdout.on('data', (buf) => {
+          if (closed || p !== proc) return;
+          gotData = true;
+          if (skip) { const k = Math.min(skip, buf.length); buf = buf.subarray(k); skip -= k; if (!buf.length) return; }
+          const n = Math.min(buf.length, want - sent);
+          try { c.enqueue(new Uint8Array(buf.subarray(0, n))); } catch { closed = true; stop(); return; }
+          sent += n;
+          if (sent >= want) { closed = true; try { c.close(); } catch {} stop(); return; }
+          if (c.desiredSize !== null && c.desiredSize <= 0) p.stdout.pause();
+        });
+        const finish = (code) => {
+          if (closed || padding || p !== proc) return;
+          proc = null;
+          if (p.released) { closed = true; try { c.error(new Error('stopped')); } catch {} return; }   // stopped on purpose (no longer used)
+          if (code !== 0) {
+            // web address refused before any sound came: wait a moment and ask the same address again
+            if (!gotData && /^https?:/i.test(input.src) && /\b403\b|forbidden/i.test(errText) && tries < RETRY_403.length) {
+              retryTimer = setTimeout(() => { if (!closed) begin(); }, RETRY_403[tries++]);
+              return;
+            }
+            closed = true;
+            onFail?.(errText);
+            c.error(new Error(errText.trim() || 'ffmpeg failed'));
+            return;
+          }
+          // Pad a clean early EOF on demand to honor the advertised WAV length.
+          padding = true;
+          pad(c);
+        };
+        p.on('close', finish);
+        p.on('error', () => finish(1));
       };
-      p.on('close', finish);
-      p.on('error', () => finish(1));
+      begin();
     },
     pull(c) {
       if (padding) pad(c);
@@ -206,9 +257,9 @@ function handleProtocol(youtube) {
         const id = u.searchParams.get('yt');
         if (!youtube || !/^[\w-]{11}$/.test(id)) return fail(400);
         const s = await youtube.stream(id);
-        input = { src: s.src, headers: s.headers };
+        input = { src: s.src, headers: s.headers, key: 'yt:' + id };
         duration = s.duration + 1;                    // YouTube gives whole seconds: never cut the last word
-        input.onFail = () => youtube.invalidate(id);
+        input.onFail = (errText) => (youtube.streamFailed ? youtube.streamFailed(id, errText) : youtube.invalidate(id));
       } else {
         const file = u.searchParams.get('p') || '';
         if (!path.isAbsolute(file) || !isMedia(file)) return fail(403);
@@ -216,7 +267,7 @@ function handleProtocol(youtube) {
         if (!info) return fail(404, 'File not found');
         if (!info.audio) return fail(415, 'This file has no sound');
         if (!(info.duration > 0)) return fail(415, 'Could not read the length of this file');
-        input = { src: file };
+        input = { src: file, key: 'p:' + file };
         duration = info.duration;
       }
       const dataLen = Math.ceil(duration * RATE) * FRAME, total = 44 + dataLen;
@@ -243,5 +294,5 @@ function handleProtocol(youtube) {
 
 module.exports = {
   AUDIO_EXT, VIDEO_EXT, MEDIA_EXTS, isAudio, isVideoExt, isMedia, extOf, webmHasVideo, markVideos,
-  ffmpegPath, mediaInfo, registerScheme, handleProtocol, killAll, run,
+  ffmpegPath, mediaInfo, registerScheme, handleProtocol, killAll, run, releaseUnused, decoderCount,
 };

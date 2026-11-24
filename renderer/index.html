@@ -166,13 +166,35 @@
         </div>
 
         <div class="cue-row" id="cueRow" hidden>
-          <span class="cue-badge"><i data-icon="headphones"></i>Pre-listen</span>
-          <span id="cueName" class="cue-name"></span>
-          <span id="cueTime" class="time cue-time"></span>
-          <input type="range" id="cueSeek" class="range" min="0" max="1000" value="0" title="Seek pre-listen">
-          <input type="range" id="cueVol" class="range vol cue-vol" min="0" max="100" value="80" title="Pre-listen volume">
-          <button id="cueAdd" class="icon-btn small" title="Add to queue"><i data-icon="plus"></i></button>
-          <button id="cueStop" class="icon-btn small" title="Stop pre-listen"><i data-icon="x"></i></button>
+          <!-- top line: song, time, position, speed, volume, add to queue, close -->
+          <div class="cue-top">
+            <span class="cue-badge"><i data-icon="headphones"></i>Pre-listen</span>
+            <span id="cueName" class="cue-name"></span>
+            <span id="cueTime" class="time cue-time"></span>
+            <input type="range" id="cueSeek" class="range" min="0" max="1000" value="0" title="Seek pre-listen">
+            <label class="mini" id="cueSpeedMini" title="Pre-listen speed (pitch stays the same)"><i data-icon="speed"></i>
+              <select id="cueSpeed">
+                <option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="0.9">0.9×</option><option value="1" selected>1×</option>
+                <option value="1.1">1.1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option>
+              </select>
+            </label>
+            <input type="range" id="cueVol" class="range vol cue-vol" min="0" max="100" value="80" title="Pre-listen volume">
+            <button id="cueAdd" class="icon-btn small" title="Add to queue"><i data-icon="plus"></i></button>
+            <button id="cueClose" class="icon-btn small" title="Close pre-listen"><i data-icon="x"></i></button>
+          </div>
+          <!-- second line: which sound card it plays on, ±10 s / play / pause / stop / next, play in the main player -->
+          <div class="cue-ctrl">
+            <label class="cue-out" id="cueOut" title="Sound card the pre-listen plays on"><i data-icon="headphones"></i><select id="cueSelect2"></select></label>
+            <span class="cue-btns">
+              <button id="cueBack" class="icon-btn small" title="Back 10 seconds"><i data-icon="back10"></i></button>
+              <button id="cuePlay" class="icon-btn small" title="Play pre-listen (P)"><i data-icon="playSmall"></i></button>
+              <button id="cuePause" class="icon-btn small" title="Pause pre-listen (P)"><i data-icon="pause"></i></button>
+              <button id="cueStopBtn" class="icon-btn small" title="Stop pre-listen — back to the start (Shift + P)"><i data-icon="stop"></i></button>
+              <button id="cueFwd" class="icon-btn small" title="Forward 10 seconds"><i data-icon="fwd10"></i></button>
+              <button id="cueNext" class="icon-btn small" title="Pre-listen the next song in the queue (N)"><i data-icon="next"></i></button>
+            </span>
+            <button id="cueToMain" class="text-btn cue-main" title="Play this song in the main player, from where the pre-listen is"><i data-icon="vol"></i><span>Play in main</span></button>
+          </div>
         </div>
       </div>
     </section>
@@ -193,7 +215,7 @@
 
         <h4>Display</h4>
         <label class="set-row">Interface size
-          <select id="uiZoom" title="Make everything smaller or larger (Ctrl + / Ctrl − / Ctrl 0)">
+          <select id="uiZoom" title="Make everything smaller or larger (Ctrl + plus, Ctrl + minus, Ctrl + 0)">
             <option value="auto">Auto (fit my screen)</option>
             <option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option>
             <option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option>
@@ -242,7 +264,8 @@
         <label class="set-row check"><input type="checkbox" id="startLogin"> <span id="startLoginLabel">Open BK Audio Player when I log in</span></label>
         <label class="set-row check"><input type="checkbox" id="shellMenu" checked> <span id="shellMenuLabel">Show BK Audio Player in the File Explorer right-click menu</span></label>
         <div class="set-note" id="shellMenuNote">Right-click a folder → “Add to BK Audio Player library”, or an audio or video file → “Add to BK Audio Player queue” / “Play in BK Audio Player”. On Windows 11 these are under “Show more options”.</div>
-        <label class="set-row check"><input type="checkbox" id="globalKeys"> Global shortcuts (work while the app is in the background)</label>
+        <label class="set-row check"><input type="checkbox" id="globalKeys"> Global shortcuts (work while the app is in the background): <span class="mod">Ctrl</span> + <span class="alt">Alt</span> + <span class="shift">Shift</span> + Space / ← / → / ↑ / ↓</label>
+        <div class="set-note warn" id="globalKeysNote" hidden></div>
 
         <h4>Extra features</h4>
         <label class="set-row check"><input type="checkbox" id="stopEachSet"> Stop after each song (cue mode — press Play for the next one)</label>
@@ -300,11 +323,13 @@
           <tr><td><span class="mod">Ctrl</span> + V</td><td>Open “Add from YouTube” with the copied links</td></tr>
           <tr><td><span class="mod">Ctrl</span> + F</td><td>Search</td></tr>
           <tr><td>Enter</td><td>Play the selected queue song (song list: add the selected songs to the queue)</td></tr>
-          <tr><td>Delete</td><td>Remove the selected songs from the queue</td></tr>
+          <tr><td>Delete <span class="mac-only">or ⌫</span></td><td>Remove the selected songs from the queue</td></tr>
           <tr><td><span class="mod">Ctrl</span> + click / Shift + click</td><td>Select several songs (one more / a range)</td></tr>
           <tr><td><span class="mod">Ctrl</span> + A</td><td>Select every song in the list you last clicked</td></tr>
           <tr><td>Shift + K</td><td>Clear at end on / off</td></tr>
-          <tr><td><span class="mod">Ctrl</span> + Alt + Space / ← / → / ↑ / ↓</td><td>Global: play-pause / prev / next / volume</td></tr>
+          <tr><td>P / Shift + P</td><td>Pre-listen: play-pause / stop (back to the start)</td></tr>
+          <tr><td>N</td><td>Pre-listen the next song in the queue</td></tr>
+          <tr><td><span class="mod">Ctrl</span> + <span class="alt">Alt</span> + <span class="shift">Shift</span> + Space / ← / → / ↑ / ↓</td><td>Global: play-pause / prev / next / volume</td></tr>
           <tr><td>Media keys</td><td>Play-pause / previous / next</td></tr>
         </table>
       </div>

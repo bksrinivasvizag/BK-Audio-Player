@@ -62,6 +62,8 @@ const ICONS = {
   yt: '<rect x="2" y="5" width="20" height="14" rx="4"/><path d="M10 9v6l5.2-3z" fill="currentColor" stroke="none"/>',
   download: '<path d="M12 4v11M7 10l5 5 5-5"/><path d="M5 20h14"/>',
   clearEnd: '<path d="M3 6h13M3 11h10M3 16h6"/><path d="M14.5 14.5l6 6M20.5 14.5l-6 6"/>',
+  back10: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/><text x="13" y="15.6" text-anchor="middle" font-size="7.5" font-weight="700" font-family="Arial, sans-serif" fill="currentColor" stroke="none">10</text>',
+  fwd10: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9"/><path d="M19.5 4.5V9H15"/><text x="11" y="15.6" text-anchor="middle" font-size="7.5" font-weight="700" font-family="Arial, sans-serif" fill="currentColor" stroke="none">10</text>',
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
 const icon = (name) => `<i data-icon="${name}">${svg(name)}</i>`;
@@ -79,7 +81,12 @@ const fmtTime = (s) => {
 };
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 let toastTimer;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600); }
+// shortcut names on a Mac: ⌘ instead of Ctrl, ⌥ instead of Alt, ⇧ instead of Shift (messages, tooltips, menus)
+function modKeys(s) {
+  if (!isMac) return String(s);
+  return String(s).replace(/Ctrl\/⌘/g, '⌘').replace(/Ctrl ?\+ ?/g, '⌘').replace(/Alt ?\+ ?/g, '⌥').replace(/Shift ?\+ ?/g, '⇧').replace(/\bCtrl\b/g, '⌘');
+}
+function toast(msg) { const t = $('#toast'); t.textContent = modKeys(msg); t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600); }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function hashHue(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360; }
 
@@ -93,7 +100,7 @@ const S = {
   shuffle: false,
   volume: 80, muted: false,
   theme: 'midnight',
-  outputDeviceId: 'default',
+  outputDeviceId: 'default', outputDeviceName: '',   // sound card picked in Settings (kept until the user picks another)
   fadeLen: 3,
   globalShortcuts: true,
   scope: null,          // {root, key} — library folder (key '') or subfolder (key 'A/B') to browse
@@ -113,7 +120,7 @@ const S = {
   textSize: 1,
   show: {},             // key -> false when hidden in Settings > Show / hide
   uiZoom: 'auto',
-  cueDeviceId: 'default', cueVolume: 80,
+  cueDeviceId: 'default', cueDeviceName: '', cueVolume: 80, cueSpeed: 1,
   layout: { leftPct: 38, leftPctStacked: 45, foldersPct: 45 },
   shuffleHistory: [],
   mediaFilter: 'all',    // song list: all | songs | videos
@@ -140,6 +147,19 @@ function setSource(el, t) {
   const u = playUrl(t);
   el.crossOrigin = u.startsWith('apmedia:') ? 'anonymous' : null;   // lets the sound go through the loudness / sound-card chain
   el.src = u;
+  reportMediaInUse();
+}
+// tell the main process which converted sounds (video files, YouTube) are still in use: it stops the other decoders
+const reportMediaInUse = debounce(() => {
+  const urls = [audio, cue].map(el => el.getAttribute('src') || '').filter(u => u.startsWith('apmedia:'));
+  api.mediaInUse(urls);
+}, 300);
+// a stopped video / YouTube sound lets go of its decoder (pressing Play opens it again)
+function unloadConverted(el) {
+  if (!(el.getAttribute('src') || '').startsWith('apmedia:')) return false;
+  el.removeAttribute('src'); el.load();
+  reportMediaInUse();
+  return true;
 }
 function mediaMark(t) {
   if (isYt(t)) return `<i class="mmark yt" title="YouTube — only the sound plays">${svg('yt')}</i>`;
@@ -158,9 +178,9 @@ function saveNow() {
     folders: S.folders.map(f => ({ path: f.path, enabled: f.enabled })),
     queue: S.queue.map(t => t.path), current: S.current, position: audio.currentTime || 0,
     loopMode: S.loopMode, shuffle: S.shuffle, volume: S.volume, muted: S.muted, theme: S.theme,
-    outputDeviceId: S.outputDeviceId, fadeLen: S.fadeLen, expanded: [...S.expanded],
+    outputDeviceId: S.outputDeviceId, outputDeviceName: S.outputDeviceName, fadeLen: S.fadeLen, expanded: [...S.expanded],
     favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed, timeMode: S.timeMode, textSize: S.textSize, stopEach: S.stopEach, transition: S.transition, leveling: S.leveling, miniMinimize: S.miniMinimize, miniBounds: S.miniBounds, show: S.show, uiZoom: S.uiZoom, settingsBounds: S.settingsBounds,
-    cueDeviceId: S.cueDeviceId, cueVolume: S.cueVolume, globalShortcuts: S.globalShortcuts, layout: S.layout,
+    cueDeviceId: S.cueDeviceId, cueDeviceName: S.cueDeviceName, cueVolume: S.cueVolume, cueSpeed: S.cueSpeed, globalShortcuts: S.globalShortcuts, layout: S.layout,
     mediaFilter: S.mediaFilter, ytInfo: S.ytInfo, ytAddLib: S.ytAddLib, ytMode: S.ytMode, ytWhere: S.ytWhere, ytQuality: S.ytQuality, ytBounds: S.ytBounds, clearEnd: S.clearEnd,
   });
 }
@@ -710,27 +730,16 @@ function removeFromQueue(i) {
   renderQueue(); save();
 }
 const queueDurationCells = new Map();
-
-function renderQueue() {
-  const el = $('#queueList');
-  queueDurationCells.clear();
-  syncQueueUndo();
-  updateQueueTitle();
-  syncQueueSel();
-  if (!S.queue.length) {
-    el.innerHTML = `<div class="empty">The queue is empty.<br>Double-click a song, press <b>+</b>, or drag songs here.</div>`;
-    updateSelBar();
-    return;
-  }
-  const studio = S.theme === 'studio';
-  el.innerHTML = S.queue.map((t, i) => {
-    const cur = i === S.current;
-    const d = durations.get(t.path);
-    const lead = cur ? `<span class="num">${audio.paused ? icon('pause') : '<span class="eq"><i></i><i></i><i></i></span>'}</span>` :
-      `<span class="num">${studio ? String(i + 1).padStart(2, '0') : i + 1}</span>`;
-    return `
-    <div class="row q ${cur ? 'cur' : ''} ${qSel.has(t) ? 'sel' : ''} ${S.current > i && !S.shuffle ? 'played' : ''}" data-i="${i}" draggable="true" title="${esc(t.path)}">
-      <span class="grip">${icon('grip')}</span>${lead}
+const EQ_HTML = '<span class="eq"><i></i><i></i><i></i></span>';
+function queueLead(i, studio) {
+  if (i === S.current) return `<span class="num">${audio.paused ? icon('pause') : EQ_HTML}</span>`;
+  return `<span class="num">${studio ? String(i + 1).padStart(2, '0') : i + 1}</span>`;
+}
+function queueRowHtml(t, i, studio) {
+  const d = durations.get(t.path);
+  return `
+    <div class="row q ${i === S.current ? 'cur' : ''} ${qSel.has(t) ? 'sel' : ''} ${S.current > i && !S.shuffle ? 'played' : ''}" data-i="${i}" draggable="true" title="${esc(t.path)}">
+      <span class="grip">${icon('grip')}</span>${queueLead(i, studio)}
       <div class="t"><div>${mediaMark(t)}${esc(t.name || 'YouTube video')}${favMark(t)}</div><div class="sub">${queueSub(t)}</div></div>
       ${studio ? `<span class="fmt">${esc(t.ext)}</span>` : ''}
       <span class="acts">
@@ -741,13 +750,68 @@ function renderQueue() {
       </span>
       <span class="dur">${d ? fmtTime(d) : ''}</span>
     </div>`;
-  }).join('');
-  el.querySelectorAll('.dur').forEach((cell, i) => {
-    const path = S.queue[i].path;
+}
+
+// A long queue only draws the rows that can be seen (plus a few around them); empty space above and below
+// stands in for the rest. Thousands of rows no longer slow the window down or take lots of memory.
+const VIRT_MIN = 250, VIRT_EXTRA = 15;
+let qRowH = 0;   // height of one queue row (measured)
+const queueIsVirtual = () => S.queue.length > VIRT_MIN;
+function renderQueue() {
+  syncQueueUndo();
+  updateQueueTitle();
+  syncQueueSel();
+  renderQueueRows();
+}
+function renderQueueRows() {
+  const el = $('#queueList');
+  queueDurationCells.clear();
+  if (!S.queue.length) {
+    el.innerHTML = `<div class="empty">The queue is empty.<br>Double-click a song, press <b>+</b>, or drag songs here.</div>`;
+    updateSelBar();
+    return;
+  }
+  const studio = S.theme === 'studio';
+  const n = S.queue.length;
+  let from = 0, to = n, html = '';
+  if (queueIsVirtual()) {
+    if (!qRowH) {   // measure one row once
+      el.innerHTML = queueRowHtml(S.queue[0], 0, studio) + queueRowHtml(S.queue[1], 1, studio);
+      const r = el.querySelectorAll('.row.q');
+      qRowH = (r[1].offsetTop - r[0].offsetTop) || r[0].offsetHeight || 44;
+    }
+    const top = el.scrollTop, view = el.clientHeight || 600;
+    from = Math.max(0, Math.floor(top / qRowH) - VIRT_EXTRA);
+    to = Math.min(n, Math.ceil((top + view) / qRowH) + VIRT_EXTRA);
+    html += `<div class="qv-pad" style="height:${from * qRowH}px"></div>`;
+  }
+  for (let i = from; i < to; i++) html += queueRowHtml(S.queue[i], i, studio);
+  if (to < n) html += `<div class="qv-pad" style="height:${(n - to) * qRowH}px"></div>`;
+  const keep = el.scrollTop;
+  el.innerHTML = html;
+  if (el.scrollTop !== keep) el.scrollTop = keep;
+  el.querySelectorAll('.row.q').forEach((row) => {
+    const cell = row.querySelector('.dur'), path = S.queue[+row.dataset.i].path;
     if (!queueDurationCells.has(path)) queueDurationCells.set(path, []);
     queueDurationCells.get(path).push(cell);
   });
+  if (queueIsVirtual()) {
+    // the row height changes with the theme, text size and compact mode: measure again when it differs
+    const r = el.querySelectorAll('.row.q');
+    const h = r.length > 1 ? r[1].offsetTop - r[0].offsetTop : 0;
+    if (h > 0 && Math.abs(h - qRowH) > 0.5) { qRowH = h; requestAnimationFrame(renderQueueRows); }
+  }
   updateSelBar();
+}
+let qScrollFrame = 0;
+$('#queueList').addEventListener('scroll', () => {
+  if (!queueIsVirtual() || qScrollFrame) return;
+  qScrollFrame = requestAnimationFrame(() => { qScrollFrame = 0; renderQueueRows(); });
+}, { passive: true });
+// play / pause only changes the playing row's icon: no need to draw the list again
+function updateCurrentRowIcon() {
+  const num = $('#queueList').querySelector('.row.q.cur .num');
+  if (num) num.innerHTML = audio.paused ? icon('pause') : EQ_HTML;
 }
 $('#queueList').addEventListener('click', (e) => {
   const row = e.target.closest('.q'); if (!row) return;
@@ -897,7 +961,9 @@ function scheduleErrorSkip(attempt, delay) {
   }, delay);
 }
 
-async function playIndex(i, { autoplay = true, startAt = 0, auto = false } = {}) {
+// lazy: only get ready, don't open the sound yet (a song restored at start-up: a YouTube or video sound
+// is only fetched when Play is pressed, so nothing is downloaded or decoded that isn't played)
+async function playIndex(i, { autoplay = true, startAt = 0, auto = false, lazy = false } = {}) {
   if (!Number.isInteger(i) || i < 0 || i >= S.queue.length || !S.queue[i]) return;
   cancelPendingPlayback();
   playbackStopped = false;
@@ -906,7 +972,8 @@ async function playIndex(i, { autoplay = true, startAt = 0, auto = false } = {})
   autoStarted = auto; tGain = auto && S.transition.startsWith('fade') ? 0.05 : 1; applyVolume();   // no loud blip before the fade-in
   S.current = i;
   const t = S.queue[i];
-  counted = false;
+  resetPlayCount();
+  audio.preload = lazy && !autoplay && (t.yt || isVideo(t)) ? 'none' : 'auto';
   setSource(audio, t);
   if (t.yt) ytWaitHint(t);
   audio.defaultPlaybackRate = audio.playbackRate = S.speed;
@@ -929,7 +996,27 @@ async function playIndex(i, { autoplay = true, startAt = 0, auto = false } = {})
   }
   save();
 }
+// ---- playing bars: a few steps a second, only while playing and while the window can be seen ----
+const EQ_STEPS = [[.5, .9, .65], [.85, .45, 1], [.6, 1, .4], [1, .6, .8], [.4, .8, .55], [.9, .5, .95]];
+let eqTimer = null, eqStep = 0;
+function eqTick() {
+  const f = EQ_STEPS[eqStep++ % EQ_STEPS.length];
+  $('#queueList').querySelectorAll('.row.q.cur .eq i').forEach((b, k) => { b.style.transform = `scaleY(${f[k]})`; });
+}
+function syncEqTimer() {
+  const run = !audio.paused && !document.hidden && !$('#app').classList.contains('win-hidden');
+  if (run && !eqTimer) eqTimer = setInterval(eqTick, 250);
+  else if (!run && eqTimer) { clearInterval(eqTimer); eqTimer = null; }
+}
+document.addEventListener('visibilitychange', syncEqTimer);
+// window minimised / hidden (the page keeps running for the music): stop the bars
+api.onWindowShown((v) => { $('#app').classList.toggle('win-hidden', !v); syncEqTimer(); });
 function scrollCurrentIntoView() {
+  if (queueIsVirtual() && qRowH && S.current >= 0) {
+    const y = S.current * qRowH, top = qList.scrollTop, view = qList.clientHeight;
+    if (y < top || y + qRowH > top + view) { qList.scrollTop = Math.max(0, y - view / 2 + qRowH / 2); renderQueueRows(); }
+    return;
+  }
   const row = qList.querySelector('.row.cur');
   if (row) row.scrollIntoView({ block: 'nearest' });
 }
@@ -939,7 +1026,8 @@ function togglePlay() {
     else if (results.length) { addToQueue(results.slice(0, 1)); playIndex(S.queue.length - 1); }
     return;
   }
-  if (!audio.src || (playbackStopped && audio.error)) return playIndex(S.current);
+  // nothing loaded, or the last try failed (e.g. a YouTube stream error): Play tries the song again
+  if (!audio.getAttribute('src') || audio.error) return playIndex(S.current);
   playbackStopped = false;
   if (audio.paused) { cancelFade(); clearGap(); audio.play().catch(() => {}); } else audio.pause();
 }
@@ -948,14 +1036,25 @@ function stop(silent) {
   playbackStopped = true;
   cancelFade(); clearGap();
   audio.pause();
-  if (audio.src) audio.currentTime = 0;
+  if (!unloadConverted(audio) && audio.src) audio.currentTime = 0;
   if (!silent) renderQueue();
 }
+// Shuffle plays every song once per round (in a random order). With Loop off the queue ends after the
+// last one (so "Clear at end" works); with Loop all a new round starts.
+let shuffleDone = new Set();   // queue entries already played in this round
 function nextIndex(auto) {
   const n = S.queue.length; if (!n) return -1;
   if (S.shuffle && n > 1) {
-    let j; do { j = Math.floor(Math.random() * n); } while (j === S.current);
-    return j;
+    const cur = S.queue[S.current];
+    if (cur) shuffleDone.add(cur);
+    let left = [];
+    for (let i = 0; i < n; i++) if (i !== S.current && !shuffleDone.has(S.queue[i])) left.push(i);
+    if (!left.length) {
+      if (S.loopMode !== 'all') return -1;               // every song had its turn
+      shuffleDone = new Set(cur ? [cur] : []);           // Loop all: a new round
+      for (let i = 0; i < n; i++) if (i !== S.current) left.push(i);
+    }
+    return left[Math.floor(Math.random() * left.length)];
   }
   if (S.current + 1 < n) return S.current + 1;
   if (S.loopMode === 'all' || !auto) return S.loopMode === 'all' ? 0 : -1;
@@ -1016,13 +1115,18 @@ audio.addEventListener('pause', updatePlayState);
 let errorRun = 0;
 audio.addEventListener('playing', () => { errorRun = 0; });
 audio.addEventListener('error', () => {
-  if (playbackStopped || S.current < 0 || !audio.src) return;
+  if (playbackStopped || S.current < 0 || !audio.getAttribute('src')) return;
   const t = S.queue[S.current];
+  // was it meant to be playing? (a song only got ready — at start-up or in cue mode — must not start by itself)
+  const wanted = !audio.paused;
+  // nothing plays now: show Play, and a press tries again (togglePlay sees audio.error)
+  if (!audio.paused) audio.pause(); else updatePlayState();
   // a song in a format the built-in player can't open: try once more through the converter
   if (t && !t.yt && !isVideo(t) && !viaConverter.has(t.path) && audio.error && audio.error.code >= 3) {
-    viaConverter.add(t.path); playIndex(S.current); return;
+    viaConverter.add(t.path); playIndex(S.current, { autoplay: wanted }); return;
   }
-  if (t && t.yt) { ytPlayError(t, playbackAttempt); return; }
+  if (t && t.yt) { ytPlayError(t, playbackAttempt, wanted); return; }
+  if (!wanted) { toast(`Couldn't open “${t?.name}”`); return; }
   errorRun++;
   if (errorRun >= S.queue.length) { toast("Couldn't play any song in the queue"); errorRun = 0; return; }
   toast(`Couldn't play “${S.queue[S.current]?.name}” — skipping`);
@@ -1034,7 +1138,11 @@ audio.addEventListener('loadedmetadata', () => {
   updateTime();
 });
 let lastSave = 0;
-let counted = false;
+// a play is counted after 10 s (or half of a short song) really listened — resuming or seeking further doesn't count
+let counted = false, listened = 0, lastTick = -1;
+function resetPlayCount() { counted = false; listened = 0; lastTick = -1; }
+audio.addEventListener('seeking', () => { lastTick = -1; });
+audio.addEventListener('play', () => { lastTick = -1; });
 const LONG_TRACK = 600; // seconds — tracks this long remember where you stopped
 function rememberPosition() {
   const t = S.queue[S.current];
@@ -1048,7 +1156,12 @@ function rememberPosition() {
 }
 audio.addEventListener('timeupdate', () => {
   updateTime();
-  if (!counted && audio.currentTime >= Math.min(10, (audio.duration || 20) / 2)) { counted = true; recordPlay(S.queue[S.current]); }
+  if (!counted) {
+    const c = audio.currentTime;
+    if (!audio.paused && !audio.seeking && lastTick >= 0) { const d = c - lastTick; if (d > 0 && d < 2) listened += d; }
+    lastTick = c;
+    if (listened >= Math.min(10, (audio.duration || 20) / 2)) { counted = true; recordPlay(S.queue[S.current]); }
+  }
   if (Date.now() - lastSave > 15000) { lastSave = Date.now(); rememberPosition(); save(); }
 });
 audio.addEventListener('pause', () => { rememberPosition(); save(); });
@@ -1057,7 +1170,8 @@ function updatePlayState() {
   updateTopBar();
   setIcon($('#playBtn'), audio.paused ? 'play' : 'pause');
   if ('mediaSession' in navigator) navigator.mediaSession.playbackState = audio.paused ? 'paused' : 'playing';
-  renderQueue();
+  updateCurrentRowIcon();
+  syncEqTimer();
 }
 const seek = $('#seek');
 let seeking = false;
@@ -1149,7 +1263,7 @@ function setLoop(mode) {
 $('#loopAllBtn').onclick = () => { setLoop(S.loopMode === 'all' ? 'off' : 'all'); toast(S.loopMode === 'all' ? 'Loop all: on' : 'Loop: off'); };
 $('#loopOneBtn').onclick = () => { setLoop(S.loopMode === 'one' ? 'off' : 'one'); toast(S.loopMode === 'one' ? 'Loop one: on' : 'Loop: off'); };
 function cycleLoop() { const m = { off: 'all', all: 'one', one: 'off' }[S.loopMode]; setLoop(m); toast(m === 'off' ? 'Loop: off' : `Loop ${m}: on`); }
-function setShuffle(on) { S.shuffle = on; S.shuffleHistory = []; $('#shuffleBtn').classList.toggle('on', on); renderQueue(); updateQueueTitle(); save(); }
+function setShuffle(on) { S.shuffle = on; S.shuffleHistory = []; shuffleDone = new Set(); $('#shuffleBtn').classList.toggle('on', on); renderQueue(); updateQueueTitle(); save(); }
 $('#shuffleBtn').onclick = () => { setShuffle(!S.shuffle); toast(S.shuffle ? 'Shuffle: on' : 'Shuffle: off'); };
 
 // ---- transport buttons ----
@@ -1162,25 +1276,33 @@ $('#stopBtn').onclick = () => stop();
 let fadeTimer = null;
 function cancelFade() {
   if (!fadeTimer) return;
-  clearInterval(fadeTimer); fadeTimer = null; fading = false;
+  clearInterval(fadeTimer); fadeTimer = null; fading = false; fadeMul = 1;
   applyVolume();
 }
 function fadeOut(seconds = S.fadeLen) {
   if (audio.paused || fading) return;
   fading = true;
-  const start = audio.volume, steps = Math.max(1, seconds * 20); let k = 0;
+  const steps = Math.max(1, seconds * 20); let k = 0;
   fadeTimer = setInterval(() => {
-    k++; audio.volume = Math.max(0, start * (1 - k / steps));
-    if (k >= steps) { clearInterval(fadeTimer); fadeTimer = null; fading = false; sleepStopping = false; audio.pause(); applyVolume(); }
+    k++; fadeMul = Math.max(0, 1 - k / steps); applyVolume();
+    if (k >= steps) { clearInterval(fadeTimer); fadeTimer = null; fading = false; sleepStopping = false; audio.pause(); fadeMul = 1; applyVolume(); }
   }, 50);
 }
 $('#fadeBtn').onclick = () => fadeOut();
 
 // ---- volume ----
 const vol = $('#volume');
-let tGain = 1;   // fade between songs (1 = full)
+let tGain = 1;     // fade between songs (1 = full)
+let fadeMul = 1;   // fade-out button / sleep timer (1 = full)
+// sound chain once "Even out loudness" has been used: player → (leveller) → volume → sound card
+let actx = null, aSrc = null, aComp = null, aGain = null, aVol = null;
 function applyVolume() {
-  if (!fading) audio.volume = S.muted ? 0 : Math.pow(S.volume / 100, 2) * tGain; // perceptual curve
+  const level = S.muted ? 0 : Math.pow(S.volume / 100, 2) * tGain * fadeMul;   // perceptual curve
+  if (aVol) {
+    // the volume is turned down after the leveller, so the leveller always hears the song at its own level
+    audio.volume = 1;
+    aVol.gain.setTargetAtTime(level, actx.currentTime, 0.015);
+  } else audio.volume = level;
   vol.value = S.volume;
   vol.style.setProperty('--p', (S.muted ? 0 : S.volume) + '%');
   setIcon($('#muteBtn'), S.muted || S.volume === 0 ? 'mute' : S.volume < 50 ? 'volLow' : 'vol');
@@ -1191,6 +1313,64 @@ $('#muteBtn').onclick = () => { S.muted = !S.muted; applyVolume(); save(); };
 function changeVolume(d) { S.volume = clamp(S.volume + d, 0, 100); S.muted = false; applyVolume(); save(); }
 
 // ================= SOUND OUTPUT (sound card) =================
+// The sound cards picked in Settings (one for playing, one for pre-listen) stay picked until the user picks
+// another one — also after a restart. Each is saved with its name as well, so it is found again even when
+// Windows / macOS gives it a new id (other USB port, driver update). While a picked card is not connected
+// (switched off, or not ready yet right after the computer starts), the sound goes to the system default
+// for the time being and moves back by itself as soon as the card is there again.
+let devList = [];                              // connected outputs: { id, label (shown), name (the device's own name) }
+const sinkNow = { out: null, cue: null };      // device each player is really sending its sound to
+const devMissing = { out: false, cue: false };
+const devKeys = { out: ['outputDeviceId', 'outputDeviceName'], cue: ['cueDeviceId', 'cueDeviceName'] };
+function findDevice(id, name) {                // id of the connected device for a saved choice (null = not connected)
+  if (!id || id === 'default') return 'default';
+  if (devList.some(d => d.id === id)) return id;
+  const byName = name && devList.find(d => d.name === name);
+  return byName ? byName.id : null;
+}
+async function routeSink(which, id) {          // send the sound there (does not change the saved choice)
+  const sid = id === 'default' ? '' : id;
+  if (which === 'out') {
+    if (actx) await actx.setSinkId(sid);       // sound goes through the leveller
+    else if (typeof audio.setSinkId === 'function') await audio.setSinkId(sid);
+  } else if (typeof cue.setSinkId === 'function') await cue.setSinkId(sid);
+  sinkNow[which] = id;
+}
+async function followSavedDevice(which) {
+  const [kId, kName] = devKeys[which];
+  const found = findDevice(S[kId], S[kName]);
+  if (found && found !== 'default') {
+    const d = devList.find(x => x.id === found);
+    if (found !== S[kId] || (d.name && d.name !== S[kName])) { S[kId] = found; if (d.name) S[kName] = d.name; save(); }   // same card, new id
+  }
+  const what = which === 'out' ? 'Sound output' : 'Pre-listen';
+  if (!found && !devMissing[which]) toast(`${what} “${S[kName] || 'saved sound card'}” is not connected — using the system default until it is back`);
+  else if (found && devMissing[which]) toast(`${what} is back on “${S[kName] || 'the saved sound card'}”`);
+  devMissing[which] = !found;
+  const use = found || 'default';
+  if (sinkNow[which] !== use) { try { await routeSink(which, use); } catch {} }
+}
+function fillDeviceSelect(sel, which) {
+  if (!sel) return;
+  const [kId, kName] = devKeys[which];
+  const at = findDevice(S[kId], S[kName]);
+  let html = devList.map(o => `<option value="${esc(o.id)}">${esc(o.label)}</option>`).join('');
+  if (!at) html += `<option value="${esc(S[kId])}">${esc(S[kName] || 'Saved sound card')} — not connected</option>`;
+  sel.innerHTML = html;
+  sel.value = at || S[kId];
+}
+function showDeviceChoices() {
+  fillDeviceSelect($('#outputSelect'), 'out'); fillDeviceSelect($('#outputSelect2'), 'out'); fillDeviceSelect($('#cueSelect'), 'cue');
+  fillDeviceSelect($('#cueSelect2'), 'cue');
+  const same = cueSameCard();
+  const box = $('#cueOut');
+  if (box) { box.classList.toggle('same', same); box.title = same ? 'Pre-listen plays on the same sound card as the main player — pick your headphones here' : 'Sound card the pre-listen plays on'; }
+}
+// do the pre-listen and the main player end up on the same sound card?
+function cueSameCard() {
+  const a = sinkNow.cue ?? findDevice(S.cueDeviceId, S.cueDeviceName), b = sinkNow.out ?? findDevice(S.outputDeviceId, S.outputDeviceName);
+  return (a || 'default') === (b || 'default');
+}
 async function refreshDevices() {
   let devs = [];
   try { devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput'); } catch {}
@@ -1201,36 +1381,32 @@ async function refreshDevices() {
     let label = d.label || `Output device ${n + 1}`;
     if (d.deviceId === 'default') label = 'System default' + (d.label ? ` (${d.label.replace(/^Default\s*-\s*/i, '')})` : '');
     if (d.deviceId === 'communications') label = 'Communications' + (d.label ? ` (${d.label.replace(/^Communications\s*-\s*/i, '')})` : '');
-    opts.push({ id: d.deviceId, label });
+    opts.push({ id: d.deviceId, label, name: d.deviceId === 'default' ? '' : (d.label || '') });
   }
-  if (!opts.some(o => o.id === 'default')) opts.unshift({ id: 'default', label: 'System default' });
-  const missing = S.outputDeviceId !== 'default' && !opts.some(o => o.id === S.outputDeviceId);
-  const html = opts.map(o => `<option value="${esc(o.id)}">${esc(o.label)}</option>`).join('');
-  for (const sel of [$('#outputSelect'), $('#outputSelect2'), $('#cueSelect')]) { sel.innerHTML = html; }
-  if (S.cueDeviceId !== 'default' && !opts.some(o => o.id === S.cueDeviceId)) S.cueDeviceId = 'default';
-  $('#cueSelect').value = S.cueDeviceId;
-  if (missing) {
-    toast('Saved sound output not found — using system default');
-    await setOutput('default', false);
-  } else {
-    $('#outputSelect').value = $('#outputSelect2').value = S.outputDeviceId;
-  }
+  if (!opts.some(o => o.id === 'default')) opts.unshift({ id: 'default', label: 'System default', name: '' });
+  devList = opts;
+  await followSavedDevice('out');
+  await followSavedDevice('cue');
+  showDeviceChoices();
 }
-async function setOutput(id, notify = true) {
+// the user picks a sound card in Settings: this is the only place the saved choice changes
+async function chooseDevice(which, id) {
+  const [kId, kName] = devKeys[which];
+  const d = devList.find(x => x.id === id);
+  if (!d) { showDeviceChoices(); return; }     // the "not connected" entry: it stays the choice
   try {
-    if (actx) await actx.setSinkId(id === 'default' ? '' : id);       // sound goes through the leveller
-    else if (typeof audio.setSinkId === 'function') await audio.setSinkId(id === 'default' ? '' : id);
-    S.outputDeviceId = id;
-    if (notify) toast('Sound output: ' + ($('#outputSelect').selectedOptions[0]?.textContent || id));
-  } catch (err) {
-    toast("Couldn't switch to that device");
-    S.outputDeviceId = 'default';
+    await routeSink(which, id);
+    S[kId] = id; S[kName] = d.name;
+    devMissing[which] = false;
+    toast((which === 'out' ? 'Sound output: ' : 'Pre-listen output: ') + d.label);
+  } catch {
+    toast(which === 'out' ? "Couldn't switch to that device" : "Couldn't switch pre-listen to that device");
   }
-  $('#outputSelect').value = $('#outputSelect2').value = S.outputDeviceId;
+  showDeviceChoices();
   save();
 }
-$('#outputSelect').addEventListener('change', (e) => setOutput(e.target.value));
-$('#outputSelect2').addEventListener('change', (e) => { $('#outputSelect').value = e.target.value; setOutput(e.target.value); });
+$('#outputSelect').addEventListener('change', (e) => chooseDevice('out', e.target.value));
+$('#outputSelect2').addEventListener('change', (e) => chooseDevice('out', e.target.value));
 $('#refreshDevBtn').onclick = () => { refreshDevices(); toast('Device list refreshed'); };
 navigator.mediaDevices?.addEventListener?.('devicechange', debounce(refreshDevices, 400));
 
@@ -1310,7 +1486,12 @@ $('#plList').addEventListener('click', async (e) => {
   const row = e.target.closest('[data-name]'); const act = e.target.closest('[data-act]')?.dataset.act;
   if (!row || !act) return;
   const name = row.dataset.name;
-  if (act === 'delete') { await api.playlists.remove(name); renderPlaylists(); toast(`Deleted “${name}”`); return; }
+  if (act === 'delete') {
+    const sure = await api.confirm({ message: `Delete the playlist “${name}”?`, ok: 'Delete',
+      detail: `It goes to the ${isMac ? 'Trash' : 'Recycle Bin'} (playlists kept inside the app are removed for good). The songs themselves are not touched.` });
+    if (!sure) return;
+    await api.playlists.remove(name); renderPlaylists(); toast(`Deleted “${name}”`); return;
+  }
   if (act === 'export') {
     const r = await api.playlists.load(name);
     if (!r.tracks.length) return toast('That playlist has no songs that can be found');
@@ -1344,8 +1525,26 @@ $('#settingsBtn').onclick = () => openSettings();
 $('#themeSelect').addEventListener('change', (e) => applyTheme(e.target.value));
 $('#themeCards').addEventListener('click', (e) => { const b = e.target.closest('[data-theme]'); if (b) applyTheme(b.dataset.theme); });
 $('#fadeLen').addEventListener('change', (e) => { S.fadeLen = +e.target.value; save(); });
-$('#globalKeys').addEventListener('change', (e) => { S.globalShortcuts = e.target.checked; api.setGlobalShortcuts(S.globalShortcuts); save(); });
-if (isMac) document.querySelectorAll('.mod').forEach(m => m.textContent = '⌘');
+// global shortcuts: say which keys another app (e.g. BK Video Player) already holds, instead of failing silently
+const keyName = (acc) => acc.split('+').map(k => ({ CommandOrControl: isMac ? '⌘' : 'Ctrl', Alt: isMac ? '⌥' : 'Alt', Shift: isMac ? '⇧' : 'Shift',
+  Space: 'Space', Left: '←', Right: '→', Up: '↑', Down: '↓' })[k] || k).join(isMac ? '' : '+');
+function reportGlobalKeys(st, always) {
+  const note = $('#globalKeysNote');
+  const taken = (st && st.on && st.taken) || [];
+  if (note) { note.hidden = !taken.length; note.textContent = taken.length ? `Used by another app, so they don't work here: ${taken.map(keyName).join(', ')}` : ''; }
+  if (taken.length) toast(`Global shortcut${taken.length > 1 ? 's' : ''} ${taken.map(keyName).join(', ')} ${taken.length > 1 ? 'are' : 'is'} used by another app`);
+  else if (always && st && st.on) toast('Global shortcuts: on');
+}
+$('#globalKeys').addEventListener('change', async (e) => {
+  S.globalShortcuts = e.target.checked; save();
+  reportGlobalKeys(await api.setGlobalShortcuts(S.globalShortcuts), true);
+});
+if (isMac) {
+  document.querySelectorAll('.mod').forEach(m => m.textContent = '⌘');
+  document.querySelectorAll('.alt').forEach(m => m.textContent = '⌥');
+  document.querySelectorAll('.shift').forEach(m => m.textContent = '⇧');
+  document.querySelectorAll('[title]').forEach(el => { el.title = modKeys(el.title); });
+} else document.querySelectorAll('.mac-only').forEach(m => m.remove());
 
 // ================= KEYBOARD =================
 document.addEventListener('keydown', (e) => {
@@ -1386,6 +1585,11 @@ document.addEventListener('keydown', (e) => {
     case 'l': case 'L': cycleLoop(); break;
     case 'f': case 'F': if (!mod && S.queue[S.current]) toggleFav(S.queue[S.current]); break;
     case 's': case 'S': if (!mod) { setShuffle(!S.shuffle); toast(S.shuffle ? 'Shuffle: on' : 'Shuffle: off'); } break;
+    case 'p': case 'P': if (!mod && !e.altKey && cueKey(e.shiftKey)) e.preventDefault(); break;   // pre-listen play-pause / stop
+    case 'n': case 'N': if (!mod && !e.altKey && !e.shiftKey) { e.preventDefault(); prelistenNext(); } break;
+    case 'Backspace':   // the Mac ⌫ key (fn + ⌫ sends 'Delete')
+      if (!isMac) break;
+      // falls through
     case 'Delete':
       if (activeList !== 'queue') break;
       if (qSel.size > 1) removeEntries(qSelected());
@@ -1527,37 +1731,109 @@ function applyCueVolume() {
   $('#cueVol').value = S.cueVolume;
   $('#cueVol').style.setProperty('--p', S.cueVolume + '%');
 }
-async function setCueOutput(id, notify = true) {
-  try {
-    if (typeof cue.setSinkId === 'function') await cue.setSinkId(id === 'default' ? '' : id);
-    S.cueDeviceId = id;
-    if (notify) toast('Pre-listen output: ' + ($('#cueSelect').selectedOptions[0]?.textContent || id));
-  } catch { toast("Couldn't switch pre-listen to that device"); S.cueDeviceId = 'default'; }
-  $('#cueSelect').value = S.cueDeviceId;
-  save();
+$('#cueSelect').addEventListener('change', (e) => chooseDevice('cue', e.target.value));
+$('#cueSelect2').addEventListener('change', (e) => chooseDevice('cue', e.target.value));   // the same choice, right in the pre-listen bar
+function cueStart() {
+  if (!cueTrack) return;
+  if (!cue.getAttribute('src')) setSource(cue, cueTrack);          // after Stop a video / YouTube sound was let go
+  cue.defaultPlaybackRate = cue.playbackRate = S.cueSpeed;
+  cue.play().catch(() => toast(`Can't pre-listen “${cueTrack.name}”`));
 }
-$('#cueSelect').addEventListener('change', (e) => setCueOutput(e.target.value));
 function prelisten(t) {
   if (!t) return;
   cueTrack = t;
   setSource(cue, t);
-  cue.play().catch(() => toast(`Can't pre-listen “${t.name}”`));
+  cueStart();
   $('#cueName').textContent = t.name;
+  $('#cueName').title = t.name;
   $('#cueRow').hidden = false;
-  if (S.cueDeviceId === S.outputDeviceId && !cueWarned) {
+  updateCueTime(); syncCueButtons();
+  if (cueSameCard() && !cueWarned) {
     cueWarned = true;
-    toast('Pre-listen is using the same speakers — pick your headphones in Settings');
+    toast('Pre-listen is using the same speakers — pick your headphones under the pre-listen bar');
   }
 }
-function stopCue() { cue.pause(); cue.removeAttribute('src'); cue.load(); cueTrack = null; $('#cueRow').hidden = true; }
-$('#cueStop').onclick = stopCue;
+// Stop: back to the start, the bar stays (Play starts it again); × closes the bar
+function cueStopToStart() {
+  cue.pause();
+  if (!unloadConverted(cue)) { try { cue.currentTime = 0; } catch {} }
+  updateCueTime(); syncCueButtons();
+}
+function stopCue() { cue.pause(); cue.removeAttribute('src'); cue.load(); cueTrack = null; $('#cueRow').hidden = true; reportMediaInUse(); }
+// jump back / forward a few seconds
+function cueJump(sec) {
+  if (!cueTrack || !cue.getAttribute('src')) return;
+  const d = isFinite(cue.duration) ? cue.duration : Infinity;
+  cue.currentTime = clamp(cue.currentTime + sec, 0, Math.max(0, d - 0.5));
+  updateCueTime();
+}
+// the next song to pre-listen: the one after the pre-listened queue song, or else after the playing song
+function cueNextTrack() {
+  const qi = cueTrack ? S.queue.indexOf(cueTrack) : -1;
+  const from = qi >= 0 ? qi : S.current;
+  return S.queue[from + 1] || null;
+}
+function prelistenNext() {
+  const t = cueNextTrack();
+  if (!t) { toast(S.queue.length ? 'No next song in the queue to pre-listen' : 'The queue is empty'); return; }
+  prelisten(t);
+}
+// the pre-listened song goes to the main player, from the same point
+function cueToMain() {
+  if (!cueTrack) return;
+  const t = cueTrack, at = cue.getAttribute('src') ? cue.currentTime : 0;
+  stopCue();
+  let i = S.queue.indexOf(t);                       // already in the queue: play that entry
+  if (i < 0) {                                     // otherwise it goes right after the playing song
+    i = S.current >= 0 ? S.current + 1 : S.queue.length;
+    S.queue.splice(i, 0, { ...t });
+    renderQueue(); probeDurations();
+  }
+  playIndex(i, { startAt: at });
+  toast(`Playing “${t.name}” in the main player` + (at >= 1 ? ` from ${fmtTime(at)}` : ''));
+}
+// keyboard: P = play / pause, Shift + P = stop (back to the start)
+function cueKey(shift) {
+  if (!cueTrack) return false;
+  if (shift) cueStopToStart();
+  else if (cue.paused || !cue.getAttribute('src')) cueStart();
+  else cue.pause();
+  return true;
+}
+$('#cueClose').onclick = stopCue;
+$('#cuePlay').onclick = cueStart;
+$('#cuePause').onclick = () => { cue.pause(); };
+$('#cueStopBtn').onclick = cueStopToStart;
+$('#cueBack').onclick = () => cueJump(-10);
+$('#cueFwd').onclick = () => cueJump(10);
+$('#cueNext').onclick = prelistenNext;
+$('#cueToMain').onclick = cueToMain;
 $('#cueAdd').onclick = () => { if (cueTrack) addToQueue([cueTrack]); };
-cue.addEventListener('ended', stopCue);
+cue.addEventListener('ended', cueStopToStart);                       // finished: ready to play again
+cue.addEventListener('play', () => syncCueButtons());
+cue.addEventListener('pause', () => syncCueButtons());
+function syncCueButtons() {
+  const playing = !!cueTrack && !cue.paused;
+  $('#cuePlay').classList.toggle('on', playing);
+  $('#cuePause').classList.toggle('on', !!cueTrack && cue.paused && cue.currentTime > 0);
+}
+// pre-listen speed (kept between sessions; the main player has its own)
+function setCueSpeed(v) {
+  S.cueSpeed = [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2].includes(+v) ? +v : 1;
+  $('#cueSpeed').value = String(S.cueSpeed);
+  $('#cueSpeedMini').classList.toggle('on', S.cueSpeed !== 1);
+  cue.defaultPlaybackRate = cue.playbackRate = S.cueSpeed;
+}
+$('#cueSpeed').addEventListener('change', (e) => { setCueSpeed(e.target.value); save(); });
 const cueSeek = $('#cueSeek'); let cueSeeking = false;
-cue.addEventListener('timeupdate', () => {
-  $('#cueTime').textContent = fmtTime(cue.currentTime) + ' / ' + fmtTime(cue.duration);
-  if (!cueSeeking) { const p = cue.duration ? cue.currentTime / cue.duration * 1000 : 0; cueSeek.value = p; cueSeek.style.setProperty('--p', p / 10 + '%'); }
-});
+function updateCueTime() {
+  const d = cue.duration, c = cue.getAttribute('src') ? cue.currentTime : 0;
+  const len = isFinite(d) && d > 0 ? d : (cueTrack && durations.get(cueTrack.path)) || 0;
+  $('#cueTime').textContent = fmtTime(c) + ' / ' + (len ? fmtTime(len) : '–:––');
+  if (!cueSeeking) { const p = len ? c / len * 1000 : 0; cueSeek.value = p; cueSeek.style.setProperty('--p', p / 10 + '%'); }
+}
+cue.addEventListener('timeupdate', updateCueTime);
+cue.addEventListener('loadedmetadata', updateCueTime);
 cueSeek.addEventListener('input', () => { cueSeeking = true; cueSeek.style.setProperty('--p', cueSeek.value / 10 + '%'); });
 cueSeek.addEventListener('change', () => { if (cue.duration) cue.currentTime = cueSeek.value / 1000 * cue.duration; cueSeeking = false; });
 $('#cueVol').addEventListener('input', (e) => { S.cueVolume = +e.target.value; applyCueVolume(); save(); });
@@ -1570,7 +1846,7 @@ function showMenu(e, items) {
   e.preventDefault();
   ctxItems = items.filter(Boolean);
   ctx.innerHTML = ctxItems.map((it, k) => it === '-' ? '<div class="ctx-sep"></div>' :
-    `<button data-k="${k}" class="${it.danger ? 'danger' : ''}" ${it.disabled ? 'disabled' : ''}>${icon(it.icon || 'dot')}<span>${esc(it.label)}</span></button>`).join('');
+    `<button data-k="${k}" class="${it.danger ? 'danger' : ''}" ${it.disabled ? 'disabled' : ''}>${icon(it.icon || 'dot')}<span>${esc(modKeys(it.label))}</span></button>`).join('');
   ctx.style.left = '0px'; ctx.style.top = '0px';
   ctx.hidden = false;
   const r = ctx.getBoundingClientRect();
@@ -1604,7 +1880,7 @@ function playNextTrack(t) { addToQueue([t], S.current >= 0 ? S.current + 1 : 0);
 function playAll(list) {
   if (!list.length) return;
   stop(true);
-  S.queue = list.slice(); S.current = -1; S.selected = -1; S.shuffleHistory = [];
+  S.queue = list.slice(); S.current = -1; S.selected = -1; S.shuffleHistory = []; shuffleDone = new Set();
   renderQueue(); probeDurations();
   playIndex(S.shuffle ? Math.floor(Math.random() * S.queue.length) : 0);
   toast(`Playing ${list.length} song${list.length > 1 ? 's' : ''}`);
@@ -1726,9 +2002,9 @@ function syncWatchers() { api.watchFolders?.(S.folders.map(f => f.path)); }
 api.onLibraryChanged?.((root) => {
   const f = S.folders.find(x => x.path === root);
   if (!f || f.scanning) return;
-  const before = f.tracks.length;
+  const before = new Set(f.tracks.map(t => t.path));
   scan(f).then(() => {
-    const d = f.tracks.length - before;
+    const d = f.tracks.filter(t => !before.has(t.path)).length;   // songs that weren't there before
     if (d > 0) toast(`${d} new song${d > 1 ? 's' : ''} found in ${folderName(f.path)}`);
   });
 });
@@ -1990,12 +2266,15 @@ setInterval(() => {
 }, 100);
 
 // ================= EVEN OUT LOUDNESS (compressor) =================
-let actx = null, aSrc = null, aComp = null, aGain = null;
+// Player → compressor → makeup gain → volume → sound card. The compressor works on the song at its own
+// level (the volume comes after it), so loud and quiet recordings end up close together at any volume:
+// measured with Chromium's compressor, songs 22 dB apart come out about 4 dB apart. The makeup gain keeps
+// a normally loud song about as loud as without the leveller, so switching it on doesn't make everything louder.
 function routeAudio() {
   if (!actx) return;
   try { aSrc.disconnect(); aComp.disconnect(); aGain.disconnect(); } catch {}
-  if (S.leveling) { aSrc.connect(aComp); aComp.connect(aGain); aGain.connect(actx.destination); }
-  else aSrc.connect(actx.destination);
+  if (S.leveling) { aSrc.connect(aComp); aComp.connect(aGain); aGain.connect(aVol); }
+  else aSrc.connect(aVol);
 }
 async function setLeveling(on, notify) {
   S.leveling = !!on;
@@ -2005,11 +2284,14 @@ async function setLeveling(on, notify) {
     actx = new AudioContext({ latencyHint: 'playback' });
     aSrc = actx.createMediaElementSource(audio);
     aComp = actx.createDynamicsCompressor();
-    aComp.threshold.value = -30; aComp.knee.value = 20; aComp.ratio.value = 6; aComp.attack.value = 0.01; aComp.release.value = 0.4;
-    aGain = actx.createGain(); aGain.gain.value = 2.0;      // make up for the lowered peaks
-    try { if (S.outputDeviceId !== 'default') await actx.setSinkId(S.outputDeviceId); } catch {}
+    aComp.threshold.value = -32; aComp.knee.value = 8; aComp.ratio.value = 8; aComp.attack.value = 0.01; aComp.release.value = 0.4;
+    aGain = actx.createGain(); aGain.gain.value = 1.33;     // +2.5 dB: a loud song stays as loud as before
+    aVol = actx.createGain(); aVol.gain.value = 0;
+    aVol.connect(actx.destination);
+    try { if (sinkNow.out && sinkNow.out !== 'default') await actx.setSinkId(sinkNow.out); } catch {}
   }
   routeAudio();
+  applyVolume();
   if (actx && actx.state !== 'running') actx.resume().catch(() => {});
   if (notify) toast(S.leveling ? 'Even out loudness: on' : 'Even out loudness: off');
   save();
@@ -2184,13 +2466,13 @@ function applyPanels(sync) {
   app.classList.toggle('results-collapsed', !!L.resultsCollapsed);
   const b = $('#libBtn');
   b.classList.toggle('on', !L.leftHidden);
-  b.title = (L.leftHidden ? 'Show' : 'Hide') + ' the library panel (Ctrl+B)';
+  b.title = modKeys((L.leftHidden ? 'Show' : 'Hide') + ' the library panel (Ctrl+B)');
   $('#pLeft').checked = !L.leftHidden;
   $('#pFolders').checked = !L.foldersCollapsed;
   $('#pResults').checked = !L.resultsCollapsed;
   document.querySelector('[data-collapse="folders"]').title = L.foldersCollapsed ? 'Show the library folders' : 'Fold away the library folders';
   document.querySelector('[data-collapse="results"]').title = L.resultsCollapsed ? 'Show the song list' : 'Fold away the song list';
-  $('#splitArrow').title = (L.leftHidden ? 'Show' : 'Hide') + ' the library panel (Ctrl+B)';
+  $('#splitArrow').title = modKeys((L.leftHidden ? 'Show' : 'Hide') + ' the library panel (Ctrl+B)');
   $('#mainSplitter').title = L.leftHidden ? '' : 'Drag to resize';
   if (sync) { applyLayout(); fitControls(); }
   else requestAnimationFrame(() => { applyLayout(); fitControls(); });
@@ -2385,10 +2667,12 @@ const appReady = (async function init() {
   await computeAutoZoom(); applyZoom(false);
   setSpeed(cfg.speed || 1, false);
   applyShow();
-  S.cueDeviceId = cfg.cueDeviceId || 'default';
+  S.cueDeviceId = cfg.cueDeviceId || 'default'; S.cueDeviceName = cfg.cueDeviceName || '';
   S.cueVolume = cfg.cueVolume ?? 80; applyCueVolume();
+  setCueSpeed(cfg.cueSpeed || 1);
   S.globalShortcuts = cfg.globalShortcuts !== false; $('#globalKeys').checked = S.globalShortcuts;
-  S.outputDeviceId = cfg.outputDeviceId || 'default';
+  api.globalShortcutState().then((st) => reportGlobalKeys(st, false)).catch(() => {});
+  S.outputDeviceId = cfg.outputDeviceId || 'default'; S.outputDeviceName = cfg.outputDeviceName || '';
   applyLayout();
   applyPanels();
   applyTheme(cfg.theme || 'midnight');
@@ -2406,13 +2690,11 @@ const appReady = (async function init() {
     S.queue = (await api.tracksFromPaths(cfg.queue)).map(ytFill);
     renderQueue(); probeDurations(); ytFetchMissing();
     const cur = cfg.current >= 0 ? S.queue.findIndex(t => t.path === cfg.queue[cfg.current]) : -1;
-    if (cur >= 0) playIndex(cur, { autoplay: false, startAt: cfg.position || 0 });
+    if (cur >= 0) playIndex(cur, { autoplay: false, startAt: cfg.position || 0, lazy: true });   // never starts by itself
   } else renderQueue();
   initDone = true;
 
-  await refreshDevices();
-  if (S.outputDeviceId !== 'default') await setOutput(S.outputDeviceId, false);
-  if (S.cueDeviceId !== 'default') await setCueOutput(S.cueDeviceId, false);
+  await refreshDevices();   // puts both players on the saved sound cards (or waits for them to be connected)
 })();
 window.addEventListener('beforeunload', () => { rememberPosition(); saveNow(); });   // save right away when closing
 
@@ -2795,13 +3077,15 @@ function ytWaitHint(t) {
   }, 1500);
 }
 audio.addEventListener('playing', () => { const t = S.queue[S.current]; if (t && t.yt) { t._retried = false; if (ytState.get(t.yt)?.error) setYtState(t.yt, null); } });
-async function ytPlayError(t, attempt) {
+async function ytPlayError(t, attempt, wanted = true) {
   errorRun++;
   const r = await api.yt.prepare(t.yt);
   if (attempt !== playbackAttempt || S.queue[S.current] !== t) return;
-  if (r && r.ok && !t._retried) { t._retried = true; playIndex(S.current); return; }   // the address had run out: once more
-  const why = (r && r.error) || 'YouTube did not answer';
+  // the same address was already tried again a few times; now once more with a fresh address
+  if (r && r.ok && !t._retried) { t._retried = true; playIndex(S.current, { autoplay: wanted }); return; }
+  const why = (r && (r.failed || r.error)) || 'the sound stream stopped';
   setYtState(t.yt, { error: why });
+  if (!wanted) { toast(`Couldn't open “${t.name || 'YouTube video'}”: ${why} — press Play to try again`); errorRun = 0; return; }
   if (errorRun >= S.queue.length) { toast(`Couldn't play “${t.name || 'YouTube video'}”: ${why}`); errorRun = 0; return; }
   toast(`Couldn't play “${t.name || 'YouTube video'}”: ${why} — skipping`);
   scheduleErrorSkip(attempt, 1500);

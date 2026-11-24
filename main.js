@@ -60,6 +60,13 @@ function makeTrack(p, root) {
   };
 }
 
+// files yt-dlp is still working on during a YouTube download (not songs yet): partial downloads,
+// "name.temp.mp3" while the tags are written, "name.f251.webm" format parts, and the downloaded sound of an
+// MP3 download before it is converted ("Title [id] [192k].webm" — the finished file is the .mp3)
+function isUnfinishedDownload(name) {
+  return /\.(part|ytdl)$/i.test(name) || /\.temp\.\w+$/i.test(name) || /\.f\d+\.\w+$/i.test(name) ||
+    /\[[\w-]{11}\] \[\d+k\]\.(?!mp3$)\w+$/i.test(name);
+}
 async function scanFolder(root) {
   const out = [];
   async function walk(dir, depth) {
@@ -70,7 +77,7 @@ async function scanFolder(root) {
       if (e.name.startsWith('.') || e.name.startsWith('$')) continue;
       const full = path.join(dir, e.name);
       if (e.isDirectory()) await walk(full, depth + 1);
-      else if (e.isFile() && isMedia(e.name)) out.push(makeTrack(full, root));
+      else if (e.isFile() && isMedia(e.name) && !isUnfinishedDownload(e.name)) out.push(makeTrack(full, root));
     }
   }
   await walk(root, 0);
@@ -200,6 +207,11 @@ function createWindow() {
     config.bounds = { ...(win.isMaximized() || win.isFullScreen() ? config.bounds : win.getBounds()), maximized: win.isMaximized() };
     saveConfigSoon();
   };
+  // the page keeps running in the background (backgroundThrottling off, for the music): tell it when it can't be seen,
+  // so it stops drawing animations nobody sees
+  const shown = (v) => () => { if (win && !win.isDestroyed()) win.webContents.send('window:shown', v); };
+  win.on('minimize', shown(false)); win.on('hide', shown(false));
+  win.on('restore', shown(true)); win.on('show', shown(true));
   win.on('resize', rememberBounds);
   win.on('move', rememberBounds);
   win.on('maximize', rememberBounds);
@@ -208,19 +220,28 @@ function createWindow() {
 }
 
 // ---------- global shortcuts (work while the app is in the background) ----------
+// Ctrl/⌘ + Alt/⌥ + Shift + key, so they don't clash with BK Video Player, which uses Ctrl/⌘ + Alt/⌥ + key.
 const GLOBAL_KEYS = {
-  'CommandOrControl+Alt+Space': 'toggle',
-  'CommandOrControl+Alt+Right': 'next',
-  'CommandOrControl+Alt+Left': 'prev',
-  'CommandOrControl+Alt+Up': 'volUp',
-  'CommandOrControl+Alt+Down': 'volDown',
+  'CommandOrControl+Alt+Shift+Space': 'toggle',
+  'CommandOrControl+Alt+Shift+Right': 'next',
+  'CommandOrControl+Alt+Shift+Left': 'prev',
+  'CommandOrControl+Alt+Shift+Up': 'volUp',
+  'CommandOrControl+Alt+Shift+Down': 'volDown',
 };
+// register() returns false when another app already holds the key: report those keys so the user is told
+let shortcutState = { on: false, taken: [] };
 function applyGlobalShortcuts(enabled) {
   globalShortcut.unregisterAll();
-  if (!enabled) return;
-  for (const [acc, cmd] of Object.entries(GLOBAL_KEYS)) {
-    try { globalShortcut.register(acc, () => win && win.webContents.send('command', cmd)); } catch {}
+  const taken = [];
+  if (enabled) {
+    for (const [acc, cmd] of Object.entries(GLOBAL_KEYS)) {
+      let ok = false;
+      try { ok = globalShortcut.register(acc, () => win && win.webContents.send('command', cmd)); } catch {}
+      if (!ok) taken.push(acc);
+    }
   }
+  shortcutState = { on: !!enabled, taken };
+  return shortcutState;
 }
 
 // ---------- IPC ----------
@@ -310,6 +331,9 @@ ipcMain.on('remote:state', (_e, s) => remote.setState(s));
 ipcMain.handle('shell:openFolder', (_e, p) => shell.openPath(p));
 
 // ---------- video files ----------
+// the window says which sounds it still uses: decoders (ffmpeg) for anything else are stopped
+ipcMain.on('media:inUse', (_e, urls) => { media.releaseUnused(urls); });
+ipcMain.handle('media:decoders', () => media.decoderCount());
 ipcMain.handle('media:info', (_e, p) => (typeof p === 'string' && path.isAbsolute(p) && isMedia(p) ? media.mediaInfo(p) : null));
 // "Open video": only video files are handed to the computer's video player
 ipcMain.handle('media:openVideo', async (_e, p) => {
@@ -328,7 +352,11 @@ const ytCall = async (fn) => { try { return await fn(); } catch (e) { return { e
 ipcMain.handle('yt:ensure', () => ytCall(async () => ({ ok: !!(await youtube.ensure()) })));
 ipcMain.handle('yt:video', (_e, id) => ytCall(() => youtube.resolveVideo(String(id))));
 ipcMain.handle('yt:playlist', (_e, id) => ytCall(() => youtube.resolvePlaylist(String(id))));
-ipcMain.handle('yt:prepare', (_e, id) => ytCall(async () => { const st = await youtube.stream(String(id)); return { ok: true, duration: st.duration }; }));
+ipcMain.handle('yt:prepare', (_e, id) => ytCall(async () => {
+  const failed = youtube.lastFailure(String(id));          // why the last play of it stopped, if it did
+  const st = await youtube.stream(String(id));
+  return { ok: true, duration: st.duration, failed };
+}));
 ipcMain.handle('yt:save', async (_e, id, quality) => {
   const r = await ytCall(() => youtube.save(String(id), quality));
   if (r.file) { const t = makeTrack(r.file); return { file: r.file, track: t }; }
@@ -376,7 +404,8 @@ ipcMain.handle('library:watch', (_e, roots) => {
   }
   return true;
 });
-ipcMain.handle('shortcuts:set', (_e, enabled) => { applyGlobalShortcuts(enabled); return true; });
+ipcMain.handle('shortcuts:set', (_e, enabled) => applyGlobalShortcuts(enabled));
+ipcMain.handle('shortcuts:state', () => shortcutState);
 
 // ---------- playlists ----------
 // By default playlists live inside the app's data folder (JSON).
@@ -477,6 +506,15 @@ ipcMain.handle('playlists:load', async (_e, name) => {
   }
   await media.markVideos(out);
   return { tracks: out, missing: (d.paths || []).length - out.length };
+});
+// a yes / no question in the system's own dialog (e.g. before deleting a playlist)
+ipcMain.handle('dialog:confirm', async (e, o = {}) => {
+  const parent = BrowserWindow.fromWebContents(e.sender) || win;
+  const r = await dialog.showMessageBox(parent, {
+    type: 'question', buttons: [String(o.ok || 'OK'), 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
+    message: String(o.message || ''), detail: o.detail ? String(o.detail) : undefined,
+  });
+  return r.response === 0;
 });
 ipcMain.handle('playlists:delete', async (_e, name) => {
   const folder = userPlFolder();

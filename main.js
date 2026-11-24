@@ -1,5 +1,5 @@
 // BK Audio Player — Electron main process (Windows + macOS)
-const { app, BrowserWindow, ipcMain, dialog, shell, session, globalShortcut, screen, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, session, globalShortcut, screen, Menu, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -79,6 +79,27 @@ async function scanFolder(root) {
   return media.markVideos(out);
 }
 
+// ---------- right-click in any text box (YouTube links box, search…): Cut / Copy / Paste / Select all ----------
+// (lists that have their own right-click menu in the page are not affected)
+// (clipboard.readText() gives a Promise in newer Electron versions, plain text in older ones)
+async function clipText() { try { return String((await clipboard.readText()) || ''); } catch { return ''; } }
+async function textBoxMenu(wc, p) {
+  const f = p.editFlags || {};
+  const hasText = !!(await clipText());
+  if (wc.isDestroyed()) return;
+  const item = (label, acc, ok, fn) => ({ label, accelerator: acc, registerAccelerator: false, enabled: !!ok, click: fn });
+  Menu.buildFromTemplate([
+    item('Cut', 'CmdOrCtrl+X', f.canCut, () => wc.cut()),
+    item('Copy', 'CmdOrCtrl+C', f.canCopy, () => wc.copy()),
+    item('Paste', 'CmdOrCtrl+V', hasText, () => wc.paste()),
+    { type: 'separator' },
+    item('Select all', 'CmdOrCtrl+A', f.canSelectAll !== false, () => wc.selectAll()),
+  ]).popup({ window: BrowserWindow.fromWebContents(wc) || undefined });
+}
+app.on('web-contents-created', (_e, wc) => {
+  wc.on('context-menu', (_ev, p) => { if (p.isEditable) textBoxMenu(wc, p); });
+});
+
 // ---------- window ----------
 function createWindow() {
   const b = config.bounds || {};
@@ -155,6 +176,19 @@ function createWindow() {
   win.webContents.on('did-create-window', (child, details) => {
     child.setMenu(null);
     if (details.frameName === 'apMini') child.setAlwaysOnTop(true, 'floating');
+    if (details.frameName === 'apYouTube') {
+      // right-click anywhere in the YouTube window (outside the text box) → "Paste YouTube links"
+      child.webContents.on('context-menu', async (_ev, p) => {
+        if (p.isEditable) return;   // the text box gets the normal Cut / Copy / Paste menu
+        const hasText = !!(await clipText()).trim();
+        if (child.isDestroyed()) return;
+        Menu.buildFromTemplate([{
+          label: 'Paste YouTube links', accelerator: 'CmdOrCtrl+V', registerAccelerator: false,
+          enabled: hasText,
+          click: async () => { const txt = await clipText(); if (win && !win.isDestroyed()) win.webContents.send('yt:paste', txt); },
+        }]).popup({ window: child });
+      });
+    }
     child.webContents.setZoomFactor(win.webContents.getZoomFactor());
   });
   win.webContents.on('did-finish-load', () => {
@@ -301,6 +335,7 @@ ipcMain.handle('yt:save', async (_e, id, quality) => {
   return r;
 });
 ipcMain.handle('yt:folder', () => ({ path: youtube.saveFolder(), custom: !!config.ytFolder }));
+ipcMain.handle('clipboard:text', () => clipText());
 ipcMain.handle('yt:chooseFolder', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Folder for sound saved from YouTube', defaultPath: youtube.saveFolder(), properties: ['openDirectory', 'createDirectory'] });
   if (r.canceled || !r.filePaths[0]) return null;

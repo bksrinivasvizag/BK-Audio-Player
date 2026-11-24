@@ -183,6 +183,15 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .search i { color: var(--muted); }
 .search input { flex: 1; border: none; outline: none; background: transparent; padding: 9px 0; min-width: 0; }
 .theme-studio .search input { font-family: var(--mono); font-size: calc(12px * var(--fs)); padding: 7px 0; }
+/* while something is typed in the search, the box turns red so you notice the song list is filtered */
+.search { --search-on: #ff5c5c; }
+.theme-serene .search { --search-on: #d62f3a; }
+.search.active { border-color: var(--search-on); background: color-mix(in srgb, var(--search-on) 15%, var(--input)); box-shadow: 0 0 0 1px var(--search-on); }
+.search.active i, .search.active input { color: var(--search-on); }
+.search.active input { font-weight: 600; }
+.search input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
+.search-clear { flex: none; }
+.search:not(.active) .search-clear { display: none; }
 .more { text-align: center; font-size: calc(11px * var(--fs)); color: var(--muted); padding: 8px; }
 
 /* player controls */

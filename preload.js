@@ -50,7 +50,9 @@ contextBridge.exposeInMainWorld('api', {
     tool: () => ipcRenderer.invoke('yt:tool'),
     update: () => ipcRenderer.invoke('yt:update'),
     onProgress: (cb) => ipcRenderer.on('yt:progress', (_e, ev) => cb(ev)),
+    onPaste: (cb) => ipcRenderer.on('yt:paste', (_e, txt) => cb(txt)),
   },
+  clipboardText: () => ipcRenderer.invoke('clipboard:text'),
   remote: {
     get: () => ipcRenderer.invoke('remote:get'),
     set: (opts) => ipcRenderer.invoke('remote:set', opts),

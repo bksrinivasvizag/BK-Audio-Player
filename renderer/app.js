@@ -460,7 +460,10 @@ function updateAddAll(count) {
   button.disabled = count === 0;
 }
 
+// search box turns red while something is typed in it (the song list is then filtered)
+function markSearchActive() { $('#searchInput').closest('.search').classList.toggle('active', !!$('#searchInput').value.trim()); }
 function renderResults() {
+  markSearchActive();
   results = computeResults();
   updateAddAll(results.length);
   const q = $('#searchInput').value.trim();
@@ -495,7 +498,9 @@ function renderResults() {
   if (rSel.size) { const have = new Set(shown.map(t => t.path)); for (const p of [...rSel]) if (!have.has(p)) rSel.delete(p); }
   updateSelBar();
 }
+$('#searchInput').addEventListener('input', markSearchActive);
 $('#searchInput').addEventListener('input', debounce(renderResults, 120));
+$('#searchClear').onclick = () => { $('#searchInput').value = ''; renderResults(); $('#searchInput').focus(); };
 $('#searchInput').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && results[0]) { e.shiftKey ? addToQueue(results) : playNow(results[0]); }
   if (e.key === 'Escape') { e.target.value = ''; renderResults(); }
@@ -2579,10 +2584,22 @@ function openYtWindow() {
     if ((isMac ? e.metaKey : e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); ytAddAll(); }
   });
   // paste or drop links anywhere in this window
+  let pasteSeenHere = 0;
   d.addEventListener('paste', (e) => {
     if (e.target.closest?.('input, textarea, select')) return;
+    pasteSeenHere = Date.now();
     const txt = e.clipboardData?.getData('text') || '';
     if (parseYouTube(txt).length) { e.preventDefault(); ytAddLinks(txt); }
+  });
+  // Ctrl+V outside the text box: some systems send no paste event then, so read the clipboard ourselves
+  win.addEventListener('keydown', (e) => {
+    if (!((isMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'v')) return;
+    if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    const t0 = Date.now();
+    setTimeout(async () => {
+      if (pasteSeenHere >= t0) return;
+      try { const txt = await api.clipboardText(); if (parseYouTube(txt).length) ytAddLinks(txt); } catch {}
+    }, 150);
   });
   d.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
   d.addEventListener('drop', (e) => {
@@ -2718,6 +2735,8 @@ async function ytAddAll() {
   if (toSave.length) saveYouTube(toSave);   // they can already play (streamed) while the MP3 is being saved
 }
 $('#ytBtn').onclick = () => openYT();
+// right-click → "Paste YouTube links" in the YouTube window (outside the text box)
+api.yt.onPaste((txt) => ytAddLinks(txt));
 $('#ytAddLinkBtn').onclick = () => { const v = $('#ytInput').value; ytAddLinks(v); if (parseYouTube(v).length) $('#ytInput').value = ''; $('#ytInput').focus(); };
 $('#ytInput').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ytAddAll(); return; }

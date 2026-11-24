@@ -26,7 +26,7 @@
 - **Saved settings:** the app remembers your folders, queue, playback position, theme, sound output, volume and layout.
 
 - **Video files:** MP4, M4V, MOV, MKV, WebM, AVI, WMV, FLV and MPG files appear with a small video icon. Only their sound is played, through the bundled ffmpeg. Use the All / Songs / Videos switch above the song list, or right-click → Open video to watch one in your video player.
-- **YouTube (sound only):** paste links with the YouTube button above the queue, with Ctrl+V, or by dragging a link onto the queue. Playlist links add every video. Right-click → Save sound as MP3 keeps a copy in the folder set in Settings. The free yt-dlp tool is downloaded the first time and updates itself.
+- **YouTube (sound only):** paste links with the YouTube button above the queue, with Ctrl+V, with right-click → Paste in the YouTube window, or by dragging a link onto the queue. Playlist links add every video. Right-click → Save sound as MP3 keeps a copy in the folder set in Settings. The free yt-dlp tool is downloaded the first time and updates itself.
 
 **Supported formats:** MP3, M4A/AAC, WAV, FLAC, OGG, OPUS, WEBM, plus the sound of MP4, M4V, MOV, MKV, AVI, WMV, FLV and MPG videos.
 

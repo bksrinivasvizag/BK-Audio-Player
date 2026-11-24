@@ -23,6 +23,7 @@
 - **Playlists:** save and load named playlists, or import and export `.m3u` files.
 - **Keyboard:** Space, the arrow keys, M, L and S work in the app. Ctrl/⌘ + Alt/⌥ + Shift + Space / arrow shortcuts work while the app is in the background (they don't clash with BK Video Player's Ctrl/⌘ + Alt/⌥ keys; if another app holds one, Settings says which), and the keyboard media keys also work.
 - **Drag and drop:** reorder the queue, or drag songs from the results into the queue. You can also drop folders or audio files onto the window from Explorer or Finder.
+- **Right-click in Explorer / Finder:** a folder → Add to BK Audio Player library; audio or video files → Add to BK Audio Player queue, Add to BK Audio Player playlist, or Play in BK Audio Player. On Windows the playlist entry opens a list of your saved playlists plus New playlist… (Windows 11: Show more options, or Shift + right-click). On the Mac it is a Quick Action that asks which playlist inside the app. Songs already in a playlist aren't added twice. Turn this on or off in Settings.
 - **Saved settings:** the app remembers your folders, queue, playback position, theme, sound output, volume and layout.
 
 - **Video files:** MP4, M4V, MOV, MKV, WebM, AVI, WMV, FLV and MPG files appear with a small video icon. Only their sound is played, through the bundled ffmpeg. Use the All / Songs / Videos switch above the song list, or right-click → Open video to watch one in your video player.

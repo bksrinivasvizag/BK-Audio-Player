@@ -416,12 +416,15 @@ const userPlFolder = () => (config.playlistFolder && fs.existsSync(config.playli
 const isM3U = (f) => /\.m3u8?$/i.test(f);
 
 // items are paths, or {path, name} (YouTube links keep their titles)
-function m3uText(name, items) {
-  return '#EXTM3U\n#PLAYLIST:' + name + '\n' + items.map(it => {
+function m3uEntries(items) {
+  return items.map(it => {
     const p = typeof it === 'string' ? it : it.path;
     const title = (typeof it === 'object' && it.name) || (YT_WATCH.test(p) ? 'YouTube' : path.basename(p, path.extname(p)));
     return `#EXTINF:-1,${String(title).replace(/[\r\n]+/g, ' ')}\n${p}`;
-  }).join('\n') + '\n';
+  }).join('\n');
+}
+function m3uText(name, items) {
+  return '#EXTM3U\n#PLAYLIST:' + name + '\n' + m3uEntries(items) + '\n';
 }
 async function readM3U(file) {
   const base = path.dirname(file);
@@ -451,7 +454,7 @@ async function m3uFileFor(folder, name) {
   return null;
 }
 
-ipcMain.handle('playlists:list', async () => {
+async function listPlaylists() {
   const folder = userPlFolder();
   const list = [];
   if (folder) {
@@ -474,7 +477,66 @@ ipcMain.handle('playlists:list', async () => {
     }
   }
   return list.sort((a, b) => b.saved - a.saved);
+}
+ipcMain.handle('playlists:list', async () => {
+  const list = await listPlaylists();
+  syncShellPlaylists(list);                  // a playlist file may have been added or removed outside the app
+  return list;
 });
+
+// add songs to a saved playlist (made if it doesn't exist yet); songs already in it are left out
+const pathKey = (p) => (YT_WATCH.test(p) ? p : process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
+async function addToPlaylist(name, items) {
+  name = String(name || '').trim();
+  if (!name) throw new Error('the playlist has no name');
+  const itemPath = (it) => (typeof it === 'string' ? it : it.path);
+  const seen = new Set();
+  const newOnes = (have) => items.filter(it => {
+    const k = pathKey(itemPath(it));
+    if (have.has(k) || seen.has(k)) return false;
+    seen.add(k); return true;
+  });
+  const folder = userPlFolder();
+  let created = false, add;
+  if (folder) {
+    const f = await m3uFileFor(folder, name);
+    if (!f) {
+      created = true; add = newOnes(new Set());
+      await fsp.writeFile(path.join(folder, safeName(name) + '.m3u8'), m3uText(name, add), 'utf8');
+    } else {
+      const text = (await fsp.readFile(f, 'utf8')).replace(/^﻿/, '');
+      const base = path.dirname(f), have = new Set();
+      for (let l of text.split(/\r?\n/)) {
+        l = l.trim();
+        if (!l || l.startsWith('#')) continue;
+        if (l.startsWith('file://')) { try { l = require('url').fileURLToPath(l); } catch { continue; } }
+        have.add(pathKey(YT_WATCH.test(l) || path.isAbsolute(l) ? l : path.resolve(base, l)));
+      }
+      add = newOnes(have);
+      if (add.length) await fsp.appendFile(f, (text && !text.endsWith('\n') ? '\n' : '') + m3uEntries(add) + '\n', 'utf8');
+    }
+  } else {
+    const file = path.join(playlistDir, safeName(name) + '.json');
+    let raw = null;
+    try { raw = await fsp.readFile(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    const d = raw === null ? { name, paths: [], names: {} } : JSON.parse(raw);   // a damaged file is not overwritten
+    created = raw === null;
+    d.paths = d.paths || []; d.names = d.names || {};
+    add = newOnes(new Set(d.paths.map(pathKey)));
+    for (const it of add) {
+      const p = itemPath(it);
+      d.paths.push(p);
+      if (typeof it === 'object' && it.name && YT_WATCH.test(p)) d.names[p] = it.name;
+    }
+    d.saved = Date.now();
+    await fsp.mkdir(playlistDir, { recursive: true });
+    await fsp.writeFile(file, JSON.stringify(d, null, 2));
+  }
+  if (created) syncShellPlaylists();
+  return { name, added: add.length, already: items.length - add.length, created };
+}
+ipcMain.handle('playlists:add', (_e, name, items) => addToPlaylist(name, items));
+
 ipcMain.handle('playlists:save', async (_e, name, paths) => {
   const folder = userPlFolder();
   if (folder) {
@@ -486,6 +548,7 @@ ipcMain.handle('playlists:save', async (_e, name, paths) => {
     const list = paths.map(it => (typeof it === 'string' ? it : it.path));
     await fsp.writeFile(path.join(playlistDir, safeName(name) + '.json'), JSON.stringify({ name, saved: Date.now(), paths: list, names }, null, 2));
   }
+  syncShellPlaylists();
   return true;
 });
 ipcMain.handle('playlists:load', async (_e, name) => {
@@ -524,6 +587,7 @@ ipcMain.handle('playlists:delete', async (_e, name) => {
   } else {
     await fsp.unlink(path.join(playlistDir, safeName(name) + '.json')).catch(() => {});
   }
+  syncShellPlaylists();
   return true;
 });
 // where playlists are kept
@@ -547,9 +611,10 @@ ipcMain.handle('playlists:chooseFolder', async () => {
     } catch {}
   }
   config.playlistFolder = folder; saveConfigSoon();
+  syncShellPlaylists();
   return { folder, copied };
 });
-ipcMain.handle('playlists:useAppFolder', () => { config.playlistFolder = null; saveConfigSoon(); return true; });
+ipcMain.handle('playlists:useAppFolder', () => { config.playlistFolder = null; saveConfigSoon(); syncShellPlaylists(); return true; });
 ipcMain.handle('playlists:openFolder', () => shell.openPath(userPlFolder() || playlistDir));
 
 // save any list of songs as an .m3u8 file wherever the user wants
@@ -579,9 +644,13 @@ ipcMain.handle('m3u:import', async () => {
 //   --ap-add-folder=PATH  add a folder to the library
 //   --ap-queue=PATH       add an audio file to the end of the queue
 //   --ap-play=PATH        play an audio file now
+//   --ap-playlist=HEX:PATH   add an audio file to a saved playlist (name as UTF-8 hex; Windows submenu)
+//   --ap-pick-playlist=PATH  ask in the app which playlist to add it to
 //   plain PATH            folder → library, audio file → play
 const shellMenu = require('./shell-integration');
-const FLAGS = [['--ap-add-folder=', 'folders'], ['--ap-queue=', 'queue'], ['--ap-play=', 'play']];
+const FLAGS = [['--ap-add-folder=', 'folders'], ['--ap-queue=', 'queue'], ['--ap-play=', 'play'], ['--ap-pick-playlist=', 'pick']];
+const PL_FLAG = '--ap-playlist=';
+const noActions = () => ({ folders: [], queue: [], play: [], pick: [], toPlaylist: [] });
 function normPath(p) {
   p = String(p || '').trim().replace(/^"+|"+$/g, '');
   if (!p) return null;
@@ -589,10 +658,17 @@ function normPath(p) {
   return fs.existsSync(p) ? p : null;
 }
 function parseArgs(argv) {
-  const out = { folders: [], queue: [], play: [] };
+  const out = noActions();
   const appDir = path.resolve(app.getAppPath());
   for (const raw of argv || []) {
     const a = String(raw || '');
+    if (a.toLowerCase().startsWith(PL_FLAG)) {
+      const m = /^([0-9a-f]+):(.+)$/i.exec(a.slice(PL_FLAG.length));
+      const name = m && m[1].length % 2 === 0 ? Buffer.from(m[1], 'hex').toString('utf8').trim() : '';
+      const p = m && normPath(m[2]);
+      if (name && p && isMedia(p)) out.toPlaylist.push({ name, path: p });
+      continue;
+    }
     const flag = FLAGS.find(([f]) => a.toLowerCase().startsWith(f));
     if (flag) { const p = normPath(a.slice(flag[0].length)); if (p) out[flag[1]].push(p); continue; }
     if (a.startsWith('-')) continue;           // other switches
@@ -606,31 +682,56 @@ function parseArgs(argv) {
   }
   out.queue = out.queue.filter(isMedia);
   out.play = out.play.filter(isMedia);
+  out.pick = out.pick.filter(isMedia);
   return out;
 }
 // Explorer starts one copy per selected file — collect them for a moment, then send together
-let pendingActions = { folders: [], queue: [], play: [] };
+let pendingActions = noActions();
 let actionTimer = null;
 function queueActions(a) {
   for (const k of Object.keys(pendingActions)) pendingActions[k].push(...(a[k] || []));
-  if (!pendingActions.folders.length && !pendingActions.queue.length && !pendingActions.play.length) return;
+  if (!Object.values(pendingActions).some(v => v.length)) return;
   clearTimeout(actionTimer);
   actionTimer = setTimeout(flushActions, 400);
 }
-function flushActions() {
+async function flushActions() {
   if (!win || win.isDestroyed() || win.webContents.isLoading()) { actionTimer = setTimeout(flushActions, 500); return; }
   const a = pendingActions;
-  pendingActions = { folders: [], queue: [], play: [] };
+  pendingActions = noActions();
   const uniq = (arr) => [...new Set(arr)];
-  Promise.all([media.markVideos(uniq(a.queue).map(p => makeTrack(p))), media.markVideos(uniq(a.play).map(p => makeTrack(p)))])
-    .then(([queue, play]) => { if (win && !win.isDestroyed()) win.webContents.send('shell-actions', { folders: uniq(a.folders), queue, play }); });
+  const tracks = (paths) => media.markVideos(uniq(paths).map(p => makeTrack(p)));
+  // songs for a saved playlist are written here; the window only says what happened
+  const byName = new Map();
+  for (const { name, path: p } of a.toPlaylist) { if (!byName.has(name)) byName.set(name, []); byName.get(name).push(p); }
+  const playlists = [];
+  for (const [name, paths] of byName) {
+    try { playlists.push(await addToPlaylist(name, uniq(paths))); } catch (e) { playlists.push({ name, error: String(e.message || e) }); }
+  }
+  const [queue, play, pick] = await Promise.all([tracks(a.queue), tracks(a.play), tracks(a.pick)]);
+  if (win && !win.isDestroyed()) win.webContents.send('shell-actions', { folders: uniq(a.folders), queue, play, pick, playlists });
+}
+
+// The Windows right-click menu lists the saved playlists, so it is written again when they change.
+let shellMenuShown = null;   // what the submenu shows now
+async function applyShellMenu(on) {
+  if (!on) { shellMenuShown = null; return shellMenu.setShellMenu(false); }
+  const names = (await listPlaylists().catch(() => [])).map(p => p.name);
+  shellMenuShown = JSON.stringify(shellMenu.playlistMenuItems(names));
+  return shellMenu.setShellMenu(true, names);
+}
+async function syncShellPlaylists(list) {
+  if (process.platform !== 'win32' || config.shellMenu === false || !shellMenu.supported()) return;
+  const names = (list || await listPlaylists().catch(() => [])).map(p => p.name);
+  if (JSON.stringify(shellMenu.playlistMenuItems(names)) === shellMenuShown) return;
+  shellMenuShown = JSON.stringify(shellMenu.playlistMenuItems(names));
+  shellMenu.setShellMenu(true, names);
 }
 
 // installer runs "BK Audio Player.exe --ap-register-menu" once so the menu works straight after setup
 if (process.argv.includes('--ap-register-menu')) {
   app.whenReady().then(async () => {
     loadConfig();
-    if (config.shellMenu !== false) await shellMenu.setShellMenu(true);
+    if (config.shellMenu !== false) await applyShellMenu(true);
     app.exit(0);
   });
   return;
@@ -654,7 +755,7 @@ queueActions(parseArgs(process.argv.slice(1)));
 ipcMain.handle('shellmenu:get', () => ({ supported: shellMenu.supported(), on: config.shellMenu !== false, platform: process.platform }));
 ipcMain.handle('shellmenu:set', async (_e, on) => {
   config.shellMenu = !!on; saveConfigSoon();
-  return shellMenu.setShellMenu(!!on);
+  return applyShellMenu(!!on);
 });
 
 // ---------- app lifecycle ----------
@@ -671,7 +772,7 @@ app.whenReady().then(() => {
   createWindow();
   applyGlobalShortcuts(config.globalShortcuts !== false);
   youtube.autoUpdate();
-  if (config.shellMenu !== false) setTimeout(() => shellMenu.setShellMenu(true), 3000);
+  if (config.shellMenu !== false) setTimeout(() => applyShellMenu(true), 3000);
   if (config.remote && config.remote.on) {
     const r = remoteConfig();
     remote.start({ port: r.port, lan: !!r.lan, key: r.key }, remoteSend);

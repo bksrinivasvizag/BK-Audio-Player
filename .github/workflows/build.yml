@@ -5,8 +5,7 @@
 #   → the Releases page gets "BK Audio Player <version>" with direct downloads:
 #       BK-Audio-Player-Setup-<version>.exe      Windows installer
 #       BK-Audio-Player-Portable-<version>.exe   Windows, runs without installing
-#       BK-Audio-Player-<version>-x64.dmg        Mac with Intel chip
-#       BK-Audio-Player-<version>-arm64.dmg      Mac with Apple chip (M1 and newer)
+#       BK-Audio-Player-<version>-arm64.dmg      Mac with Apple chip (M1 and newer; no Intel Mac build)
 #
 # Each build puts its files straight on the Releases page. Files there do not count against
 # the small Actions storage quota of a private repository (build "artifacts" do, and it fills up).
@@ -56,13 +55,12 @@ jobs:
             | **Windows** (install) | `BK-Audio-Player-Setup-${{ steps.v.outputs.version }}.exe` |
             | **Windows** (portable, no install) | `BK-Audio-Player-Portable-${{ steps.v.outputs.version }}.exe` |
             | **Mac with Apple chip** (M1 and newer) | `BK-Audio-Player-${{ steps.v.outputs.version }}-arm64.dmg` |
-            | **Mac with Intel chip** | `BK-Audio-Player-${{ steps.v.outputs.version }}-x64.dmg` |
 
             **Windows:** close BK Audio Player, run the Setup file. If "Windows protected your PC" appears, click *More info → Run anyway*. Your library and settings are kept.
 
             **Mac:** open the .dmg and drag BK Audio Player to Applications. The first time, if macOS says the app is damaged, run in Terminal: `xattr -cr "/Applications/BK Audio Player.app"`
 
-  # 2. build on Windows and both kinds of Mac, then add the files to the release
+  # 2. build on Windows and on a Mac with Apple chip, then add the files to the release
   build:
     needs: release
     if: ${{ !cancelled() && needs.release.result != 'failure' }}
@@ -74,10 +72,6 @@ jobs:
             target: windows-x64
             args: --win --x64
             files: dist/*.exe
-          - os: macos-latest
-            target: macos-x64
-            args: --mac --x64
-            files: dist/*.dmg
           - os: macos-latest
             target: macos-arm64
             args: --mac --arm64

@@ -2120,7 +2120,49 @@ api.onShellActions?.(async (a) => {
     playIndex(at);
     toast(a.play.length === 1 ? `Playing “${a.play[0].name}”` : `Playing ${a.play.length} songs`);
   }
+  if (a.playlists?.length) {       // right-click → Add to BK Audio Player playlist → (name): already saved by the app
+    toast(a.playlists.map(plAddedMsg).join('  ·  '));
+    if (!$('#playlistModal').hidden) renderPlaylists();
+  }
+  if (a.pick?.length) openPlaylistPicker(a.pick);
 });
+
+// what happened when songs were added to a saved playlist
+function plAddedMsg(r) {
+  if (r.error) return `Could not add to “${r.name}”: ${r.error}`;
+  const songs = (n) => `${n} song${n === 1 ? '' : 's'}`;
+  if (!r.added) return r.already === 1 ? `That song is already in “${r.name}”` : `All ${r.already} songs are already in “${r.name}”`;
+  return (r.created ? `New playlist “${r.name}” with ${songs(r.added)}` : `Added ${songs(r.added)} to “${r.name}”`)
+    + (r.already ? ` (${r.already} already in it)` : '');
+}
+
+// "Add to playlist" chooser: right-click → Add to BK Audio Player Playlist… (Finder) / New playlist… (Explorer)
+let plPickTracks = [];
+async function openPlaylistPicker(tracks) {
+  plPickTracks = tracks;
+  const names = tracks.map(t => t.name);
+  $('#plPickWhat').textContent = `${tracks.length === 1 ? '1 song' : tracks.length + ' songs'}: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ', …' : ''}`;
+  $('#plPickName').value = '';
+  const list = await api.playlists.list().catch(() => []);
+  $('#plPickList').innerHTML = list.length ? list.map(p => `
+    <div class="row" data-name="${esc(p.name)}" title="Add to “${esc(p.name)}”">
+      <div class="t"><div>${esc(p.name)}</div><div class="sub">${p.count} song${p.count === 1 ? '' : 's'}</div></div>
+      <button data-act="add">Add</button>
+    </div>`).join('') : `<div class="empty">No saved playlists yet. Type a name above.</div>`;
+  openModal('#plPickModal');
+  setTimeout(() => $('#plPickName').focus(), 50);
+}
+async function plPickAdd(name) {
+  if (!plPickTracks.length) return;
+  const items = plItems(plPickTracks);
+  plPickTracks = [];
+  closeModals();
+  const r = await api.playlists.add(name, items).catch(e => ({ name, error: String(e?.message || e) }));
+  toast(plAddedMsg(r));
+}
+$('#plPickList').addEventListener('click', (e) => { const row = e.target.closest('[data-name]'); if (row) plPickAdd(row.dataset.name); });
+$('#plPickNew').onclick = () => { const n = $('#plPickName').value.trim(); if (!n) return toast('Type a name for the playlist'); plPickAdd(n); };
+$('#plPickName').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#plPickNew').click(); });
 
 
 // ================= SETTINGS WINDOW (a real window you can move anywhere) =================
@@ -2194,7 +2236,7 @@ $('#textBigger').onclick = () => stepText(1);
   const cb = $('#shellMenu'), note = $('#shellMenuNote'), label = $('#shellMenuLabel');
   if (isMac) {
     label.textContent = 'Show BK Audio Player in the Finder right-click menu';
-    note.textContent = 'Right-click a folder or audio file → Quick Actions (or Services).';
+    note.textContent = 'Right-click a folder, or an audio or video file → Quick Actions (or Services): add to the library, the queue or a saved playlist, or play it.';
   }
   let st = null;
   try { st = await api.getShellMenu(); } catch {}

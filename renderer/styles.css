@@ -471,6 +471,7 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .dlg-body .ts-btn.big { font-size: calc(16px * var(--fs)); }
 .set-note { font-size: calc(11px * var(--fs)); color: var(--muted); margin: -4px 0 8px 26px; line-height: 1.5; }
 .set-note.warn { color: #e5534b; }
+#plPickWhat { margin: 0 0 4px; font-size: calc(12px * var(--fs)); }   /* which songs the chooser adds */
 .set-note[hidden] { display: none; }
 
 /* playlists dialog: folder line */

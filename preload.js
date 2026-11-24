@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('api', {
   playlists: {
     list: () => ipcRenderer.invoke('playlists:list'),
     save: (name, paths) => ipcRenderer.invoke('playlists:save', name, paths),
+    add: (name, items) => ipcRenderer.invoke('playlists:add', name, items),
     load: (name) => ipcRenderer.invoke('playlists:load', name),
     remove: (name) => ipcRenderer.invoke('playlists:delete', name),
     exportM3U: (paths, name) => ipcRenderer.invoke('m3u:export', paths, name),

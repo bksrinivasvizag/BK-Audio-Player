@@ -2,12 +2,14 @@
 //
 // Windows: adds per-user registry entries (HKCU, no admin needed):
 //   folders / drives  → "Add to BK Audio Player library"
-//   audio files       → "Add to BK Audio Player queue", "Play in BK Audio Player"
+//   audio files       → "Add to BK Audio Player queue", "Play in BK Audio Player",
+//                       "Add to BK Audio Player playlist ▸" (the saved playlists, then "New playlist…")
 //   (Windows 11 shows these under "Show more options")
-// macOS: installs Quick Actions in ~/Library/Services (right-click → Quick Actions)
+// macOS: installs Quick Actions in ~/Library/Services (right-click → Quick Actions);
+//   "Add to BK Audio Player Playlist…" opens a chooser in the app (Quick Actions have no submenus)
 //
-// Each menu item starts the app with a self-contained argument
-// (--ap-add-folder=PATH, --ap-queue=PATH, --ap-play=PATH); the running app picks it up.
+// Each menu item starts the app with a self-contained argument (--ap-add-folder=PATH, --ap-queue=PATH,
+// --ap-play=PATH, --ap-playlist=HEXNAME:PATH, --ap-pick-playlist=PATH); the running app picks it up.
 
 const { app } = require('electron');
 const path = require('path');
@@ -24,11 +26,23 @@ const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { window
 // ---------------- Windows ----------------
 const HK = 'HKEY_CURRENT_USER\\Software\\Classes';
 const regStr = (s) => '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+// the playlist submenu is written once and shared by every file type (ExtendedSubCommandsKey)
+const PL_MENU = 'BKAudioPlayer.Playlists';
+const MAX_MENU_PLAYLISTS = 40;
+// which playlists the submenu shows: the most recently saved ones (list comes newest first), A to Z
+function playlistMenuItems(names) {
+  const list = [...new Set((names || []).map(n => String(n).trim()).filter(Boolean))];
+  const shown = list.slice(0, MAX_MENU_PLAYLISTS).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+  return { shown, more: list.length > shown.length };
+}
+// the playlist name travels as hex (UTF-8), so no character in it can upset the command line
+const hexName = (n) => Buffer.from(String(n), 'utf8').toString('hex');
 function winKeys() {
-  const keys = [`${HK}\\Directory\\shell\\AudioPlayer.AddLibrary`, `${HK}\\Drive\\shell\\AudioPlayer.AddLibrary`];
+  const keys = [`${HK}\\Directory\\shell\\AudioPlayer.AddLibrary`, `${HK}\\Drive\\shell\\AudioPlayer.AddLibrary`, `${HK}\\${PL_MENU}`];
   for (const e of MENU_EXTS) {
     keys.push(`${HK}\\SystemFileAssociations\\${e}\\shell\\AudioPlayer.Queue`);
     keys.push(`${HK}\\SystemFileAssociations\\${e}\\shell\\AudioPlayer.Play`);
+    keys.push(`${HK}\\SystemFileAssociations\\${e}\\shell\\AudioPlayer.ToPlaylist`);
   }
   return keys;
 }
@@ -39,21 +53,36 @@ async function regImport(lines) {
   try { fs.unlinkSync(file); } catch {}
   return ok;
 }
-async function winRegister() {
+async function winRegister(playlists) {
   const exe = process.execPath;
+  const launch = app.isPackaged ? `"${exe}"` : `"${exe}" "${app.getAppPath()}"`;   // a development run starts its app folder
   const icon = regStr(`"${exe}",0`);
   const lines = [];
   const add = (key, label, arg, multi) => {
     lines.push(`[${key}]`, `@=${regStr(label)}`, `"Icon"=${icon}`);
     if (multi) lines.push(`"MultiSelectModel"="Player"`);
-    lines.push('', `[${key}\\command]`, `@=${regStr(`"${exe}" "${arg}"`)}`, '');
+    lines.push('', `[${key}\\command]`, `@=${regStr(`${launch} "${arg}"`)}`, '');
   };
   add(`${HK}\\Directory\\shell\\AudioPlayer.AddLibrary`, 'Add to BK Audio Player library', '--ap-add-folder=%V', true);
   // drive roots end with "\" — the trailing "." stops it from escaping the closing quote ("I:\." = "I:\")
   add(`${HK}\\Drive\\shell\\AudioPlayer.AddLibrary`, 'Add to BK Audio Player library', '--ap-add-folder=%V.', false);
+  // "Add to BK Audio Player playlist ▸": the saved playlists, a line, then "New playlist…" (opens the chooser in the app)
+  const { shown, more } = playlistMenuItems(playlists);
+  const menuText = (s) => String(s).replace(/&/g, '&&');    // a single "&" would underline the next letter
+  lines.push(`[-${HK}\\${PL_MENU}]`, '');                   // start the submenu afresh (playlists removed or renamed)
+  shown.forEach((name, i) => {
+    const k = `${HK}\\${PL_MENU}\\shell\\p${String(i).padStart(3, '0')}`;
+    lines.push(`[${k}]`, `"MUIVerb"=${regStr(menuText(name))}`, `"MultiSelectModel"="Player"`, '', `[${k}\\command]`, `@=${regStr(`${launch} "--ap-playlist=${hexName(name)}:%1"`)}`, '');
+  });
+  const nk = `${HK}\\${PL_MENU}\\shell\\zz.new`;
+  lines.push(`[${nk}]`, `"MUIVerb"=${regStr(more ? 'Other or new playlist…' : 'New playlist…')}`, `"MultiSelectModel"="Player"`);
+  if (shown.length) lines.push('"CommandFlags"=dword:00000020');   // a line above it
+  lines.push('', `[${nk}\\command]`, `@=${regStr(`${launch} "--ap-pick-playlist=%1"`)}`, '');
   for (const e of MENU_EXTS) {
     add(`${HK}\\SystemFileAssociations\\${e}\\shell\\AudioPlayer.Queue`, 'Add to BK Audio Player queue', '--ap-queue=%1', true);
     add(`${HK}\\SystemFileAssociations\\${e}\\shell\\AudioPlayer.Play`, 'Play in BK Audio Player', '--ap-play=%1', true);
+    const k = `${HK}\\SystemFileAssociations\\${e}\\shell\\AudioPlayer.ToPlaylist`;
+    lines.push(`[${k}]`, `"MUIVerb"=${regStr('Add to BK Audio Player playlist')}`, `"Icon"=${icon}`, `"MultiSelectModel"="Player"`, `"ExtendedSubCommandsKey"=${regStr(PL_MENU)}`, '');
   }
   return regImport(lines);
 }
@@ -66,6 +95,7 @@ const servicesDir = () => path.join(os.homedir(), 'Library', 'Services');
 const MAC_ACTIONS = [
   { file: 'Add to BK Audio Player Library.workflow', label: 'Add to BK Audio Player Library', flag: '--ap-add-folder', test: '-d', types: ['public.folder'] },
   { file: 'Add to BK Audio Player Queue.workflow', label: 'Add to BK Audio Player Queue', flag: '--ap-queue', test: '-f', types: ['public.audio', 'public.movie'] },
+  { file: 'Add to BK Audio Player Playlist.workflow', label: 'Add to BK Audio Player Playlist…', flag: '--ap-pick-playlist', test: '-f', types: ['public.audio', 'public.movie'] },
   { file: 'Play in BK Audio Player.workflow', label: 'Play in BK Audio Player', flag: '--ap-play', test: '-f', types: ['public.audio', 'public.movie'] },
 ];
 const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -212,12 +242,13 @@ async function macUnregister() {
 
 // ---------------- public ----------------
 const supported = () => app.isPackaged && (process.platform === 'win32' || process.platform === 'darwin');
-async function setShellMenu(on) {
+// playlists: names of the saved playlists, newest first (Windows lists them in the submenu)
+async function setShellMenu(on, playlists = []) {
   if (!supported()) return false;
   try {
-    if (process.platform === 'win32') return on ? winRegister() : winUnregister();
+    if (process.platform === 'win32') return on ? winRegister(playlists) : winUnregister();
     return on ? macRegister() : macUnregister();
   } catch (e) { console.error('shell menu', e); return false; }
 }
 
-module.exports = { setShellMenu, supported, AUDIO_EXTS, VIDEO_EXTS };
+module.exports = { setShellMenu, supported, playlistMenuItems, AUDIO_EXTS, VIDEO_EXTS };

@@ -248,6 +248,7 @@
         <label class="set-row">Pre-listen (headphones)
           <select id="cueSelect" title="Second sound card used to preview songs"></select>
         </label>
+        <div class="set-note mac-only">If macOS asks to let BK Audio Player use the microphone when a song starts: the app never records anything. macOS asks because the chosen sound output also has microphone inputs (for example Jump Desktop Audio or a virtual audio cable). To avoid the question, choose an output-only device above, such as the Mac’s speakers or HDMI.</div>
 
         <h4>Playback</h4>
         <label class="set-row">Times around the progress bar
@@ -263,7 +264,7 @@
         <label class="set-row check"><input type="checkbox" id="resumeLong" checked> Remember where I stopped in long tracks (10 min or more)</label>
         <label class="set-row check"><input type="checkbox" id="startLogin"> <span id="startLoginLabel">Open BK Audio Player when I log in</span></label>
         <label class="set-row check"><input type="checkbox" id="shellMenu" checked> <span id="shellMenuLabel">Show BK Audio Player in the File Explorer right-click menu</span></label>
-        <div class="set-note" id="shellMenuNote">Right-click a folder → “Add to BK Audio Player library”, or an audio or video file → “Add to BK Audio Player queue” / “Play in BK Audio Player”. On Windows 11 these are under “Show more options”.</div>
+        <div class="set-note" id="shellMenuNote">Right-click a folder → “Add to BK Audio Player library”, or an audio or video file → “Add to BK Audio Player queue”, “Add to BK Audio Player playlist” (your saved playlists, or a new one) or “Play in BK Audio Player”. On Windows 11 these are under “Show more options” (or Shift + right-click).</div>
         <label class="set-row check"><input type="checkbox" id="globalKeys"> Global shortcuts (work while the app is in the background): <span class="mod">Ctrl</span> + <span class="alt">Alt</span> + <span class="shift">Shift</span> + Space / ← / → / ↑ / ↓</label>
         <div class="set-note warn" id="globalKeysNote" hidden></div>
 
@@ -364,6 +365,23 @@
 
         <h4>Saved playlists</h4>
         <div id="plList" class="pl-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add songs to a saved playlist: right-click → "Add to BK Audio Player Playlist…" (Finder) / "New playlist…" (Explorer) -->
+  <div class="modal" id="plPickModal" hidden>
+    <div class="dialog">
+      <div class="dlg-hdr" title="Drag to move"><span>Add to playlist</span><button class="icon-btn" data-close><i data-icon="x"></i></button></div>
+      <div class="dlg-body">
+        <div class="set-note" id="plPickWhat"></div>
+        <h4>New playlist</h4>
+        <div class="set-row inline">
+          <input id="plPickName" type="text" placeholder="Playlist name">
+          <button id="plPickNew" class="primary" title="Make a new playlist with these songs (or add them, if a playlist with this name exists)">Make playlist</button>
+        </div>
+        <h4>Saved playlists</h4>
+        <div id="plPickList" class="pl-list"></div>
       </div>
     </div>
   </div>

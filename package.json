@@ -1,7 +1,7 @@
 {
   "name": "audio-player",
   "productName": "BK Audio Player",
-  "version": "1.5.5",
+  "version": "1.5.6",
   "description": "BK Audio Player — desktop audio player for Windows and macOS (songs, the sound of video files, YouTube)",
   "main": "main.js",
   "scripts": {
@@ -53,7 +53,10 @@
         "dmg"
       ],
       "category": "public.app-category.music",
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "BK Audio Player never records sound. macOS asks because the chosen sound output also has microphone inputs (for example Jump Desktop Audio or a virtual audio cable). Choosing an output-only device in Settings › Sound output avoids this question."
+      }
     },
     "directories": {
       "buildResources": "build"

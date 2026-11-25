@@ -2095,14 +2095,34 @@ document.addEventListener('contextmenu', (e) => {
 
 // ================= FIT PLAYER CONTROLS TO THE REAL FREE SPACE =================
 const ctrlEl = $('.ctrl'), btnRow = $('.btn-row');
+// The first layout that fits wins: text labels off → smaller buttons → tiny buttons (all on one line)
+// → two lines with normal buttons → two lines, smaller → (only if still too narrow) no Stop & Fade.
+const FIT_STEPS = [[], ['fit-1'], ['fit-1', 'fit-s'], ['fit-1', 'fit-s', 'fit-xs'],
+  ['fit-1', 'fit-3'], ['fit-1', 'fit-3', 'fit-s'], ['fit-1', 'fit-3', 'fit-s', 'fit-2']];
 function fitControls() {
-  ctrlEl.classList.remove('fit-1', 'fit-2', 'fit-3');
   const over = () => btnRow.scrollWidth > btnRow.clientWidth + 1 ||
     [...btnRow.children].some(g => g.scrollWidth > g.clientWidth + 1);
-  // fold away in this order: text labels → two rows → (only if still too narrow) Stop & Fade buttons
-  for (const c of ['fit-1', 'fit-3', 'fit-2']) { if (!over()) break; ctrlEl.classList.add(c); }
+  for (const step of FIT_STEPS) {
+    ctrlEl.classList.remove('fit-1', 'fit-2', 'fit-3', 'fit-s', 'fit-xs');
+    ctrlEl.classList.add(...step);
+    if (!over()) break;
+  }
 }
 new ResizeObserver(() => requestAnimationFrame(fitControls)).observe(ctrlEl);
+
+// pre-listen top line: hide the least needed parts until + and × fit (also when the time text grows)
+const cueTop = $('.cue-top');
+const CUE_STEPS = [[], ['cfit-1'], ['cfit-1', 'cfit-2'], ['cfit-1', 'cfit-2', 'cfit-3']];
+function fitCueTop() {
+  if ($('#cueRow').hidden) return;
+  for (const step of CUE_STEPS) {
+    cueTop.classList.remove('cfit-1', 'cfit-2', 'cfit-3');
+    cueTop.classList.add(...step);
+    if (cueTop.scrollWidth <= cueTop.clientWidth + 1) break;
+  }
+}
+const cueFit = new ResizeObserver(() => requestAnimationFrame(fitCueTop));
+cueFit.observe(cueTop); cueFit.observe($('#cueTime'));
 
 // folders on a disconnected drive are re-checked every 30 seconds
 setInterval(() => S.folders.filter(f => f.missing && !f.scanning).forEach(scan), 30000);

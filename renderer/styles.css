@@ -326,7 +326,12 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .cue-row #cueSeek { min-width: 40px; }
 .cue-badge { display: inline-flex; align-items: center; gap: 4px; font-size: calc(11px * var(--fs)); font-weight: 600; color: var(--accent); white-space: nowrap; }
 .cue-badge i { width: 14px; height: 14px; }
-.cue-name { font-size: calc(12px * var(--fs)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30%; }
+.cue-name { font-size: calc(11px * var(--fs)); line-height: 1.35; color: var(--text); opacity: .85; white-space: normal; overflow-wrap: anywhere; padding: 0 2px; }
+.cue-name:empty { display: none; }
+/* pre-listen top line too narrow (the app measures it): drop its volume, then the word "Pre-listen", then the speed icon */
+.cue-top.cfit-1 .cue-vol { display: none; }
+.cue-top.cfit-2 .cue-badge-text { display: none; }
+.cue-top.cfit-3 #cueSpeedMini > i { display: none; }
 .cue-time { min-width: 0; white-space: nowrap; }
 .cue-row #cueSeek { flex: 1; }
 .cue-vol { flex: 0 1 60px !important; }
@@ -390,6 +395,25 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .mode-g, .vol-g { overflow: hidden; }
 .ctrl.fit-1 .mode-btn span { display: none; }
 .ctrl.fit-1 .range.vol { flex-basis: 70px; }
+/* narrower: smaller buttons, still on one line (tried before two lines) */
+.ctrl.fit-s .btn-row { gap: 4px; }
+.ctrl.fit-s .group { gap: 2px; }
+.ctrl.fit-s .mode-g, .ctrl.fit-s .vol-g { flex: 1 1 auto; }
+.ctrl.fit-s .btn-row .icon-btn { width: 27px; height: 27px; }
+.ctrl.fit-s .btn-row .mode-btn { padding: 4px 5px; }
+.ctrl.fit-s .btn-row i[data-icon] { width: 15px; height: 15px; }
+.ctrl.fit-s .play { width: 36px; height: 36px; margin: 0 2px; }
+.ctrl.fit-s .range.vol { flex-basis: 60px; }
+.theme-studio .ctrl.fit-s .play { width: 40px; height: 30px; }
+/* narrower still: tiny buttons */
+.ctrl.fit-xs .btn-row { gap: 2px; }
+.ctrl.fit-xs .group { gap: 0; }
+.ctrl.fit-xs .btn-row .icon-btn { width: 23px; height: 23px; }
+.ctrl.fit-xs .btn-row .mode-btn { padding: 3px; }
+.ctrl.fit-xs .btn-row i[data-icon] { width: 13px; height: 13px; }
+.ctrl.fit-xs .play { width: 30px; height: 30px; margin: 0 1px; }
+.ctrl.fit-xs .range.vol { flex-basis: 44px; min-width: 30px; }
+.theme-studio .ctrl.fit-xs .play { width: 34px; height: 26px; }
 .ctrl.fit-2 #stopBtn, .ctrl.fit-2 #fadeBtn { display: none; }
 .ctrl.fit-3 .btn-row { flex-wrap: wrap; justify-content: center; }
 .ctrl.fit-3 .transport { order: -1; width: 100%; justify-content: center; }

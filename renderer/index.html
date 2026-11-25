@@ -167,10 +167,11 @@
         </div>
 
         <div class="cue-row" id="cueRow" hidden>
-          <!-- top line: song, time, position, speed, volume, add to queue, close -->
+          <!-- the whole song name, small, above the controls (wraps when long) -->
+          <div id="cueName" class="cue-name"></div>
+          <!-- top line: time, position, speed, volume, add to queue, close -->
           <div class="cue-top">
-            <span class="cue-badge"><i data-icon="headphones"></i>Pre-listen</span>
-            <span id="cueName" class="cue-name"></span>
+            <span class="cue-badge" title="Pre-listen"><i data-icon="headphones"></i><span class="cue-badge-text">Pre-listen</span></span>
             <span id="cueTime" class="time cue-time"></span>
             <input type="range" id="cueSeek" class="range" min="0" max="1000" value="0" title="Seek pre-listen">
             <label class="mini" id="cueSpeedMini" title="Pre-listen speed (pitch stays the same)"><i data-icon="speed"></i>

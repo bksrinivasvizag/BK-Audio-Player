@@ -687,8 +687,8 @@ function resultsSelAction(a) {
   if (a === 'none') { rSel.clear(); markResSel(); return; }
   if (!list.length) return;
   if (a === 'add') addToQueue(list);
-  if (a === 'next') { addToQueue(list, nextSlot()); toast(`${plural(list.length, list)} will play next`); }
-  if (a === 'play') { const at = nextSlot(); addToQueue(list, at); playIndex(at); }
+  if (a === 'next') queueNext(list);
+  if (a === 'play') queueAndPlay(list, nextSlot());
 }
 $('#qSelBar').addEventListener('click', (e) => { const b = e.target.closest('[data-sa]'); if (b) queueSelAction(b.dataset.sa); });
 $('#rSelBar').addEventListener('click', (e) => { const b = e.target.closest('[data-sa]'); if (b) resultsSelAction(b.dataset.sa); });
@@ -704,21 +704,82 @@ function addFavs(list) {
 }
 
 // ================= QUEUE =================
-function addToQueue(tracks, at) {
-  if (!tracks.length) return;
-  tracks = tracks.map(t => ({ ...t }));   // every queue entry is its own item (the same song can be in the queue twice)
-  const pos = at === undefined ? S.queue.length : at;
-  S.queue.splice(pos, 0, ...tracks);
-  if (S.current >= pos && S.current !== -1 && at !== undefined) S.current += tracks.length;
-  renderQueue(); probeDurations(); save();
-  toast(tracks.length === 1 ? `Added “${tracks[0].name}”` : `Added ${tracks.length} songs to the queue`);
+// The same song is not added to the queue twice: songs already in it are left out, the app says so and
+// selects the one that is there. (Loading a saved playlist keeps it exactly as it was saved.)
+const qKey = (t) => (t.yt ? 'yt:' + t.yt : api.platform === 'win32' ? String(t.path).toLowerCase() : String(t.path));
+function queueIndexOf(t) {                       // the queue entry for this song (-1: not in the queue)
+  const i = S.queue.indexOf(t);
+  if (i >= 0) return i;
+  const k = qKey(t);
+  return S.queue.findIndex(e => qKey(e) === k);
 }
-function playNow(t) {
-  t = { ...t };
-  const at = S.current >= 0 ? S.current + 1 : S.queue.length;   // goes right after the playing song
-  S.queue.splice(at, 0, t);
-  renderQueue(); probeDurations();
-  playIndex(at);
+function splitNew(tracks) {                      // songs new to the queue (each once) / songs it already has
+  const have = new Set(S.queue.map(qKey)), fresh = [], already = [];
+  for (const t of tracks) { const k = qKey(t); if (have.has(k)) already.push(t); else { have.add(k); fresh.push(t); } }
+  return { fresh, already };
+}
+function showInQueue(i) {                        // select a queue row and scroll it into view
+  if (i < 0 || i >= S.queue.length) return;
+  qSel.clear(); qSel.add(S.queue[i]); S.selected = i;
+  if (queueIsVirtual() && qRowH) {
+    const y = i * qRowH, top = qList.scrollTop, view = qList.clientHeight;
+    if (y < top || y + qRowH > top + view) qList.scrollTop = Math.max(0, y - view / 2 + qRowH / 2);
+    renderQueueRows();
+  } else qList.querySelector(`.q[data-i="${i}"]`)?.scrollIntoView({ block: 'nearest' });
+  markQueueSel();
+}
+const alreadyText = (already) => (already.length === 1 ? `“${already[0].name || 'YouTube video'}” is already in the queue` : `${already.length} songs are already in the queue`);
+function addToQueue(tracks, at) {
+  if (!tracks.length) return { added: [], already: [] };
+  const { fresh, already } = splitNew(tracks);
+  if (!fresh.length) {
+    toast(tracks.length > 1 && already.length > 1 ? `All ${already.length} songs are already in the queue` : alreadyText(already));
+    showInQueue(queueIndexOf(already[0]));
+    return { added: [], already };
+  }
+  const added = fresh.map(t => ({ ...t }));      // every queue entry is its own item
+  const pos = at === undefined ? S.queue.length : Math.min(at, S.queue.length);
+  S.queue.splice(pos, 0, ...added);
+  if (S.current >= pos && S.current !== -1 && at !== undefined) S.current += added.length;
+  renderQueue(); probeDurations(); save();
+  toast((added.length === 1 ? `Added “${added[0].name}”` : `Added ${added.length} songs to the queue`) +
+    (already.length ? ` (${already.length === 1 ? '1 was' : already.length + ' were'} already in it)` : ''));
+  return { added, already };
+}
+// add (if needed) and play the first of them; a song already in the queue plays where it is
+function queueAndPlay(list, at) {
+  if (!list.length) return;
+  const { fresh } = splitNew(list);
+  if (fresh.length) {
+    const added = fresh.map(t => ({ ...t }));
+    const pos = Math.min(at, S.queue.length);
+    S.queue.splice(pos, 0, ...added);
+    if (S.current >= pos && S.current !== -1) S.current += added.length;
+    renderQueue(); probeDurations(); save();
+  }
+  playIndex(queueIndexOf(list[0]));
+}
+function playNow(t) { queueAndPlay([t], S.current >= 0 ? S.current + 1 : S.queue.length); }   // right after the playing song
+// "Play next": new songs go right after the playing one; songs already in the queue move up there
+function queueNext(list) {
+  const curT = S.queue[S.current], focus = S.queue[S.selected];
+  const items = [], seen = new Set();
+  for (const t of list) {
+    const k = qKey(t);
+    if (seen.has(k) || (curT && qKey(curT) === k)) continue;   // the song playing now stays where it is
+    seen.add(k);
+    const i = queueIndexOf(t);
+    items.push(i >= 0 ? S.queue[i] : { ...t });
+  }
+  if (!items.length) { toast(`“${curT?.name || 'That song'}” is playing now`); return; }
+  const moved = items.filter(e => S.queue.includes(e)).length;
+  const set = new Set(items);
+  S.queue = S.queue.filter(e => !set.has(e));
+  S.current = curT ? S.queue.indexOf(curT) : -1;
+  S.queue.splice(nextSlot(), 0, ...items);
+  S.selected = focus ? S.queue.indexOf(focus) : -1;
+  renderQueue(); probeDurations(); save();
+  toast(`${plural(items.length, items)} will play next` + (moved ? ` (${moved === 1 && items.length === 1 ? 'moved up — it was' : moved + ' moved up — already'} in the queue)` : ''));
 }
 function removeFromQueue(i) {
   if (i < 0 || i >= S.queue.length) return;
@@ -1023,7 +1084,7 @@ function scrollCurrentIntoView() {
 function togglePlay() {
   if (S.current < 0) {
     if (S.queue.length) playIndex(S.selected >= 0 ? S.selected : 0);
-    else if (results.length) { addToQueue(results.slice(0, 1)); playIndex(S.queue.length - 1); }
+    else if (results.length) queueAndPlay(results.slice(0, 1), S.queue.length);
     return;
   }
   // nothing loaded, or the last try failed (e.g. a YouTube stream error): Play tries the song again
@@ -1315,9 +1376,11 @@ function changeVolume(d) { S.volume = clamp(S.volume + d, 0, 100); S.muted = fal
 // ================= SOUND OUTPUT (sound card) =================
 // The sound cards picked in Settings (one for playing, one for pre-listen) stay picked until the user picks
 // another one — also after a restart. Each is saved with its name as well, so it is found again even when
-// Windows / macOS gives it a new id (other USB port, driver update). While a picked card is not connected
+// Windows / macOS gives it a new id (other USB port, driver update). While the playing card is not connected
 // (switched off, or not ready yet right after the computer starts), the sound goes to the system default
 // for the time being and moves back by itself as soon as the card is there again.
+// Pre-listen is different: it never moves to another card by itself (that could be the speakers everybody
+// hears). While its card is missing it doesn't play, and the user is asked to choose another card.
 let devList = [];                              // connected outputs: { id, label (shown), name (the device's own name) }
 const sinkNow = { out: null, cue: null };      // device each player is really sending its sound to
 const devMissing = { out: false, cue: false };
@@ -1343,13 +1406,60 @@ async function followSavedDevice(which) {
     const d = devList.find(x => x.id === found);
     if (found !== S[kId] || (d.name && d.name !== S[kName])) { S[kId] = found; if (d.name) S[kName] = d.name; save(); }   // same card, new id
   }
-  const what = which === 'out' ? 'Sound output' : 'Pre-listen';
-  if (!found && !devMissing[which]) toast(`${what} “${S[kName] || 'saved sound card'}” is not connected — using the system default until it is back`);
-  else if (found && devMissing[which]) toast(`${what} is back on “${S[kName] || 'the saved sound card'}”`);
-  devMissing[which] = !found;
+  const label = S[kName] || 'the saved sound card';
+  if (which === 'cue') {
+    if (!found) {                               // pre-listen card gone: stop, don't move to another card
+      if (!devMissing.cue) {
+        devMissing.cue = true;
+        const wasPlaying = cueStoppedByCard || (!!cueTrack && !cue.paused);
+        cueStoppedByCard = false;
+        if (!cue.paused) cue.pause();
+        if (wasPlaying || !$('#cueRow').hidden) askCueCard(wasPlaying);
+        else toast(`Pre-listen sound card “${label}” is not connected — you'll be asked to choose another one`);
+      }
+      showDeviceChoices();
+      return;
+    }
+    if (devMissing.cue) { devMissing.cue = false; closeCueCardAsk(); toast(`Pre-listen sound card “${label}” is back`); }
+  } else {
+    if (!found && !devMissing.out) toast(`Sound output “${label}” is not connected — using the system default until it is back`);
+    else if (found && devMissing.out) toast(`Sound output is back on “${label}”`);
+    devMissing.out = !found;
+  }
   const use = found || 'default';
   if (sinkNow[which] !== use) { try { await routeSink(which, use); } catch {} }
 }
+// ---- pre-listen card not connected: ask which card to use (nothing plays until then)
+let cueStoppedByCard = false;                    // pre-listen was playing when its card went away
+let cueAskPlay = false;                          // start / continue pre-listen after the user picks a card
+function askCueCard(play) {
+  cueAskPlay = !!play;
+  const label = S.cueDeviceName || 'saved sound card';
+  const mainId = sinkNow.out ?? findDevice(S.outputDeviceId, S.outputDeviceName);
+  $('#cueCardMsg').textContent = `The sound card chosen for pre-listen, “${label}”, is not connected. ` +
+    'Pre-listen doesn’t move to another sound card by itself (it could be the speakers everybody hears). Choose one:';
+  const pick = $('#cueCardPick');
+  pick.innerHTML = devList.map(o => `<option value="${esc(o.id)}">${esc(o.label)}${o.id === mainId ? ' — main player' : ''}</option>`).join('');
+  const best = devList.find(o => o.id !== 'default' && o.id !== 'communications' && o.id !== mainId) || devList[0];
+  if (best) pick.value = best.id;
+  openModal('#cueCardModal');
+  setTimeout(() => pick.focus(), 50);
+}
+function closeCueCardAsk() { const m = $('#cueCardModal'); if (m && !m.hidden) m.hidden = true; cueAskPlay = false; }
+$('#cueCardUse').onclick = async () => {
+  const id = $('#cueCardPick').value, play = cueAskPlay;
+  closeCueCardAsk();
+  await chooseDevice('cue', id);
+  if (play && cueTrack && !devMissing.cue) cueStart();
+};
+// pre-listen playing and its card is unplugged: pause at once, before the sound can move to other speakers
+navigator.mediaDevices?.addEventListener?.('devicechange', async () => {
+  if (!cueTrack || cue.paused || !sinkNow.cue || sinkNow.cue === 'default') return;
+  try {
+    const devs = await navigator.mediaDevices.enumerateDevices();
+    if (!devs.some(d => d.kind === 'audiooutput' && d.deviceId === sinkNow.cue)) { cueStoppedByCard = true; cue.pause(); }
+  } catch {}
+});
 function fillDeviceSelect(sel, which) {
   if (!sel) return;
   const [kId, kName] = devKeys[which];
@@ -1478,9 +1588,12 @@ $('#plName').addEventListener('keydown', (e) => { if (e.key === 'Enter') savePla
 function loadTracks(tracks, replace, missing, label) {
   tracks = tracks.map(ytFill);
   if (replace) { stop(true); S.queue = []; S.current = -1; S.selected = -1; showNowPlaying(); }
-  S.queue.push(...tracks);
+  // Load: the playlist exactly as saved. Append: songs already in the queue aren't added twice.
+  const { fresh, already } = replace ? { fresh: tracks, already: [] } : splitNew(tracks);
+  S.queue.push(...fresh.map(t => ({ ...t })));
   renderQueue(); probeDurations(); save(); ytFetchMissing();
-  toast(`${replace ? 'Loaded' : 'Appended'} “${label}” — ${tracks.length} songs${missing ? ` (${missing} missing)` : ''}`);
+  toast(`${replace ? 'Loaded' : 'Appended'} “${label}” — ${fresh.length} song${fresh.length === 1 ? '' : 's'}${missing ? ` (${missing} missing)` : ''}` +
+    (already.length ? ` · ${already.length} already in the queue` : ''));
 }
 $('#plList').addEventListener('click', async (e) => {
   const row = e.target.closest('[data-name]'); const act = e.target.closest('[data-act]')?.dataset.act;
@@ -1735,6 +1848,7 @@ $('#cueSelect').addEventListener('change', (e) => chooseDevice('cue', e.target.v
 $('#cueSelect2').addEventListener('change', (e) => chooseDevice('cue', e.target.value));   // the same choice, right in the pre-listen bar
 function cueStart() {
   if (!cueTrack) return;
+  if (devMissing.cue) { askCueCard(true); return; }                // its card is not connected: ask, don't play elsewhere
   if (!cue.getAttribute('src')) setSource(cue, cueTrack);          // after Stop a video / YouTube sound was let go
   cue.defaultPlaybackRate = cue.playbackRate = S.cueSpeed;
   cue.play().catch(() => toast(`Can't pre-listen “${cueTrack.name}”`));
@@ -1783,7 +1897,7 @@ function cueToMain() {
   if (!cueTrack) return;
   const t = cueTrack, at = cue.getAttribute('src') ? cue.currentTime : 0;
   stopCue();
-  let i = S.queue.indexOf(t);                       // already in the queue: play that entry
+  let i = queueIndexOf(t);                          // already in the queue: play that entry
   if (i < 0) {                                     // otherwise it goes right after the playing song
     i = S.current >= 0 ? S.current + 1 : S.queue.length;
     S.queue.splice(i, 0, { ...t });
@@ -1876,7 +1990,7 @@ function moveInQueue(from, to) {
   S.selected = to; S.shuffleHistory = [];
   renderQueue(); save();
 }
-function playNextTrack(t) { addToQueue([t], S.current >= 0 ? S.current + 1 : 0); }
+function playNextTrack(t) { queueNext([t]); }
 function playAll(list) {
   if (!list.length) return;
   stop(true);
@@ -2132,12 +2246,8 @@ api.onShellActions?.(async (a) => {
   await appReady;
   if (a.folders?.length) addFolders(a.folders);
   if (a.queue?.length) addToQueue(a.queue);
-  if (a.play?.length) {
-    const at = S.current >= 0 ? S.current + 1 : S.queue.length;
-    S.queue.splice(at, 0, ...a.play);
-    if (S.current >= at) S.current += a.play.length;
-    renderQueue(); probeDurations();
-    playIndex(at);
+  if (a.play?.length) {        // songs already in the queue aren't added again; the first one plays
+    queueAndPlay(a.play, S.current >= 0 ? S.current + 1 : S.queue.length);
     toast(a.play.length === 1 ? `Playing “${a.play[0].name}”` : `Playing ${a.play.length} songs`);
   }
   if (a.playlists?.length) {       // right-click → Add to BK Audio Player playlist → (name): already saved by the app
@@ -2221,8 +2331,8 @@ function openSettings() {
   d.getElementById('app').appendChild(d.adoptNode(settingsDialog));
   syncSettingsTheme();
   win.addEventListener('keydown', (e) => { if (e.key === 'Escape') win.close(); });
-  const remember = () => {
-    try { S.settingsBounds = { x: win.screenX, y: win.screenY, w: win.outerWidth, h: win.outerHeight }; save(); } catch {}
+  const remember = () => {   // (while closing, the window may report size 0: keep the last real size then)
+    try { if (win.outerWidth > 100 && win.outerHeight > 100) { S.settingsBounds = { x: win.screenX, y: win.screenY, w: win.outerWidth, h: win.outerHeight }; save(); } } catch {}
   };
   win.addEventListener('resize', debounce(remember, 400));
   win.addEventListener('resize', () => setViewClasses(d.getElementById('app'), win.innerWidth, win.innerHeight));
@@ -3010,7 +3120,7 @@ function openYtWindow() {
     const txt = (e.dataTransfer.getData('text/uri-list') || '') + '\n' + (e.dataTransfer.getData('text/plain') || '');
     if (parseYouTube(txt).length) ytAddLinks(txt); else toast('Drop YouTube links here');
   });
-  const remember = () => { try { S.ytBounds = { x: win.screenX, y: win.screenY, w: win.outerWidth, h: win.outerHeight }; save(); } catch {} };
+  const remember = () => { try { if (win.outerWidth > 100 && win.outerHeight > 100) { S.ytBounds = { x: win.screenX, y: win.screenY, w: win.outerWidth, h: win.outerHeight }; save(); } } catch {} };
   win.addEventListener('resize', debounce(remember, 400));
   win.addEventListener('resize', () => setViewClasses(d.getElementById('app'), win.innerWidth, win.innerHeight));
   win.addEventListener('beforeunload', () => { remember(); ytWindowClosed(); });
@@ -3114,15 +3224,17 @@ async function ytAddAll() {
   S.ytWhere = $('#ytWhereSel').value;
   let at = S.ytWhere === 'next' ? (S.current >= 0 ? S.current + 1 : S.queue.length) : S.queue.length;
   const toSave = [];
-  let nStream = 0, nDl = 0, nSave = 0;
+  let nStream = 0, nDl = 0, nSave = 0, nAlready = 0;
   for (const r of rows) {
     r.items.forEach(rememberYt);
     const tracks = r.items.map(v => ytTrackOf(v.id));
     if (r.mode === 'save') { toSave.push(...tracks); nSave += tracks.length; continue; }   // saved in the folder only
-    S.queue.splice(at, 0, ...tracks);
-    if (S.current >= at && S.current !== -1) S.current += tracks.length;
-    at += tracks.length;
-    if (r.mode === 'download') { toSave.push(...tracks); nDl += tracks.length; } else nStream += tracks.length;
+    const { fresh, already } = splitNew(tracks);        // videos already in the queue aren't added twice
+    nAlready += already.length;
+    S.queue.splice(at, 0, ...fresh);
+    if (S.current >= at && S.current !== -1) S.current += fresh.length;
+    at += fresh.length;
+    if (r.mode === 'download') { toSave.push(...tracks); nDl += fresh.length; } else nStream += fresh.length;
   }
   ytRows.length = 0;
   renderQueue(); save();
@@ -3134,7 +3246,8 @@ async function ytAddAll() {
   } else closeYT();
   const fmtName = S.ytQuality === 'original' ? 'M4A' : 'MP3';
   toast([nStream && `${nStream} streaming`, nDl && `${nDl} downloading as ${fmtName}`].filter(Boolean).join(' · ') + ((nStream || nDl) ? ' — added to the queue' : '') +
-    (nSave ? `${(nStream || nDl) ? ' · ' : ''}saving ${nSave} as ${fmtName} to your folder` : ''));
+    (nSave ? `${(nStream || nDl) ? ' · ' : ''}saving ${nSave} as ${fmtName} to your folder` : '') +
+    (nAlready ? `${(nStream || nDl || nSave) ? ' · ' : ''}${nAlready === 1 ? '1 video was' : nAlready + ' videos were'} already in the queue` : ''));
   if (toSave.length) saveYouTube(toSave);   // they can already play (streamed) while the MP3 is being saved
 }
 $('#ytBtn').onclick = () => openYT();

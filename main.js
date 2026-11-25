@@ -144,7 +144,7 @@ function createWindow() {
 
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   // Settings opens as its own movable window (stays above the player, can go anywhere on screen)
-  win.webContents.setWindowOpenHandler(({ frameName }) => {
+  win.webContents.setWindowOpenHandler(({ frameName, features }) => {
     if (frameName === 'apMini') {
       // mini player: small, always on top, no frame (stays visible when the main window is minimized)
       return {
@@ -162,6 +162,7 @@ function createWindow() {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
+          ...onPlayerScreen(features),
           parent: win, title: 'Add from YouTube — BK Audio Player', minWidth: 460, minHeight: 420,
           autoHideMenuBar: true, backgroundColor: '#171a23', icon: path.join(__dirname, 'renderer', 'icon.png'),
           minimizable: false, fullscreenable: false,
@@ -173,6 +174,7 @@ function createWindow() {
     return {
       action: 'allow',
       overrideBrowserWindowOptions: {
+        ...onPlayerScreen(features),
         parent: win, title: 'Settings — BK Audio Player', minWidth: 360, minHeight: 300,
         autoHideMenuBar: true, backgroundColor: '#171a23', icon: path.join(__dirname, 'renderer', 'icon.png'),
         minimizable: false, fullscreenable: false,
@@ -280,13 +282,35 @@ ipcMain.handle('paths:classify', async (_e, paths) => {
   return { folders, tracks: await media.markVideos(tracks) };
 });
 
+// Settings and "Add from YouTube" open on the player's own screen: at their remembered place when that is on
+// this screen (kept fully visible), otherwise in the middle of it, same size. Worked out before the window
+// appears, so it never shows up on another monitor first. (The mini player keeps its own place: it may be
+// put on another screen on purpose.)
+function onPlayerScreen(features) {
+  if (!win || win.isDestroyed()) return {};
+  const f = {};
+  for (const kv of String(features || '').split(',')) { const [k, v] = kv.split('='); if (k && v !== undefined && v !== '') f[k.trim()] = Number(v); }
+  const player = screen.getDisplayMatching(win.getBounds()), wa = player.workArea;
+  const w = Math.min(Math.round(f.width || 560), wa.width), h = Math.min(Math.round(f.height || 600), wa.height);
+  let x = Number.isFinite(f.left) ? Math.round(f.left) : null, y = Number.isFinite(f.top) ? Math.round(f.top) : null;
+  const there = x !== null && y !== null ? screen.getDisplayMatching({ x, y, width: w, height: h }) : null;
+  if (!there || there.id !== player.id) {
+    x = Math.round(wa.x + (wa.width - w) / 2); y = Math.round(wa.y + (wa.height - h) / 2);
+  } else {
+    x = Math.min(Math.max(x, wa.x), wa.x + wa.width - w); y = Math.min(Math.max(y, wa.y), wa.y + wa.height - h);
+  }
+  return { x, y, width: w, height: h };
+}
+
 ipcMain.handle('shell:reveal', (_e, p) => shell.showItemInFolder(p));
 ipcMain.handle('display:info', () => {
   const d = win ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay();
   return { width: d.workAreaSize.width, height: d.workAreaSize.height, scale: d.scaleFactor };
 });
 ipcMain.handle('main:show', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
-ipcMain.handle('main:minimize', () => { if (win) win.minimize(); });
+// mini player opened: on macOS the main window is hidden, not minimized (a minimized window gets its own
+// Dock icon beside the Trash unless "Minimize windows into application icon" is on); the Dock icon brings it back
+ipcMain.handle('main:minimize', () => { if (win) { if (process.platform === 'darwin') win.hide(); else win.minimize(); } });
 // fold / unfold the library panel: the window gets smaller or bigger on the library's side only,
 // so the queue + player box keeps its size and stays where it is on the screen
 ipcMain.handle('main:resizeBy', (_e, axis, d) => {
@@ -786,7 +810,12 @@ app.whenReady().then(() => {
     remote.start({ port: r.port, lan: !!r.lan, key: r.key }, remoteSend);
   }
 
-  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+  // macOS: clicking the Dock icon (or opening the app again) shows the main window, also after the mini player hid it
+  app.on('activate', () => {
+    if (!win || win.isDestroyed()) { if (BrowserWindow.getAllWindows().length === 0) createWindow(); return; }
+    if (win.isMinimized()) win.restore();
+    if (!win.isVisible()) win.show();
+  });
 });
 
 app.on('before-quit', writeConfigNow);

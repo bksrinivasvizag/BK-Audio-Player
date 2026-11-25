@@ -377,6 +377,19 @@
     </div>
   </div>
 
+  <!-- The pre-listen sound card is not connected: choose another one (pre-listen never moves by itself) -->
+  <div class="modal" id="cueCardModal" hidden>
+    <div class="dialog">
+      <div class="dlg-hdr" title="Drag to move"><span>Pre-listen sound card</span><button class="icon-btn" data-close><i data-icon="x"></i></button></div>
+      <div class="dlg-body">
+        <div class="set-note warn" id="cueCardMsg"></div>
+        <label class="set-row">Play pre-listen on <select id="cueCardPick"></select></label>
+        <div class="set-note">Or plug the sound card back in: pre-listen goes back to it by itself.</div>
+        <div class="set-row inline"><button id="cueCardUse" class="primary">Use for pre-listen</button><button data-close>Cancel</button></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Add songs to a saved playlist: right-click → "Add to BK Audio Player Playlist…" (Finder) / "New playlist…" (Explorer) -->
   <div class="modal" id="plPickModal" hidden>
     <div class="dialog">

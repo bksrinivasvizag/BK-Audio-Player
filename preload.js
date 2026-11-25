@@ -65,6 +65,13 @@ contextBridge.exposeInMainWorld('api', {
     state: (s) => ipcRenderer.send('remote:state', s),
   },
   onShellActions: (cb) => ipcRenderer.on('shell-actions', (_e, a) => cb(a)),
+  update: {
+    get: () => ipcRenderer.invoke('update:get'),
+    set: (on) => ipcRenderer.invoke('update:set', on),
+    check: () => ipcRenderer.invoke('update:check'),
+    install: () => ipcRenderer.invoke('update:install'),
+    onState: (cb) => ipcRenderer.on('update:state', (_e, s) => cb(s)),
+  },
   getShellMenu: () => ipcRenderer.invoke('shellmenu:get'),
   setShellMenu: (on) => ipcRenderer.invoke('shellmenu:set', on),
 });

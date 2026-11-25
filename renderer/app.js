@@ -2249,6 +2249,65 @@ $('#textBigger').onclick = () => stepText(1);
 })();
 
 
+// ================= NEW VERSIONS (updater.js) =================
+// Windows installed copy: downloaded in the background → "Update to X" in the top bar restarts and installs.
+// Portable copy and Mac: "X available" opens the download page.
+let upd = null;
+function updText(s) {
+  switch (s.status) {
+    case 'checking': return 'checking…';
+    case 'none': return '— the newest version';
+    case 'downloading': return `— downloading ${s.version}${s.percent ? ` (${s.percent}%)` : ''}…`;
+    case 'ready': return `— ${s.version} is downloaded; it installs when you close the app`;
+    case 'available': return `— ${s.version} is available`;
+    case 'error': return `— could not check (${s.error})`;
+    default: return '';
+  }
+}
+function showUpdate(s) {
+  if (!s) return;
+  const prev = upd; upd = s;
+  $('#appVersion').textContent = s.current;
+  $('#updateStatus').textContent = updText(s);
+  const offer = s.status === 'ready' || s.status === 'available';
+  $('#updateGoBtn').hidden = !offer;
+  $('#updateGoBtn').textContent = s.status === 'ready' ? 'Restart and update' : 'Download';
+  const pill = $('#updateBtn');
+  pill.hidden = !offer;
+  pill.textContent = s.status === 'ready' ? `Update to ${s.version}` : `${s.version} available`;
+  pill.title = s.status === 'ready'
+    ? `BK Audio Player ${s.version} is downloaded. Click to restart and update now, or it installs when you close the app.`
+    : `BK Audio Player ${s.version} is out. Click to open the download page.`;
+  if (offer && (!prev || prev.status !== s.status || prev.version !== s.version))
+    toast(s.status === 'ready' ? `BK Audio Player ${s.version} is ready: it installs when you close the app` : `BK Audio Player ${s.version} is available`);
+}
+async function updateGo() {
+  if (!upd) return;
+  if (upd.status === 'ready') {
+    const ok = await api.confirm({ message: `Restart BK Audio Player and update to ${upd.version}?`, ok: 'Restart and update',
+      detail: 'Your queue, library, playlists and settings are kept.' });
+    if (!ok) return;
+  }
+  api.update.install();
+}
+(async () => {
+  let s = null;
+  try { s = await api.update.get(); } catch {}
+  if (!s) return;
+  $('#autoUpdate').checked = s.on;
+  $('#updateNote').textContent = !s.supported ? 'Available in the installed app.'
+    : s.mode === 'install' ? 'New versions download in the background and are installed when you close the app (or click “Restart and update”).'
+    : isMac ? 'The app tells you when a new version is out and opens its download page (macOS lets only apps with a paid Apple signature update themselves).'
+    : 'This portable copy can’t update itself: the app tells you when a new version is out and opens its download page.';
+  $('#autoUpdate').disabled = $('#updateCheckBtn').disabled = !s.supported;
+  showUpdate(s);
+  api.update.onState(showUpdate);
+  $('#autoUpdate').addEventListener('change', (e) => api.update.set(e.target.checked));
+  $('#updateCheckBtn').onclick = async () => showUpdate(await api.update.check());
+  $('#updateGoBtn').onclick = updateGo;
+  $('#updateBtn').onclick = updateGo;
+})();
+
 // top bar: name of the file that is playing (window title stays "BK Audio Player")
 function updateTopBar() {
   const t = S.queue[S.current];

@@ -472,6 +472,11 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .set-note { font-size: calc(11px * var(--fs)); color: var(--muted); margin: -4px 0 8px 26px; line-height: 1.5; }
 .set-note.warn { color: #e5534b; }
 #plPickWhat { margin: 0 0 4px; font-size: calc(12px * var(--fs)); }   /* which songs the chooser adds */
+/* new version: a small button in the top bar ("Update to 1.5.8" / "1.5.8 available") */
+.update-pill { flex: none; padding: 3px 10px; border-radius: 999px; background: var(--accent); color: var(--play-fg); font-size: calc(12px * var(--fs)); font-weight: 600; white-space: nowrap; cursor: pointer; }
+.theme-studio .update-pill { color: #111; }
+.update-pill[hidden] { display: none; }
+.update-status { color: var(--muted); margin-right: 6px; }
 .set-note[hidden] { display: none; }
 
 /* playlists dialog: folder line */

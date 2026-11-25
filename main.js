@@ -752,6 +752,13 @@ app.on('open-file', (e, p) => {   // macOS: "Open with", files dropped on the Do
 });
 queueActions(parseArgs(process.argv.slice(1)));
 
+// ---------- new versions (see updater.js) ----------
+const updater = require('./updater');
+ipcMain.handle('update:get', () => ({ ...updater.info(), on: config.autoUpdate !== false }));
+ipcMain.handle('update:set', (_e, on) => { config.autoUpdate = !!on; saveConfigSoon(); updater.schedule(!!on); return true; });
+ipcMain.handle('update:check', () => updater.check());
+ipcMain.handle('update:install', () => updater.install());
+
 ipcMain.handle('shellmenu:get', () => ({ supported: shellMenu.supported(), on: config.shellMenu !== false, platform: process.platform }));
 ipcMain.handle('shellmenu:set', async (_e, on) => {
   config.shellMenu = !!on; saveConfigSoon();
@@ -773,6 +780,7 @@ app.whenReady().then(() => {
   applyGlobalShortcuts(config.globalShortcuts !== false);
   youtube.autoUpdate();
   if (config.shellMenu !== false) setTimeout(() => applyShellMenu(true), 3000);
+  updater.start((st) => { if (win && !win.isDestroyed()) win.webContents.send('update:state', st); }, config.autoUpdate !== false);
   if (config.remote && config.remote.on) {
     const r = remoteConfig();
     remote.start({ port: r.port, lan: !!r.lan, key: r.key }, remoteSend);

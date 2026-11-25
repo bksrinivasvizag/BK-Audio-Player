@@ -12,6 +12,13 @@
 - Windows (run on a PC): `npm run dist:win`. This makes an installer and a portable .exe in `dist/`.
 - macOS (run on a Mac): `npm run dist:mac`. This makes a .dmg in `dist/`.
 
+## Releases and updates
+- Pushing a tag (e.g. `v1.5.7`) builds Windows and Mac (Apple chip) on GitHub and puts the files on the public repository
+  [BK-Audio-Player-Releases](https://github.com/bksrinivasvizag/BK-Audio-Player-Releases/releases). The code here stays private.
+  The build needs the secret `RELEASES_TOKEN`: a fine-grained token with *Contents: Read and write* on that repository only.
+- The installed Windows app downloads new versions by itself and installs them when it closes (or at once with "Restart and update").
+  The portable .exe and the Mac app only say that a new version is out and open the download page. Settings → Updates can switch the checks off.
+
 ## Features
 - **Left box:** library folders at the top. Tick a folder to include it in search, click it to browse only that folder, use ⟳ to rescan it or ✕ to remove it. The search box is at the bottom.
 - **Right box:** the queue at the top and the player controls at the bottom.

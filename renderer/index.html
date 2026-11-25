@@ -12,6 +12,7 @@
 
   <header class="toolbar">
     <div class="brand" id="tbBrand"><i data-icon="note" id="tbIcon"></i><span id="tbNow" class="tb-now">BK Audio Player</span></div>
+    <button id="updateBtn" class="update-pill" hidden></button>
     <label class="theme-pick" title="Change the look of the player">
       <span>Theme</span>
       <select id="themeSelect">
@@ -305,6 +306,12 @@
           <div class="set-row">Remote key: <b id="remoteKey" class="rkey"></b> <button id="remoteNewKey" class="link-btn">new key</button></div>
           <div id="remoteLinks"></div>
         </div>
+
+        <h4>Updates</h4>
+        <label class="set-row check"><input type="checkbox" id="autoUpdate" checked> Check for new versions automatically</label>
+        <div class="set-row">Version&nbsp;<b id="appVersion"></b>&nbsp;<span id="updateStatus" class="update-status"></span>
+          <button id="updateCheckBtn" class="link-btn">Check now</button><button id="updateGoBtn" class="link-btn" hidden></button></div>
+        <div class="set-note" id="updateNote"></div>
 
         <h4>Keyboard shortcuts</h4>
         <table class="keys">

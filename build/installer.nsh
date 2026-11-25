@@ -103,15 +103,18 @@
 !endif
 
 ; remove the File Explorer right-click menu entries
+; (an update runs the old uninstaller too; the new version writes the entries again with --ap-register-menu)
 !macro apDelExt EXT
   DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\${EXT}\shell\AudioPlayer.Queue"
   DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\${EXT}\shell\AudioPlayer.Play"
+  DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\${EXT}\shell\AudioPlayer.ToPlaylist"
 !macroend
 
 !macro customUnInstall
   DeleteRegValue HKCU "${AP_RUN_KEY}" "${AP_RUN_NAME}"
   DeleteRegKey HKCU "Software\Classes\Directory\shell\AudioPlayer.AddLibrary"
   DeleteRegKey HKCU "Software\Classes\Drive\shell\AudioPlayer.AddLibrary"
+  DeleteRegKey HKCU "Software\Classes\BKAudioPlayer.Playlists"
   !insertmacro apDelExt ".mp3"
   !insertmacro apDelExt ".m4a"
   !insertmacro apDelExt ".m4b"

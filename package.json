@@ -63,6 +63,8 @@
       ],
       "category": "public.app-category.music",
       "icon": "build/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
       "extendInfo": {
         "NSMicrophoneUsageDescription": "BK Audio Player never records sound. macOS asks because the chosen sound output also has microphone inputs (for example Jump Desktop Audio or a virtual audio cable). Choosing an output-only device in Settings › Sound output avoids this question."
       }

@@ -128,6 +128,7 @@
             <button id="loopOneBtn" class="mode-btn toggle" title="Loop one (repeat the current song)"><i data-icon="repeat1"></i><span>One</span></button>
             <button id="stopEachBtn" class="icon-btn toggle" title="Stop after each song (cue mode)"><i data-icon="stopEach"></i></button>
             <button id="clearEndBtn" class="mode-btn toggle" title="Clear the queue list when the last song has finished (Shift + K)"><i data-icon="clearEnd"></i><span>Clear at end</span></button>
+            <button id="removePlayedBtn" class="mode-btn toggle" title="Remove each song from the queue after it has played (or when Next skips it)"><i data-icon="removePlayed"></i><span>Remove played</span></button>
           </div>
           <div class="group transport">
             <button id="prevBtn" class="icon-btn" title="Previous (Ctrl/⌘ + ←)"><i data-icon="prev"></i></button>
@@ -273,6 +274,7 @@
         <h4>Extra features</h4>
         <label class="set-row check"><input type="checkbox" id="stopEachSet"> Stop after each song (cue mode — press Play for the next one)</label>
         <label class="set-row check"><input type="checkbox" id="clearEndChk"> Clear the queue list when the last song has finished (Shift + K)</label>
+        <label class="set-row check"><input type="checkbox" id="removePlayedChk"> Remove each song from the queue after it has played (or when Next skips it)</label>
         <label class="set-row">Between songs
           <select id="transitionSel">
             <option value="none">Play straight on</option>

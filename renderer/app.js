@@ -62,6 +62,7 @@ const ICONS = {
   yt: '<rect x="2" y="5" width="20" height="14" rx="4"/><path d="M10 9v6l5.2-3z" fill="currentColor" stroke="none"/>',
   download: '<path d="M12 4v11M7 10l5 5 5-5"/><path d="M5 20h14"/>',
   clearEnd: '<path d="M3 6h13M3 11h10M3 16h6"/><path d="M14.5 14.5l6 6M20.5 14.5l-6 6"/>',
+  removePlayed: '<path d="M3 6h13M3 11h13M3 16h8"/><path d="M14.5 17.5h6.5"/>',
   back10: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/><text x="13" y="15.6" text-anchor="middle" font-size="7.5" font-weight="700" font-family="Arial, sans-serif" fill="currentColor" stroke="none">10</text>',
   fwd10: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9"/><path d="M19.5 4.5V9H15"/><text x="11" y="15.6" text-anchor="middle" font-size="7.5" font-weight="700" font-family="Arial, sans-serif" fill="currentColor" stroke="none">10</text>',
 };
@@ -130,6 +131,7 @@ const S = {
   ytWhere: 'end',        // Add from YouTube: end | next
   ytQuality: '192',      // MP3 kbps for downloads
   clearEnd: false,       // clear the queue list when the last song has finished
+  removePlayed: false,   // each song leaves the queue after it has played (or when Next skips it)
 };
 const durations = new Map(); // path -> seconds
 
@@ -181,7 +183,7 @@ function saveNow() {
     outputDeviceId: S.outputDeviceId, outputDeviceName: S.outputDeviceName, fadeLen: S.fadeLen, expanded: [...S.expanded],
     favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed, timeMode: S.timeMode, textSize: S.textSize, stopEach: S.stopEach, transition: S.transition, leveling: S.leveling, miniMinimize: S.miniMinimize, miniBounds: S.miniBounds, show: S.show, uiZoom: S.uiZoom, settingsBounds: S.settingsBounds,
     cueDeviceId: S.cueDeviceId, cueDeviceName: S.cueDeviceName, cueVolume: S.cueVolume, cueSpeed: S.cueSpeed, globalShortcuts: S.globalShortcuts, layout: S.layout,
-    mediaFilter: S.mediaFilter, ytInfo: S.ytInfo, ytAddLib: S.ytAddLib, ytMode: S.ytMode, ytWhere: S.ytWhere, ytQuality: S.ytQuality, ytBounds: S.ytBounds, clearEnd: S.clearEnd,
+    mediaFilter: S.mediaFilter, ytInfo: S.ytInfo, ytAddLib: S.ytAddLib, ytMode: S.ytMode, ytWhere: S.ytWhere, ytQuality: S.ytQuality, ytBounds: S.ytBounds, clearEnd: S.clearEnd, removePlayed: S.removePlayed,
   });
 }
 const save = debounce(saveNow, 300);
@@ -1122,11 +1124,43 @@ function nextIndex(auto) {
   return -1;
 }
 function next(auto = false) {
-  if (S.current >= 0) S.shuffleHistory.push(S.current);
-  const j = nextIndex(auto);
+  const was = S.current;
+  if (was >= 0) S.shuffleHistory.push(was);
+  let j = nextIndex(auto);
+  // "Remove played": the song skipped with Next leaves the queue too (not when a song failed and was skipped by itself)
+  if (S.removePlayed && !auto && was >= 0) {
+    dropEntry(was);
+    if (j > was) j--; else if (j === was) j = -1;
+    if (j === -1) { stop(); showNowPlaying(); save(); toast('End of queue'); queueFinished(); return; }
+  }
   if (j === -1) { if (auto) { stop(); toast('End of queue'); queueFinished(); } return; }
   playIndex(j);
 }
+// ---- "Remove played": a song leaves the queue once it has played to the end, or when Next skips it
+function dropEntry(i) {                          // take entry i out of the queue, keep the positions right
+  const e = S.queue[i]; if (!e) return;
+  S.queue.splice(i, 1);
+  qSel.delete(e);
+  if (S.current > i) S.current--; else if (S.current === i) S.current = -1;
+  if (S.selected > i) S.selected--; else if (S.selected === i) S.selected = -1;
+  S.shuffleHistory = [];                         // the positions in it changed
+}
+function removeFinished() {                      // the playing song finished and nothing follows right now
+  if (!S.removePlayed || S.current < 0) return;
+  dropEntry(S.current);
+  showNowPlaying(); renderQueue(); save();
+}
+function setRemovePlayed(on, notify) {
+  S.removePlayed = !!on;
+  $('#removePlayedBtn').classList.toggle('on', S.removePlayed);
+  $('#removePlayedChk').checked = S.removePlayed;
+  if (notify) {
+    toast(S.removePlayed ? 'Remove played: on — each song leaves the queue after it has played (or when Next skips it)' : 'Remove played: off — songs stay in the queue');
+    save();
+  }
+}
+$('#removePlayedBtn').onclick = () => setRemovePlayed(!S.removePlayed, true);
+$('#removePlayedChk').addEventListener('change', (e) => setRemovePlayed(e.target.checked, true));
 function prev() {
   if (audio.currentTime > 3) { audio.currentTime = 0; return; }
   let j;
@@ -1138,10 +1172,16 @@ function prev() {
 audio.addEventListener('ended', () => {
   const t = S.queue[S.current];
   if (t && S.resume[t.path] !== undefined) { delete S.resume[t.path]; save(); }
-  if (S.sleep?.mode === 'end') { stop(); setSleep('0'); toast('Sleep timer: stopped at the end of the song'); return; }
-  if (sleepStopping) { sleepStopping = false; stop(); return; }
-  if (S.current >= 0) S.shuffleHistory.push(S.current);
-  const j = nextIndex(true);
+  if (S.sleep?.mode === 'end') { stop(); setSleep('0'); toast('Sleep timer: stopped at the end of the song'); removeFinished(); return; }
+  if (sleepStopping) { sleepStopping = false; stop(); removeFinished(); return; }
+  const was = S.current;
+  if (was >= 0) S.shuffleHistory.push(was);
+  let j = nextIndex(true);
+  if (S.removePlayed && was >= 0) {              // "Remove played": the finished song leaves the queue
+    dropEntry(was);
+    if (j > was) j--; else if (j === was) j = -1;
+    if (j === -1) { stop(); showNowPlaying(); save(); toast('End of queue'); queueFinished(); return; }
+  }
   if (j === -1) { stop(); toast('End of queue'); queueFinished(); return; }
   if (S.stopEach) {                         // cue mode: get the next song ready, but wait
     playIndex(j, { autoplay: false });
@@ -2160,7 +2200,7 @@ const SHOW_ITEMS = [
   ['Songs', [['mediaFilter', 'All / Songs / Videos filter'], ['sub', 'Folder name under each song'], ['fmt', 'Format tags (MP3, FLAC…)'], ['dur', 'Song lengths in the queue'], ['acts', 'Quick buttons on hover'], ['cueBtn', 'Pre-listen buttons']]],
   ['Queue', [['ytBtn', 'YouTube button'], ['queueTools', 'Save / playlists / clear buttons'], ['queueMore', 'Queue tools (⋯) button']]],
   ['Player', [['art', 'Album art'], ['favBtn', 'Favourite (♡) button'], ['times', 'Time counters'], ['shuffle', 'Shuffle'], ['loopAll', 'Loop all'], ['loopOne', 'Loop one'],
-              ['stop', 'Stop'], ['fade', 'Fade out'], ['stopEachBtn', 'Stop after each song'], ['clearEnd', 'Clear at end'], ['volume', 'Volume'], ['output', 'Sound output'], ['speed', 'Speed'], ['sleep', 'Sleep timer']]],
+              ['stop', 'Stop'], ['fade', 'Fade out'], ['stopEachBtn', 'Stop after each song'], ['clearEnd', 'Clear at end'], ['removePlayed', 'Remove played'], ['volume', 'Volume'], ['output', 'Sound output'], ['speed', 'Speed'], ['sleep', 'Sleep timer']]],
   ['Panel divider', [['splitArrow', 'Arrow between the library and the queue']]],
   ['Top bar', [['tbNow', 'Name of the playing file'], ['libBtn', 'Library panel button'], ['miniBtn', 'Mini player button'], ['themePick', 'Theme picker']]],
 ];
@@ -2190,7 +2230,7 @@ buildShowChecks();
 // right-click a control → "Hide"
 const HIDE_TARGETS = [['.theme-pick', 'themePick'], ['#addAllBtn', 'addAll'], ['#rescanBtn', 'rescan'], ['.queue-pane .q-tools', 'queueTools'],
   ['.art', 'art'], ['#favBtn', 'favBtn'], ['.seek-row .time', 'times'], ['#shuffleBtn', 'shuffle'], ['#loopAllBtn', 'loopAll'], ['#loopOneBtn', 'loopOne'],
-  ['#stopBtn', 'stop'], ['#fadeBtn', 'fade'], ['#stopEachBtn', 'stopEachBtn'], ['#clearEndBtn', 'clearEnd'], ['#queueMoreBtn', 'queueMore'], ['#ytBtn', 'ytBtn'], ['#mediaFilter', 'mediaFilter'], ['#miniBtn', 'miniBtn'], ['#libBtn', 'libBtn'], ['#splitArrow', 'splitArrow'], ['.vol-g', 'volume'], ['.out-dev', 'output'], ['#speedMini', 'speed'], ['#sleepMini', 'sleep']];
+  ['#stopBtn', 'stop'], ['#fadeBtn', 'fade'], ['#stopEachBtn', 'stopEachBtn'], ['#clearEndBtn', 'clearEnd'], ['#removePlayedBtn', 'removePlayed'], ['#queueMoreBtn', 'queueMore'], ['#ytBtn', 'ytBtn'], ['#mediaFilter', 'mediaFilter'], ['#miniBtn', 'miniBtn'], ['#libBtn', 'libBtn'], ['#splitArrow', 'splitArrow'], ['.vol-g', 'volume'], ['.out-dev', 'output'], ['#speedMini', 'speed'], ['#sleepMini', 'sleep']];
 const showLabel = (k) => SHOW_ITEMS.flatMap(g => g[1]).find(([kk]) => kk === k)?.[1] || k;
 function hidePart(k) {
   S.show[k] = false; applyShow(); renderFolders(); renderResults(); save();
@@ -2893,6 +2933,7 @@ const appReady = (async function init() {
   S.ytWhere = cfg.ytWhere === 'next' ? 'next' : 'end';
   S.ytBounds = cfg.ytBounds || null;
   setClearEnd(!!cfg.clearEnd, false);
+  setRemovePlayed(!!cfg.removePlayed, false);
   S.ytQuality = ['128', '192', '256', '320', 'original'].includes(String(cfg.ytQuality)) ? String(cfg.ytQuality) : '192';
   for (const [id, i] of Object.entries(S.ytInfo)) if (i && i.d) durations.set(ytWatch(id), i.d);
   await computeAutoZoom(); applyZoom(false);

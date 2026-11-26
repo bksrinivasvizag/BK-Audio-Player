@@ -81,13 +81,17 @@ const fmtTime = (s) => {
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${m}:${String(sec).padStart(2, '0')}`;
 };
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
-let toastTimer;
+let toastTimer, lastToast = '';
+// remote control: declared early because the queue and save() tell it about changes
+let remoteOn = false, remotePushTimer = null, remotePushAt = 0, lastRemoteJSON = '';
+const remoteVer = { queue: 0, devices: 0, playlists: 0 };   // the phone / tablet fetches a list again when its number changes
+let devSig = '';
 // shortcut names on a Mac: ⌘ instead of Ctrl, ⌥ instead of Alt, ⇧ instead of Shift (messages, tooltips, menus)
 function modKeys(s) {
   if (!isMac) return String(s);
   return String(s).replace(/Ctrl\/⌘/g, '⌘').replace(/Ctrl ?\+ ?/g, '⌘').replace(/Alt ?\+ ?/g, '⌥').replace(/Shift ?\+ ?/g, '⇧').replace(/\bCtrl\b/g, '⌘');
 }
-function toast(msg) { const t = $('#toast'); t.textContent = modKeys(msg); t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600); }
+function toast(msg) { lastToast = String(msg || ''); const t = $('#toast'); t.textContent = modKeys(msg); t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600); }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function hashHue(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360; }
 
@@ -176,6 +180,7 @@ let fading = false;
 let initDone = false;   // never save before the saved settings/queue have been loaded
 function saveNow() {
   if (!initDone) return;
+  pushRemoteState(true);                         // a setting changed: phones / tablets see it at once
   api.setConfig({
     folders: S.folders.map(f => ({ path: f.path, enabled: f.enabled })),
     queue: S.queue.map(t => t.path), current: S.current, position: audio.currentTime || 0,
@@ -821,6 +826,7 @@ const VIRT_MIN = 250, VIRT_EXTRA = 15;
 let qRowH = 0;   // height of one queue row (measured)
 const queueIsVirtual = () => S.queue.length > VIRT_MIN;
 function renderQueue() {
+  remoteVer.queue++; pushRemoteState(true);      // phones / tablets showing the queue fetch it again
   syncQueueUndo();
   updateQueueTitle();
   syncQueueSel();
@@ -1535,6 +1541,8 @@ async function refreshDevices() {
   }
   if (!opts.some(o => o.id === 'default')) opts.unshift({ id: 'default', label: 'System default', name: '' });
   devList = opts;
+  const sig = opts.map(o => o.id + '=' + o.label).join('|');
+  if (sig !== devSig) { devSig = sig; remoteVer.devices++; }   // phones / tablets fetch the card list again only when it changed
   await followSavedDevice('out');
   await followSavedDevice('cue');
   showDeviceChoices();
@@ -1755,8 +1763,8 @@ document.addEventListener('keydown', (e) => {
       break;
   }
 });
-// global shortcuts from the main process
-api.onCommand((cmd, arg) => {
+// global shortcuts, Stream Deck and the phone / tablet remote
+function runCommand(cmd, arg) {
   ({
     toggle: togglePlay, playpause: togglePlay,
     play: () => { if (audio.paused) togglePlay(); }, pause: () => { if (!audio.paused) audio.pause(); },
@@ -1766,9 +1774,11 @@ api.onCommand((cmd, arg) => {
     shuffle: () => setShuffle(!S.shuffle), loop: cycleLoop, stopeach: () => setStopEach(!S.stopEach, true),
     volume: () => { if (isFinite(arg)) { S.volume = clamp(Math.round(arg), 0, 100); S.muted = false; applyVolume(); save(); } },
     seek: () => { if (isFinite(arg) && audio.duration) audio.currentTime = clamp(arg, 0, audio.duration - 0.5); },
+    jump: () => { if (isFinite(arg) && audio.duration) audio.currentTime = clamp(audio.currentTime + +arg, 0, audio.duration - 0.5); },
   })[cmd]?.();
   pushRemoteState(true);
-});
+}
+api.onCommand((cmd, arg) => runCommand(cmd, arg));
 // hardware media keys / OS media controls
 if ('mediaSession' in navigator) {
   const ms = navigator.mediaSession;
@@ -2681,25 +2691,257 @@ audio.addEventListener('play', () => updateMini(true));
 audio.addEventListener('pause', () => updateMini(false));
 window.addEventListener('beforeunload', () => { if (miniWin && !miniWin.closed) miniWin.close(); });
 
-// ================= REMOTE CONTROL (Stream Deck / phone) =================
-let remoteOn = false, lastRemotePush = 0;
-function pushRemoteState(force) {
-  if (!remoteOn) return;
-  if (!force && Date.now() - lastRemotePush < 900) return;
-  lastRemotePush = Date.now();
+// ================= REMOTE CONTROL (Stream Deck / phone / tablet) =================
+// The phone / tablet page (remote-ui/) gets the player's state pushed live (remoteState) and asks for lists
+// and actions (remoteHandlers); remote.js and the main process carry the messages.
+const rIds = new WeakMap(); let rIdN = 0;     // queue entries get a number the phone can refer to
+const entryId = (t) => { if (!rIds.has(t)) rIds.set(t, ++rIdN); return rIds.get(t); };
+const entryIndex = (id) => S.queue.findIndex(t => rIds.get(t) === +id);
+const plainSub = (t) => (t.yt ? 'YouTube' + (t.rel ? ' · ' + t.rel : '') : (t.rootName || '') + (t.rel ? ' › ' + relShow(t) : ''));
+const rTrack = (t, extra) => ({ path: t.path, name: t.name || (t.yt ? 'YouTube video' : folderName(t.path)), sub: plainSub(t),
+  dur: durations.get(t.path) || 0, yt: !!t.yt, video: isVideo(t), fav: isFav(t), ...extra });
+function remoteState() {
   const t = S.queue[S.current];
   const j = S.current >= 0 && !S.shuffle ? S.current + 1 : -1;
-  api.remote.state({
-    title: t ? t.name : '', folder: t ? t.rootName + (t.rel ? ' › ' + relShow(t) : '') : '',
+  const label = (id) => devList.find(d => d.id === id)?.label || '';
+  return {
+    title: t ? (t.name || (t.yt ? 'YouTube video' : '')) : '', folder: t ? plainSub(t) : '',
     playing: !audio.paused, position: audio.currentTime || 0, duration: isFinite(audio.duration) ? audio.duration : 0,
     volume: S.volume, muted: S.muted, loop: S.loopMode, shuffle: S.shuffle, stopEach: S.stopEach,
-    queue: S.queue.length, index: S.current, next: j >= 0 && S.queue[j] ? S.queue[j].name : '',
-  });
+    removePlayed: !!S.removePlayed, clearEnd: !!S.clearEnd, speed: S.speed, leveling: !!S.leveling, transition: S.transition, fadeLen: S.fadeLen,
+    sleep: !S.sleep ? null : S.sleep.mode === 'end' ? 'end' : Math.max(0, Math.round((S.sleep.until - Date.now()) / 1000)),
+    queue: S.queue.length, index: S.current, currentId: t ? entryId(t) : 0, next: j >= 0 && S.queue[j] ? S.queue[j].name : '',
+    qv: remoteVer.queue, dv: remoteVer.devices, pv: remoteVer.playlists,
+    out: label(sinkNow.out ?? findDevice(S.outputDeviceId, S.outputDeviceName) ?? 'default') || S.outputDeviceName || 'System default', outMissing: devMissing.out,
+    cueCard: S.cueDeviceName || label(S.cueDeviceId || 'default') || 'System default', cueMissing: devMissing.cue,
+    cue: cueTrack ? { name: cueTrack.name || 'YouTube video', playing: !cue.paused, position: cue.currentTime || 0,
+      duration: isFinite(cue.duration) ? cue.duration : 0, volume: S.cueVolume, speed: S.cueSpeed } : null,
+    version: upd?.current || '',
+  };
 }
+// send soon (now = within 60 ms, otherwise within ~1 s); only when something changed
+function pushRemoteState(now) {
+  if (!remoteOn) return;
+  const due = Date.now() + (now ? 60 : 900);
+  if (remotePushTimer && remotePushAt <= due) return;
+  clearTimeout(remotePushTimer);
+  remotePushAt = due;
+  remotePushTimer = setTimeout(() => {
+    remotePushTimer = null;
+    let s; try { s = remoteState(); } catch { return; }
+    const json = JSON.stringify(s);
+    if (json === lastRemoteJSON) return;
+    lastRemoteJSON = json; api.remote.state(s);
+  }, Math.max(0, due - Date.now()));
+}
+setInterval(() => pushRemoteState(false), 1000);   // position, sleep timer, pre-listen time
 audio.addEventListener('timeupdate', () => pushRemoteState(false));
+// a song by its path: from the library, favourites / history, YouTube, or read from the disk
+function libTrack(p) {
+  for (const f of S.folders) { const t = f.tracks.find(x => x.path === p); if (t) return t; }
+  const k = (x) => x && x.path === p;
+  return S.favs.find(k) || S.recent.map(r => r.track).find(k) || Object.values(S.counts).map(c => c.track).find(k) || null;
+}
+async function tracksFor(paths) {
+  const list = (Array.isArray(paths) ? paths : []).slice(0, 5000).map(String);
+  const found = new Map(), missing = [];
+  for (const p of list) {
+    const yt = /[?&]v=([\w-]{11})/.exec(p);
+    const t = libTrack(p) || (yt ? ytTrackOf(yt[1]) : null);
+    if (t) found.set(p, t); else missing.push(p);
+  }
+  if (missing.length) { try { for (const t of await api.tracksFromPaths(missing)) found.set(t.path, t); } catch {} }
+  return list.map(p => found.get(p)).filter(Boolean);
+}
+function searchLibrary(q, limit = 200) {
+  const terms = String(q || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return { total: 0, items: [] };
+  const kind = (t) => (isVideo(t) ? ' video' : isYt(t) ? ' youtube' : '');
+  const out = [];
+  for (const f of S.folders) {
+    if (!f.enabled) continue;
+    for (const t of f.tracks) {
+      const hay = (t.name + ' ' + t.rel + ' ' + t.rootName + ' ' + t.ext + kind(t)).toLowerCase();
+      if (terms.every(w => hay.includes(w))) out.push(t);
+    }
+  }
+  const ranked = rankResults(out, terms.join(' '), terms);
+  return { total: ranked.length, items: ranked.slice(0, limit).map(t => rTrack(t)) };
+}
+const folderSongs = (f, key, deep) => f.tracks.filter(t => { const rk = relKey(t); return rk === key || (deep && (!key || rk.startsWith(key + '/'))); });
+const gone = () => ({ ok: false, error: 'That song is no longer in the queue' });
+const said = (fallback = '') => ({ ok: true, msg: lastToast || fallback });
+const remoteHandlers = {
+  // ---- playback
+  cmd: ({ name, arg }) => { runCommand(String(name), arg); return { ok: true }; },
+  set: ({ what, value }) => {
+    lastToast = '';
+    switch (what) {
+      case 'loop': setLoop(['off', 'all', 'one'].includes(value) ? value : 'off'); break;
+      case 'shuffle': setShuffle(!!value); break;
+      case 'stopEach': setStopEach(!!value, true); break;
+      case 'removePlayed': setRemovePlayed(!!value, true); break;
+      case 'clearEnd': setClearEnd(!!value, true); break;
+      case 'speed': setSpeed(value); break;
+      case 'leveling': setLeveling(!!value, true); break;
+      case 'transition': if ([...$('#transitionSel').options].some(o => o.value === value)) setTransition(value, true); break;
+      case 'fadeLen': if ([...$('#fadeLen').options].some(o => +o.value === +value)) { S.fadeLen = +value; $('#fadeLen').value = String(S.fadeLen); save(); toast(`Fade-out length: ${S.fadeLen} s`); } break;
+      case 'sleep': setSleep(String(value)); if (String(value) === '0') toast('Sleep timer: off'); break;
+      case 'muted': S.muted = !!value; applyVolume(); save(); break;
+      default: return { ok: false, error: 'unknown setting' };
+    }
+    return said();
+  },
+  options: () => ({ ok: true,
+    transitions: [...$('#transitionSel').options].map(o => ({ value: o.value, label: o.textContent })),
+    fadeLens: [...$('#fadeLen').options].map(o => ({ value: o.value, label: o.textContent })),
+    sleeps: [...$('#sleepSel').options].map(o => ({ value: o.value, label: o.textContent })),
+    speeds: [...$('#speedSel').options].map(o => ({ value: o.value, label: o.textContent })) }),
+  // ---- queue
+  queue: () => ({ ok: true, version: remoteVer.queue, current: S.current, items: S.queue.map(t => rTrack(t, { id: entryId(t) })) }),
+  playAt: ({ id }) => { const i = entryIndex(id); if (i < 0) return gone(); playFromQueue(i); return { ok: true }; },
+  nextAt: ({ id }) => { const i = entryIndex(id); if (i < 0) return gone(); lastToast = ''; queueNext([S.queue[i]]); return said(); },
+  removeAt: ({ id }) => { const i = entryIndex(id); if (i < 0) return gone(); const n = S.queue[i].name; removeFromQueue(i); return { ok: true, msg: `Removed “${n}”` }; },
+  moveAt: ({ id, to }) => {
+    const i = entryIndex(id); if (i < 0) return gone();
+    const at = { up: i - 1, down: i + 2, top: 0, bottom: S.queue.length }[to];
+    if (at === undefined || (to === 'up' && i === 0) || (to === 'down' && i === S.queue.length - 1)) return { ok: true };
+    moveEntries([S.queue[i]], at); return { ok: true };
+  },
+  clearQueue: () => { if (!S.queue.length) return { ok: true, msg: 'The queue is already empty' }; lastToast = ''; $('#clearBtn').click(); return said('Queue cleared'); },
+  // ---- library
+  search: ({ q, limit }) => ({ ok: true, ...searchLibrary(q, Math.min(+limit || 200, 500)) }),
+  folders: () => ({ ok: true, items: S.folders.map(f => ({ root: f.path, name: folderName(f.path), count: f.tracks.length, enabled: f.enabled, missing: !!f.missing, scanning: !!f.scanning })) }),
+  browse: ({ root, key = '' }) => {
+    const f = S.folders.find(x => x.path === root);
+    const node = f && f.tree && (key ? findNode(f.tree, key) : f.tree);
+    if (!node) return { ok: false, error: 'Folder not found' };
+    return { ok: true, root, key, crumbs: [folderName(root), ...String(key).split('/').filter(Boolean)],
+      subs: [...node.children.values()].sort((a, b) => coll.compare(a.name, b.name)).map(n => ({ name: n.name, key: n.key, count: n.count })),
+      songs: folderSongs(f, key, false).sort((a, b) => coll.compare(a.name, b.name)).slice(0, 3000).map(t => rTrack(t)) };
+  },
+  coll: ({ which }) => {
+    const extra = (t) => which === 'most' ? { extra: `${S.counts[t.path]?.n || 0} plays` }
+      : which === 'recent' ? { extra: timeAgo(S.recent.find(r => r.track.path === t.path)?.ts || Date.now()) } : {};
+    return { ok: true, items: collTracks(which).slice(0, 500).map(t => rTrack(t, extra(t))) };
+  },
+  add: async ({ paths, how }) => {
+    const list = await tracksFor(paths);
+    if (!list.length) return { ok: false, error: 'Song not found' };
+    lastToast = '';
+    if (how === 'play') queueAndPlay(list, S.current >= 0 ? S.current + 1 : S.queue.length);
+    else if (how === 'next') queueNext(list);
+    else addToQueue(list);
+    return said(how === 'play' ? `Playing “${list[0].name}”` : '');
+  },
+  addFolder: async ({ root, key = '', how }) => {
+    const f = S.folders.find(x => x.path === root); if (!f) return { ok: false, error: 'Folder not found' };
+    return remoteHandlers.add({ paths: folderSongs(f, key, true).map(t => t.path), how });
+  },
+  fav: async ({ path }) => { const [t] = await tracksFor([path]); if (!t) return { ok: false, error: 'Song not found' }; lastToast = ''; toggleFav(t); return said(isFav(t) ? 'Added to favourites' : 'Removed from favourites'); },
+  // ---- playlists
+  playlists: async () => ({ ok: true, items: await api.playlists.list() }),
+  playlistLoad: async ({ name, replace }) => { const r = await api.playlists.load(String(name)); lastToast = ''; loadTracks(r.tracks, !!replace, r.missing, String(name)); return said(); },
+  playlistSave: async ({ name }) => {
+    name = String(name || '').trim();
+    if (!name) return { ok: false, error: 'Type a name for the playlist' };
+    if (!S.queue.length) return { ok: false, error: 'The queue is empty' };
+    await api.playlists.save(name, plItems(S.queue)); remoteVer.playlists++;
+    return { ok: true, msg: `Saved playlist “${name}”` };
+  },
+  playlistAdd: async ({ name, paths }) => {
+    const items = Array.isArray(paths) && paths.length ? plItems(await tracksFor(paths)) : (S.queue[S.current] ? plItems([S.queue[S.current]]) : []);
+    if (!items.length) return { ok: false, error: 'Nothing is playing' };
+    const r = await api.playlists.add(String(name), items); remoteVer.playlists++;
+    return { ok: !r.error, msg: plAddedMsg(r) };
+  },
+  // ---- YouTube links pasted on the phone
+  youtube: async ({ text, mode, where }) => {
+    const links = parseYouTube(text);
+    if (!links.length) return { ok: false, error: 'That doesn’t look like a YouTube link' };
+    const tracks = [];
+    for (const l of links) {
+      try {
+        const r = l.kind === 'video' ? await api.yt.video(l.id) : await api.yt.playlist(l.id);
+        for (const v of ((r && r.items) || []).filter(v => !v.unavailable && !v.live)) { rememberYt(v); tracks.push(ytTrackOf(v.id)); }
+      } catch {}
+    }
+    if (!tracks.length) return { ok: false, error: 'Could not read that link' };
+    const { fresh, already } = splitNew(tracks);
+    const at = where === 'next' && S.current >= 0 ? S.current + 1 : S.queue.length;
+    S.queue.splice(at, 0, ...fresh);
+    if (S.current >= at && S.current !== -1) S.current += fresh.length;
+    renderQueue(); save(); ytFetchMissing();
+    if (mode === 'download') saveYouTube(tracks);
+    const n = (k) => `${k} video${k === 1 ? '' : 's'}`;
+    return { ok: true, msg: (fresh.length ? `Added ${n(fresh.length)}` : 'Nothing new added') + (already.length ? ` · ${already.length} already in the queue` : '') +
+      (mode === 'download' ? ` · saving as ${S.ytQuality === 'original' ? 'M4A' : 'MP3'}` : '') };
+  },
+  // ---- pre-listen (second sound card)
+  cue: async ({ act, id, path, v }) => {
+    if (act === 'start') {
+      let t = null;
+      if (id) { const i = entryIndex(id); if (i >= 0) t = S.queue[i]; }
+      if (!t && path) [t] = await tracksFor([path]);
+      if (!t) return { ok: false, error: 'Song not found' };
+      prelisten(t);
+      return devMissing.cue ? { ok: false, error: `Pre-listen sound card “${S.cueDeviceName || 'saved card'}” is not connected — choose another one under Sound` } : { ok: true };
+    }
+    if (act === 'next') { lastToast = ''; prelistenNext(); return devMissing.cue ? { ok: false, error: 'Pre-listen sound card is not connected — choose another one under Sound' } : said(); }
+    if (!cueTrack) return { ok: false, error: 'Nothing is in pre-listen' };
+    lastToast = '';
+    switch (act) {
+      case 'play': cueStart(); if (devMissing.cue) return { ok: false, error: 'Pre-listen sound card is not connected — choose another one under Sound' }; break;
+      case 'pause': cue.pause(); break;
+      case 'stop': cueStopToStart(); break;
+      case 'back': cueJump(-10); break;
+      case 'fwd': cueJump(10); break;
+      case 'close': stopCue(); break;
+      case 'toMain': cueToMain(); return said();
+      case 'seek': if (isFinite(+v) && isFinite(cue.duration)) cue.currentTime = clamp(+v, 0, cue.duration - 0.3); break;
+      case 'volume': S.cueVolume = clamp(Math.round(+v || 0), 0, 100); applyCueVolume(); save(); break;
+      case 'speed': setCueSpeed(v); break;
+      default: return { ok: false, error: 'unknown' };
+    }
+    return { ok: true };
+  },
+  // ---- sound cards
+  devices: async () => {
+    await refreshDevices();
+    return { ok: true, list: devList.map(d => ({ id: d.id, label: d.label })),
+      out: findDevice(S.outputDeviceId, S.outputDeviceName) || S.outputDeviceId || 'default', outMissing: devMissing.out, outName: S.outputDeviceName || '',
+      cue: findDevice(S.cueDeviceId, S.cueDeviceName) || S.cueDeviceId || 'default', cueMissing: devMissing.cue, cueName: S.cueDeviceName || '' };
+  },
+  setDevice: async ({ which, id }) => {
+    if (which !== 'out' && which !== 'cue') return { ok: false, error: 'unknown' };
+    lastToast = '';
+    await chooseDevice(which, String(id));
+    if (which === 'cue' && !devMissing.cue) closeCueCardAsk();
+    remoteVer.devices++;
+    return said();
+  },
+};
+api.remote.onRequest(async (id, name, params) => {
+  const h = Object.prototype.hasOwnProperty.call(remoteHandlers, name) ? remoteHandlers[name] : null;
+  let r;
+  try { r = h ? await h(params || {}) : { ok: false, error: 'unknown request' }; } catch (e) { r = { ok: false, error: String(e?.message || e) }; }
+  api.remote.reply(id, r);
+  pushRemoteState(true);
+});
 audio.addEventListener('play', () => pushRemoteState(true));
 audio.addEventListener('pause', () => pushRemoteState(true));
-function showRemote(st) {
+// Phone link as a QR code (made by the app, nothing goes online); click it or "Bigger QR" for a large one right
+// here in Settings. A PC can be on several networks (Wi-Fi, cable, VPN, ZeroTier, Dante…): the phone link uses
+// the one picked under "Network" (the most likely one first; the choice is remembered).
+let remoteSt = null, remoteBigQR = false;
+const qrCache = new Map();
+async function qrSvg(url) {
+  if (!qrCache.has(url)) { try { qrCache.set(url, await api.remote.qr(url)); } catch { return ''; } }
+  return qrCache.get(url);
+}
+const remoteNet = (st = remoteSt) => { const nets = st?.nets || []; return nets.find(n => n.ip === st.net) || nets[0] || null; };
+async function showRemote(st) {
+  remoteSt = st;
   remoteOn = !!st.on;
   $('#remoteOn').checked = remoteOn;
   $('#remoteLan').checked = !!st.lan;
@@ -2707,25 +2949,71 @@ function showRemote(st) {
   const box = $('#remoteInfo');
   box.hidden = !remoteOn;
   if (remoteOn && st.urls) {
-    const local = st.urls[0], lan = st.urls.slice(1);
-    const api1 = local.replace('/?k=', '/api/next?k=');
+    const api1 = st.urls[0].replace('/?k=', '/api/next?k=');
+    const nets = st.nets || [], net = remoteNet(st);
+    let phone;
+    if (!st.lan) phone = `<div class="rl sub">Tick “Allow phones and tablets on the same Wi-Fi” to control the player from a phone.</div>`;
+    else if (!net) phone = `<div class="rl sub">This computer isn't on a network right now — connect it to Wi-Fi or a network cable.</div>`;
+    else {
+      phone = `<div class="rl rq-title"><b>Phone / tablet on the same Wi-Fi</b></div>
+        <div class="rq-card${remoteBigQR ? ' big' : ''}">
+          <button class="rq-qr" data-rq="size" title="${remoteBigQR ? 'Click for a smaller QR code' : 'Click for a bigger QR code'}">${await qrSvg(net.url)}</button>
+          <div class="rq-side">
+            <div class="rq-hint">Scan with the phone's camera</div>
+            <code>${esc(net.url)}</code>
+            ${nets.length > 1
+              ? `<label class="rq-net">Network <select id="remoteNet">${nets.map(n => `<option value="${esc(n.ip)}"${n === net ? ' selected' : ''}>${esc(n.name)} — ${esc(n.ip)}</option>`).join('')}</select></label>`
+              : `<div class="rq-net">Network: ${esc(net.name)} — ${esc(net.ip)}</div>`}
+            <div class="rq-btns"><button data-rq="copy">Copy link</button><button data-rq="size">${remoteBigQR ? 'Smaller QR' : 'Bigger QR'}</button></div>
+          </div>
+        </div>`;
+    }
     $('#remoteLinks').innerHTML =
       `<div class="rl"><b>Stream Deck on this PC</b> — use a web-request action with:<code>${esc(api1)}</code>
-         <span class="sub">Replace <i>next</i> with playpause, prev, stop, fade, volup, voldown, mute, loop, shuffle or stopeach.</span></div>` +
-      (lan.length ? `<div class="rl"><b>Phone / tablet on the same Wi-Fi</b> — open in the browser:${lan.map(u => `<code>${esc(u)}</code>`).join('')}</div>`
-                  : `<div class="rl sub">Tick “Allow phones on the same Wi-Fi” to control the player from a phone.</div>`);
+         <span class="sub">Replace <i>next</i> with playpause, prev, stop, fade, volup, voldown, mute, loop, shuffle or stopeach.</span></div>` + phone;
     pushRemoteState(true);
   }
   if (st.error) toast('Remote control: ' + st.error);
 }
 async function setRemote(opts) {
   const st = await api.remote.set(opts);
-  showRemote(st);
-  if (opts.on !== undefined) toast(st.on ? 'Remote control is on' : (st.error ? 'Remote control could not start' : 'Remote control is off'));
+  await showRemote(st);
+  if (opts.on !== undefined && opts.key === undefined && !opts.newKey) toast(st.on ? 'Remote control is on' : (st.error ? 'Remote control could not start' : 'Remote control is off'));
+  return st;
 }
 $('#remoteOn').addEventListener('change', (e) => setRemote({ on: e.target.checked }));
 $('#remoteLan').addEventListener('change', (e) => setRemote({ lan: e.target.checked, on: $('#remoteOn').checked }));
-$('#remoteNewKey').onclick = () => setRemote({ newKey: true, on: $('#remoteOn').checked });
+$('#remoteNewKey').onclick = async () => { await setRemote({ newKey: true, on: $('#remoteOn').checked }); toast('New remote key — scan the new QR code on each phone'); };
+$('#remoteInfo').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-rq]'); if (!b) return;
+  if (b.dataset.rq === 'size') { remoteBigQR = !remoteBigQR; showRemote(remoteSt); }
+  if (b.dataset.rq === 'copy') { const n = remoteNet(); if (n) { await api.copyText(n.url); toast('Link copied — paste it on the phone, or scan the QR code'); } }
+});
+$('#remoteInfo').addEventListener('change', (e) => { if (e.target.id === 'remoteNet') setRemote({ net: e.target.value }); });
+// ---- your own remote key
+const KEY_NOTE = '4 to 20 letters or numbers. Saving a new key stops all old links and QR codes (Stream Deck buttons too) — scan the new QR code on each phone.';
+function keyEditing(on) {
+  $('#remoteKeyView').hidden = on; $('#remoteKeyEditRow').hidden = !on;
+  const note = $('#remoteKeyNote'); note.hidden = !on; note.textContent = KEY_NOTE; note.classList.remove('warn');
+  if (on) { const i = $('#remoteKeyInput'); i.value = remoteSt?.key || ''; setTimeout(() => { i.focus(); i.select(); }, 30); }
+}
+async function saveKey() {
+  const v = $('#remoteKeyInput').value.trim(), note = $('#remoteKeyNote');
+  const bad = (msg) => { note.textContent = msg; note.classList.add('warn'); $('#remoteKeyInput').focus(); };
+  if (!/^[A-Za-z0-9]{4,20}$/.test(v)) return bad('Use 4 to 20 letters or numbers (no spaces or other signs).');
+  if (v === remoteSt?.key) { keyEditing(false); return; }
+  const st = await setRemote({ key: v, on: $('#remoteOn').checked });
+  if (st.keyError) return bad(st.keyError);
+  keyEditing(false);
+  toast('Remote key saved — scan the new QR code on each phone');
+}
+$('#remoteKeyEdit').onclick = () => keyEditing(true);
+$('#remoteKeyCancel').onclick = () => keyEditing(false);
+$('#remoteKeySave').onclick = saveKey;
+$('#remoteKeyInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); saveKey(); }
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); keyEditing(false); }   // don't close Settings
+});
 (async () => { try { showRemote(await api.remote.get()); } catch {} })();
 
 

@@ -526,6 +526,27 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .remote-info { margin: 2px 0 8px 26px; }
 .rkey { font-family: var(--mono); font-size: calc(15px * var(--fs)); letter-spacing: .1em; color: var(--accent); margin: 0 6px; }
 .remote-info .rl { margin: 6px 0 10px; font-size: calc(12px * var(--fs)); line-height: 1.6; }
+/* phone remote: QR code card, bigger QR (inside Settings), network chooser, editable key */
+.rq-key-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rq-key-row[hidden] { display: none; }
+.rq-key { width: 140px; font-family: var(--mono); font-size: calc(14px * var(--fs)); letter-spacing: .08em; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--accent); background: var(--input); color: var(--text); outline: none; }
+.dlg-body .rq-key-row button:not(.link-btn) { padding: 5px 12px; }
+.remote-info .rq-key-note { margin: 0 0 8px; }
+.remote-info .rl.rq-title { margin-bottom: 0; }
+.rq-card { display: flex; gap: 12px; align-items: flex-start; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--input); margin: 6px 0 10px; }
+#remoteLinks button.rq-qr { flex: none; width: 112px; height: 112px; padding: 5px; border-radius: 8px; background: #fff; cursor: zoom-in; }   /* (#id: beats the general Settings button style) */
+.rq-qr svg { width: 100%; height: 100%; display: block; }
+.rq-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.rq-hint { font-weight: 600; font-size: calc(12px * var(--fs)); }
+.remote-info .rq-side code { margin: 0; }
+.rq-net { display: flex; align-items: center; gap: 6px; font-size: calc(11px * var(--fs)); color: var(--muted); }
+.rq-net select { flex: 1; min-width: 0; font-size: calc(11px * var(--fs)); padding: 3px 4px; }
+.rq-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.dlg-body .rq-btns button { padding: 4px 10px; font-size: calc(12px * var(--fs)); }
+.rq-card.big { flex-direction: column; align-items: center; text-align: center; }
+#remoteLinks .rq-card.big button.rq-qr { width: 260px; height: 260px; padding: 8px; cursor: zoom-out; }
+.rq-card.big .rq-side { width: 100%; align-items: center; }
+.rq-card.big .rq-net { width: 100%; max-width: 360px; }
 .remote-info code { display: block; font-family: var(--mono); font-size: calc(12px * var(--fs)); background: var(--input); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; margin: 3px 0; user-select: all; word-break: break-all; }
 
 /* ===== mini player window ===== */

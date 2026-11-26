@@ -306,7 +306,12 @@
         <label class="set-row check"><input type="checkbox" id="remoteOn"> Turn on remote control</label>
         <label class="set-row check"><input type="checkbox" id="remoteLan"> Allow phones and tablets on the same Wi-Fi</label>
         <div id="remoteInfo" class="remote-info" hidden>
-          <div class="set-row">Remote key: <b id="remoteKey" class="rkey"></b> <button id="remoteNewKey" class="link-btn">new key</button></div>
+          <div class="set-row rq-key-row" id="remoteKeyView">Remote key: <b id="remoteKey" class="rkey"></b>
+            <button id="remoteKeyEdit" class="link-btn" title="Type your own key">change</button> <button id="remoteNewKey" class="link-btn">new random key</button></div>
+          <div class="set-row rq-key-row" id="remoteKeyEditRow" hidden>Remote key:
+            <input id="remoteKeyInput" class="rq-key" maxlength="20" spellcheck="false" autocomplete="off">
+            <button id="remoteKeySave" class="primary">Save</button> <button id="remoteKeyCancel">Cancel</button></div>
+          <div class="set-note rq-key-note" id="remoteKeyNote" hidden></div>
           <div id="remoteLinks"></div>
         </div>
 

@@ -333,6 +333,19 @@ ipcMain.handle('main:resizeBy', (_e, axis, d) => {
 // remote control (Stream Deck / phone)
 const remote = require('./remote');
 const remoteSend = (cmd, arg) => { if (win && !win.isDestroyed()) win.webContents.send('command', cmd, arg); };
+// the phone / tablet page asks the player (queue, search, playlists, actions…): passed to the window, answer back
+const remoteWaiting = new Map();
+let remoteReqId = 0;
+function remoteAsk(name, params) {
+  return new Promise((resolve) => {
+    if (!win || win.isDestroyed()) return resolve({ ok: false, error: 'BK Audio Player is not open' });
+    const id = ++remoteReqId;
+    const timer = setTimeout(() => { remoteWaiting.delete(id); resolve({ ok: false, error: 'no answer from the player' }); }, name === 'youtube' ? 120000 : 15000);
+    remoteWaiting.set(id, (r) => { clearTimeout(timer); resolve(r); });
+    win.webContents.send('remote:req', id, name, params);
+  });
+}
+ipcMain.on('remote:res', (_e, id, r) => { const done = remoteWaiting.get(id); if (done) { remoteWaiting.delete(id); done(r); } });
 function remoteConfig() {
   const r = config.remote || {};
   if (!r.key) r.key = String(Math.floor(1000 + Math.random() * 9000));
@@ -341,16 +354,30 @@ function remoteConfig() {
   return r;
 }
 ipcMain.handle('remote:get', () => ({ ...remoteConfig(), ...remote.status() }));
-ipcMain.handle('remote:set', async (_e, opts) => {
-  const r = Object.assign(remoteConfig(), opts || {});
-  if (opts && opts.newKey) { r.key = String(Math.floor(1000 + Math.random() * 9000)); delete r.newKey; }
+ipcMain.handle('remote:set', async (_e, opts = {}) => {
+  const r = remoteConfig();
+  if (opts.key !== undefined) {                 // a key the user typed: 4 to 20 letters or numbers (safe in a link)
+    const k = String(opts.key).trim();
+    if (!/^[A-Za-z0-9]{4,20}$/.test(k)) return { ...r, ...remote.status(), keyError: 'Use 4 to 20 letters or numbers (no spaces or other signs).' };
+    r.key = k;
+  }
+  if (opts.newKey) r.key = String(Math.floor(1000 + Math.random() * 9000));
+  if (opts.on !== undefined) r.on = !!opts.on;
+  if (opts.lan !== undefined) r.lan = !!opts.lan;
+  if (opts.port !== undefined && Number(opts.port) > 0) r.port = Number(opts.port);
+  if (opts.net !== undefined) r.net = String(opts.net);   // the network picked for the phone link / QR code
   config.remote = r; saveConfigSoon();
+  if (Object.keys(opts).length === 1 && opts.net !== undefined) return { ...r, ...remote.status() };   // only the network: no restart
   if (!r.on) { await remote.stop(); return { ...r, on: false }; }
-  const st = await remote.start({ port: r.port, lan: !!r.lan, key: r.key }, remoteSend);
+  const st = await remote.start({ port: r.port, lan: !!r.lan, key: r.key }, remoteSend, remoteAsk);
   if (!st.on) { r.on = false; config.remote = r; saveConfigSoon(); }
   return { ...r, ...st };
 });
 ipcMain.on('remote:state', (_e, s) => remote.setState(s));
+// QR code (SVG) for the phone link in Settings, made here: nothing goes to the internet
+ipcMain.handle('remote:qr', (_e, text) => require('qrcode').toString(String(text || '').slice(0, 400),
+  { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } }));
+ipcMain.handle('clipboard:write', (_e, text) => { clipboard.writeText(String(text || '')); return true; });
 
 ipcMain.handle('shell:openFolder', (_e, p) => shell.openPath(p));
 
@@ -807,7 +834,7 @@ app.whenReady().then(() => {
   updater.start((st) => { if (win && !win.isDestroyed()) win.webContents.send('update:state', st); }, config.autoUpdate !== false);
   if (config.remote && config.remote.on) {
     const r = remoteConfig();
-    remote.start({ port: r.port, lan: !!r.lan, key: r.key }, remoteSend);
+    remote.start({ port: r.port, lan: !!r.lan, key: r.key }, remoteSend, remoteAsk);
   }
 
   // macOS: clicking the Dock icon (or opening the app again) shows the main window, also after the mini player hid it

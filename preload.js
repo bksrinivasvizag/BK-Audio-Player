@@ -59,9 +59,13 @@ contextBridge.exposeInMainWorld('api', {
     onPaste: (cb) => ipcRenderer.on('yt:paste', (_e, txt) => cb(txt)),
   },
   clipboardText: () => ipcRenderer.invoke('clipboard:text'),
+  copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
   remote: {
     get: () => ipcRenderer.invoke('remote:get'),
     set: (opts) => ipcRenderer.invoke('remote:set', opts),
+    qr: (text) => ipcRenderer.invoke('remote:qr', text),
+    onRequest: (cb) => ipcRenderer.on('remote:req', (_e, id, name, params) => cb(id, name, params)),
+    reply: (id, r) => ipcRenderer.send('remote:res', id, r),
     state: (s) => ipcRenderer.send('remote:state', s),
   },
   onShellActions: (cb) => ipcRenderer.on('shell-actions', (_e, a) => cb(a)),

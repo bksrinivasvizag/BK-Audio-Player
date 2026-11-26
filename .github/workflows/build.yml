@@ -77,7 +77,10 @@ jobs:
 
             (`latest.yml` and the `.blockmap` file are for the automatic updates; you don't need to download them.)
 
-  # 2. build on Windows and on a Mac with Apple chip, then add the files to the release
+  # 2. build on Windows and on a Mac with Apple chip, then add the files to the release.
+  #    Windows builds on the self-hosted runner on the developer's PC (D:\actions-runner, starts hidden at
+  #    log-in), so it uses no GitHub Actions minutes: that PC must be on when a release is built.
+  #    To build on GitHub's computer again, put back:  os: windows-latest
   build:
     needs: release
     if: ${{ !cancelled() && needs.release.result != 'failure' }}
@@ -85,7 +88,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
+          - os: [self-hosted, Windows, X64]
             target: windows-x64
             args: --win --x64
             files: |

@@ -116,7 +116,8 @@ async function resolve(links) {
       if (j.playlist_title && !playlist) playlist = j.playlist_title;
       items.push({
         id: j.id, title: j.title || '', duration: +j.duration || 0, channel: j.channel || j.uploader || '',
-        live: j.live_status === 'is_live' || j.live_status === 'is_upcoming',
+        live: j.live_status === 'is_live',             // on air now: plays (Stream only)
+        upcoming: j.live_status === 'is_upcoming',     // a live stream that has not started yet
         unavailable: /^\[(private|deleted) video\]$/i.test(j.title || ''),
       });
     } catch {}
@@ -134,28 +135,32 @@ async function stream(id) {
   if (c && c.expires > Date.now()) return c;
   const job = (async () => {
     await ensure();
-    const r = await runTool(['--no-playlist', '-f', 'bestaudio[protocol=https]/bestaudio[protocol=http]/bestaudio/best', '-O', '%(.{url,duration,http_headers,live_status,protocol})j', watchUrl(id)]);
+    // a live stream has no file, only an HLS feed: its audio-only feed when YouTube offers one, otherwise a
+    // small video feed (only its sound is used)
+    const r = await runTool(['--no-playlist', '-f', 'bestaudio[protocol=https]/bestaudio[protocol=http]/bestaudio/best[height<=360]/best', '-O', '%(.{url,duration,http_headers,live_status,protocol})j', watchUrl(id)]);
     const line = r.out.split(/\r?\n/).find(l => l.trim().startsWith('{'));
-    if (!line) throw new Error(explain(r.err));
+    if (!line) throw new Error(/not (yet )?started|will begin|premieres? in|upcoming/i.test(r.err) ? 'This live stream has not started yet' : explain(r.err));
     const j = JSON.parse(line);
-    if (j.live_status === 'is_live' || j.live_status === 'is_upcoming') throw new Error('Live streams can\'t be played');
+    if (j.live_status === 'is_upcoming') throw new Error('This live stream has not started yet');
     if (!j.url) throw new Error('No sound found for this video');
+    const live = j.live_status === 'is_live';
     const h = j.http_headers || {};
     const headers = [];
     if (h['User-Agent']) headers.push('-user_agent', h['User-Agent']);
     const extra = Object.entries(h).filter(([k]) => k !== 'User-Agent').map(([k, v]) => `${k}: ${v}\r\n`).join('');
     if (extra) headers.push('-headers', extra);
-    if (/^https?:/i.test(j.url)) headers.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_on_network_error', '1', '-reconnect_delay_max', '5');
+    // reconnect options only for ordinary YouTube: with a live HLS feed they make it stall (found on the Pi)
+    if (/^https?:/i.test(j.url) && !live) headers.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_on_network_error', '1', '-reconnect_delay_max', '5');
     const exp = +(/[?&]expire=(\d+)/.exec(j.url) || [])[1];
     return {
-      src: j.url, headers, duration: +j.duration || 0,
-      expires: exp ? Math.min(exp * 1000 - 10 * 60000, Date.now() + 5 * 3600000) : Date.now() + 3 * 3600000,
+      src: j.url, headers, duration: live ? 0 : +j.duration || 0, live,
+      expires: exp ? Math.min(exp * 1000 - 10 * 60000, Date.now() + 5 * 3600000) : Date.now() + (live ? 1 : 3) * 3600000,
     };
   })();
   streams.set(id, job);
   try {
     const s = await job;
-    if (!(s.duration > 0)) throw new Error('Could not read the length of this video');
+    if (!(s.duration > 0) && !s.live) throw new Error('Could not read the length of this video');
     streams.set(id, s);
     return s;
   } catch (e) { streams.delete(id); throw e; }
@@ -182,12 +187,141 @@ function lastFailure(id) {
 const defaultFolder = () => path.join(app.getPath('music'), 'BK Audio Player YouTube');
 function saveFolder() { const f = getConfig().ytFolder; return f || defaultFolder(); }
 let saveChain = Promise.resolve();
+let saving = 0;                  // downloads asked for and not finished yet
 function save(id, quality) {
   // One download at a time. Keep the destination selected when this request was made.
   const folder = path.resolve(saveFolder());
-  const job = saveChain.then(() => doSave(id, quality, folder));
+  saving++;
+  const job = saveChain.then(() => doSave(id, quality, folder)).finally(() => { saving--; });
   saveChain = job.catch(() => {});
   return job;
+}
+
+// ---------- also on a NAS (or another folder): each download is copied or moved there (Settings › YouTube) ----------
+// A folder that can't be reached (NAS switched off, network drive not connected): the file waits in the save
+// folder and goes over by itself when the folder is back (tried every minute while songs wait). A song that is
+// playing can't be moved on Windows: it is moved a little later.
+function isInside(child, parent) {
+  const r = path.relative(path.resolve(parent), path.resolve(child));
+  return r === '' || (!!r && !r.startsWith('..') && !path.isAbsolute(r));
+}
+function nasSetting() {
+  const c = getConfig(), folder = c.ytNasFolder || '', m = c.ytNasMode;
+  return { mode: folder && (m === 'copy' || m === 'move') ? m : 'off', folder };
+}
+const nasWaiting = () => (getConfig().ytNasTodo || []).length;
+function nasInfo() { const c = getConfig(); return { mode: ['copy', 'move'].includes(c.ytNasMode) ? c.ytNasMode : 'off', folder: c.ytNasFolder || '', waiting: nasWaiting() }; }
+// mode off | copy | move; folder: the NAS folder (kept when not given)
+function setNas(mode, folder) {
+  if (!['off', 'copy', 'move'].includes(mode)) return { error: 'unknown setting' };
+  const c = getConfig(), was = nasSetting();
+  const f = folder ? path.resolve(String(folder)) : (c.ytNasFolder || '');
+  if (mode !== 'off') {
+    if (!f) return { error: 'Choose the folder first' };
+    if (isInside(f, saveFolder())) return { error: 'Choose a folder outside the YouTube save folder' };
+  }
+  c.ytNasMode = mode; c.ytNasFolder = f;
+  if (mode === 'off' || f !== was.folder) c.ytNasTodo = [];       // songs waiting for the old setting don't go anymore
+  saveConfig();
+  return { ok: true, ...nasInfo() };
+}
+// where a song went when it was moved (playlists and old lists still find it)
+function remember(from, to) {
+  const c = getConfig(), m = { ...(c.ytMovedTo || {}) };
+  delete m[from]; m[from] = to;
+  for (const k of Object.keys(m)) if (m[k] === from) m[k] = to;
+  const keys = Object.keys(m);
+  for (const k of keys.slice(0, Math.max(0, keys.length - 3000))) delete m[k];
+  c.ytMovedTo = m; saveConfig();
+}
+function movedTo(p) { const to = (getConfig().ytMovedTo || {})[p]; return to && exists(to) ? to : null; }
+function withTimeout(p, ms, fallback) { return Promise.race([p, new Promise(r => setTimeout(() => r(fallback), ms))]); }
+// the folder must already be there (chosen in Settings): a network drive that is not connected must not be
+// made again on this computer's own disk by mistake
+function reachable(folder) {
+  return withTimeout((async () => { if (!(await fsp.stat(folder)).isDirectory()) return false; await fsp.access(folder, fs.constants.W_OK); return true; })().catch(() => false), 8000, false);
+}
+let nasChain = Promise.resolve(), nasTimer = null;
+// files that have just reached the save folder go to the other folder too (and those still waiting for it)
+// announce: say so even when nothing could go yet (the folder can't be reached)
+function toNas(files = [], announce = !!(files && files.length)) {
+  const { mode, folder } = nasSetting();
+  if (mode === 'off') return Promise.resolve(null);
+  const c = getConfig(), save = path.resolve(saveFolder()), todo = c.ytNasTodo || [];
+  const add = (files || []).filter(f => f && path.resolve(path.dirname(f)) === save && !todo.some(t => t.file === f) && exists(f)).map(f => ({ file: f, folder, mode }));
+  if (add.length) { c.ytNasTodo = [...todo, ...add]; saveConfig(); }
+  if (!add.length && !todo.length) return Promise.resolve(null);
+  const job = nasChain.then(() => doNas(announce));
+  nasChain = job.catch(() => {});
+  return job;
+}
+// "Copy / Move the songs already saved"
+function nasExisting() {
+  const { mode, folder } = nasSetting();
+  if (mode === 'off') return { error: 'Choose Copy or Move and the folder first' };
+  if (saving) return { error: 'Wait until the YouTube downloads have finished' };
+  const save = path.resolve(saveFolder());
+  let names = [];
+  try { names = fs.readdirSync(save, { withFileTypes: true }).filter(d => d.isFile() && media.isMedia(d.name)).map(d => path.join(save, d.name)); } catch {}
+  if (!names.length) return { count: 0, mode, folder };
+  toNas(names, true);
+  return { count: names.length, mode, folder };
+}
+async function copyInto(file, folder) {
+  const base = path.basename(file), ext = path.extname(base), stem = path.basename(base, ext);
+  const size = (await fsp.stat(file)).size;
+  let to = path.join(folder, base);
+  for (let n = 2; ; n++) {
+    let st = null; try { st = await fsp.stat(to); } catch {}
+    if (!st) break;
+    if (st.isFile() && st.size === size) return to;      // already there (copied before)
+    to = path.join(folder, `${stem} (${n})${ext}`);
+  }
+  const part = to + '.part';
+  try { await fsp.copyFile(file, part); await fsp.rename(part, to); }
+  catch (e) { await fsp.unlink(part).catch(() => {}); throw e; }
+  return to;
+}
+async function doNas(announce) {
+  const c = getConfig(), list = c.ytNasTodo || [];
+  const r = { copied: 0, moved: 0, waiting: 0, failed: 0, busy: 0, folder: '', last: '', announce };
+  const left = [], reach = new Map();
+  for (const t of list) {
+    if (!exists(t.file) || isInside(t.file, t.folder)) continue;     // gone, or already in that folder
+    if (!reach.has(t.folder)) reach.set(t.folder, await reachable(t.folder));
+    if (!reach.get(t.folder)) { left.push(t); r.waiting++; continue; }
+    let to;
+    try { to = await copyInto(t.file, t.folder); }
+    catch { r.failed++; if ((t.tries || 0) < 5) left.push({ ...t, tries: (t.tries || 0) + 1 }); continue; }
+    if (t.mode === 'move') {
+      try { await fsp.unlink(t.file); }
+      catch (e) {                                          // playing right now (Windows keeps it open): later
+        if (/EBUSY|EPERM|EACCES/.test(e.code || '') && (t.busy || 0) < 120) { left.push({ ...t, busy: (t.busy || 0) + 1 }); r.busy++; continue; }
+        r.failed++; continue;
+      }
+      const saved = { ...(c.ytSaved || {}) };
+      for (const k of Object.keys(saved)) if (saved[k] === t.file) saved[k] = to;
+      c.ytSaved = saved;
+      remember(t.file, to);
+      notify({ kind: 'moved', from: t.file, to, folder: t.folder });
+      r.moved++;
+    } else r.copied++;
+    r.folder = t.folder; r.last = to;
+  }
+  // files added while this ran wait for the next run (it is already queued)
+  const now = getConfig().ytNasTodo || [];
+  getConfig().ytNasTodo = [...left, ...now.filter(t => !list.some(o => o.file === t.file))];
+  saveConfig();
+  if (!r.folder) r.folder = (list[0] || {}).folder || '';
+  if (left.length) scheduleNas();
+  if (r.copied || r.moved || r.failed || (announce && r.waiting)) notify({ kind: 'nas', ...r, waitingNow: nasWaiting() });
+  return r;
+}
+// while songs wait for the folder: try again every minute (also after the app started)
+function scheduleNas(ms = 60000) {
+  clearTimeout(nasTimer); nasTimer = null;
+  if (!nasWaiting()) return;
+  nasTimer = setTimeout(() => { toNas([], false).finally(() => scheduleNas()); }, ms);
 }
 async function doSave(id, quality, folder) {
   const requested = String(quality);
@@ -246,4 +380,5 @@ function autoUpdate() {
   setTimeout(() => { update().catch(() => {}); }, 30000);
 }
 
-module.exports = { init, ensure, resolve, resolveVideo, resolvePlaylist, stream, invalidate, streamFailed, lastFailure, save, saveFolder, defaultFolder, version, update, autoUpdate, watchUrl, toolPath, exists };
+module.exports = { init, ensure, resolve, resolveVideo, resolvePlaylist, stream, invalidate, streamFailed, lastFailure, save, saveFolder, defaultFolder, version, update, autoUpdate, watchUrl, toolPath, exists,
+  isInside, nasInfo, setNas, toNas, nasExisting, scheduleNas, movedTo };

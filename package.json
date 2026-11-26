@@ -1,7 +1,7 @@
 {
   "name": "audio-player",
   "productName": "BK Audio Player",
-  "version": "1.5.11",
+  "version": "1.5.12",
   "description": "BK Audio Player — desktop audio player for Windows and macOS (songs, the sound of video files, YouTube)",
   "main": "main.js",
   "scripts": {
@@ -24,6 +24,7 @@
       "remote.js",
       "media.js",
       "youtube.js",
+      "scheduler.js",
       "updater.js",
       "remote-ui/**/*",
       "renderer/**/*"

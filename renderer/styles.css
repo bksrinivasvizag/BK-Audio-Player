@@ -483,6 +483,25 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .settings-window .dlg-hdr { display: none; }
 .settings-window .dlg-body { flex: 1; padding-top: 2px; }
 
+/* ---- Settings: foldable sections with big coloured headings (one open at a time) ---- */
+.settings-dialog .set-sec { border-bottom: 1px solid var(--border); }
+.settings-dialog .set-sec:last-child { border-bottom: none; }
+/* (button.set-sec-head inside .dlg-body: stronger than the dialogs' general button style above) */
+.settings-dialog .dlg-body button.set-sec-head { display: flex; align-items: center; gap: 10px; width: 100%; margin: 0; padding: 13px 8px;
+  background: none; border: none; border-radius: var(--row-radius); cursor: pointer; text-align: left;
+  font-family: var(--font); font-size: calc(17px * var(--fs)); font-weight: 700; letter-spacing: .01em; text-transform: none;
+  color: var(--accent); }
+.settings-dialog .dlg-body button.set-sec-head:hover { background: var(--hover); }
+.settings-dialog .dlg-body button.set-sec-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.settings-dialog .set-sec-head .chev { margin-left: auto; display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center;
+  border-radius: 50%; background: var(--chip); color: var(--accent); flex: none; transition: transform .18s ease; transform: rotate(90deg); }
+.settings-dialog .set-sec-head .chev svg { width: 16px; height: 16px; }
+.settings-dialog .set-sec.open > .set-sec-head .chev { transform: rotate(-90deg); }
+.settings-dialog .dlg-body .set-sec.open > button.set-sec-head { background: var(--sel); }
+.settings-dialog .set-sec-body { display: none; padding: 6px 8px 14px; }
+.settings-dialog .set-sec.open > .set-sec-body { display: block; }
+.theme-serene .settings-dialog .dlg-body .set-sec.open > button.set-sec-head { background: var(--chip); }
+
 /* right-hand time (time left / total) is clickable */
 .time-toggle { cursor: pointer; border-radius: 4px; padding: 1px 3px; margin: -1px -3px; }
 .time-toggle:hover { color: var(--text); background: var(--hover); }
@@ -622,6 +641,13 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .media-filter i, .media-filter svg { width: 13px; height: 13px; }
 #app.hide-mediaFilter #mediaFilter, #app.hide-ytBtn #ytBtn { display: none !important; }
 .yt-btn i, .yt-btn svg { color: #ff3b30; }
+/* number of YouTube downloads waiting / running, on the YouTube button */
+.yt-btn { position: relative; }
+.yt-btn[data-busy]::after { content: attr(data-busy); position: absolute; right: 0; top: 1px; min-width: 13px; height: 13px; padding: 0 3px;
+  border-radius: 7px; background: var(--accent); color: var(--play-fg); font-size: 9px; font-weight: 700; line-height: 13px; text-align: center; }
+.theme-midnight .yt-btn[data-busy]::after { color: #fff; }
+/* YouTube live stream: LIVE instead of a length */
+.live-tag { display: inline-block; font-size: 0.72em; font-weight: 700; letter-spacing: 0.04em; padding: 1px 5px; border-radius: 4px; background: #d93025; color: #fff; line-height: 1.4; }
 /* Add from YouTube: list of links (same window as BK Video Player) */
 .yt-dialog { width: 680px; }
 .yt-add-row { display: flex; gap: 8px; margin: 8px 0 10px; }
@@ -707,3 +733,121 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .selbar { container-type: inline-size; flex-wrap: nowrap; }
 .selbar button { flex: none; }
 @container (max-width: 330px) { .selbar button span { display: none; } .selbar button { padding: 4px 7px; } }
+
+/* text boxes in a settings row (the Scheduler's Name; as in the Raspberry Pi player) */
+.set-row input[type=text] { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--input); color: var(--text); outline: none; }
+.set-row input[type=text]:focus { border-color: var(--accent); }
+.theme-serene .set-row input[type=text], .theme-serene-dark .set-row input[type=text] { border-radius: 10px; }
+#schedAddBtn { display: inline-flex; align-items: center; gap: 6px; }
+#schedAddBtn i, #schedAddBtn svg { width: 15px; height: 15px; }
+
+/* (the Scheduler, as in the Raspberry Pi player) */
+/* ================= Scheduler ================= */
+/* the scheduler's clock: always yellow (as the YouTube button is always red); a soft glow while a scheduled song plays */
+.sched-btn { color: #F5C400; }
+.theme-serene .sched-btn { color: #C99A00; }
+.sched-btn:hover { color: #FFD43B; }
+.sched-btn.on { color: #FFD43B; background: rgba(245, 196, 0, .2); box-shadow: 0 0 0 1px rgba(245, 196, 0, .45); }
+.theme-serene .sched-btn.on { color: #A87F00; }
+.sched-dialog { width: min(660px, 96vw); }
+.sched-dialog .dlg-hdr .sched-master { margin-left: auto; margin-right: 6px; display: flex; align-items: center; gap: 6px;
+  font-size: calc(12px * var(--fs)); font-weight: normal; text-transform: none; letter-spacing: 0; color: var(--text); cursor: pointer; }
+.sched-list { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.sched-list.all-off .sched-row { opacity: .55; }
+.sched-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.sched-row:last-child { border-bottom: none; }
+.sched-row:hover { background: var(--hover); }
+.sched-row .t, .se-song .t, .se-res .t { flex: 1; min-width: 0; }
+.sched-row .t > div:first-child, .se-song .t > div:first-child, .se-res .t > div:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sched-row.off .t { opacity: .55; }
+.sched-next { white-space: nowrap; }
+.sched-en { flex: none; width: 16px; height: 16px; accent-color: var(--accent); }
+.sched-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.sched-now { display: flex; align-items: center; gap: 10px; padding: 9px 12px; margin-bottom: 10px; border-radius: var(--radius);
+  background: rgba(239, 159, 39, .16); border: 1px solid rgba(239, 159, 39, .55); font-size: calc(12.5px * var(--fs)); line-height: 1.45; }
+.sched-now svg { width: 18px; height: 18px; flex: none; color: #EF9F27; }
+.sched-now span { flex: 1; min-width: 0; }
+#schedEditView h4 { margin: 14px 0 6px; }
+#schedEditView h4 .sub { text-transform: none; letter-spacing: 0; font-weight: normal; }
+.se-songs { border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 8px; max-height: 240px; overflow: auto; }
+.se-song { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-bottom: 1px solid var(--border); }
+.se-song:last-child { border-bottom: none; }
+.se-song .num { width: 20px; text-align: right; color: var(--muted); flex: none; font-size: calc(11px * var(--fs)); }
+.se-songs .empty.small { padding: 12px; }
+.se-search { margin: 0 0 6px; }
+.se-results { border: 1px solid var(--border); border-radius: var(--radius); max-height: 230px; overflow: auto; margin-bottom: 8px; background: var(--panel2); }
+.se-res { display: flex; align-items: center; gap: 8px; padding: 5px 10px; cursor: pointer; border-bottom: 1px solid var(--border); }
+.se-res:hover { background: var(--hover); }
+.se-res .plus { color: var(--accent); flex: none; display: inline-flex; }
+.se-res .plus svg { width: 16px; height: 16px; }
+.se-more { padding: 6px 10px; }
+.se-add-btns select { flex: 1; min-width: 160px; }
+.se-times { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.se-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 14px; background: var(--chip); color: var(--text);
+  font-variant-numeric: tabular-nums; font-size: calc(13px * var(--fs)); }
+.se-chip button { border: none; background: none; color: var(--muted); padding: 2px; display: inline-flex; cursor: pointer; }
+.se-chip button svg { width: 13px; height: 13px; }
+.se-seg { flex-wrap: wrap; max-width: 100%; }
+.se-seg button { white-space: nowrap; }
+.se-days { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
+.se-days button { min-width: 46px; padding: 5px 8px; border-radius: 14px; border: 1px solid var(--border); background: var(--input); color: var(--muted); cursor: pointer; }
+.se-days button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+#seVolRow input[type=range] { flex: 1; }
+/* a scheduled song in the queue: amber, with a clock */
+.row.q.sched { background: rgba(239, 159, 39, .14); box-shadow: inset 3px 0 0 #EF9F27; }
+.row.q.sched.cur { background: rgba(239, 159, 39, .26); }
+.row.q.sched .sub { color: #BA7517; }
+.row.q.sched .sub svg { width: 12px; height: 12px; vertical-align: -2px; }
+.theme-midnight .row.q.sched .sub, .theme-serene-dark .row.q.sched .sub, .theme-studio .row.q.sched .sub { color: #FAC775; }
+/* hidden parts of the Scheduler window stay hidden (the day buttons showed with "Every day" chosen) */
+#schedModal [hidden] { display: none !important; }
+/* Scheduler choices (Play on / After the scheduled songs): the chosen one is lit, like the YouTube window's */
+.dlg-body .se-seg button { border: none !important; border-left: 1px solid var(--border) !important; border-radius: 0 !important;
+  background: transparent !important; color: var(--muted) !important; white-space: nowrap; }
+.dlg-body .se-seg button:first-child { border-left: none !important; }
+.dlg-body .se-seg button:hover { color: var(--text) !important; background: var(--chip) !important; }
+.dlg-body .se-seg button.on { background: var(--accent) !important; color: var(--play-fg) !important; font-weight: 600; }
+.theme-midnight .dlg-body .se-seg button.on { color: #fff !important; }
+.theme-studio .dlg-body .se-seg button.on { background: #e5484d !important; color: #fff !important; }
+.dlg-body .se-days button { background: var(--input) !important; color: var(--muted) !important; border: 1px solid var(--border) !important; }
+.dlg-body .se-days button:hover { color: var(--text) !important; }
+.dlg-body .se-days button.on { background: var(--accent) !important; border-color: var(--accent) !important; color: var(--play-fg) !important; font-weight: 600; }
+.theme-midnight .dlg-body .se-days button.on { color: #fff !important; }
+.theme-studio .dlg-body .se-days button.on { background: #e5484d !important; border-color: #e5484d !important; color: #fff !important; }
+/* the time and date boxes: the theme's colours (the browser's own picker was white with light text) */
+#seTime, #seDate { padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--input); color: var(--text);
+  outline: none; font-variant-numeric: tabular-nums; color-scheme: dark; }
+.theme-serene #seTime, .theme-serene #seDate { color-scheme: light; border-radius: 10px; }
+.theme-serene-dark #seTime, .theme-serene-dark #seDate { border-radius: 10px; }
+#seTime:focus, #seDate:focus { border-color: var(--accent); }
+/* schedule songs: where they play from */
+.se-where { display: inline-block; padding: 0 6px; border-radius: 8px; font-size: calc(11px * var(--fs)); font-weight: 600; line-height: 1.6; }
+.se-where.here { background: rgba(29, 158, 117, .16); color: #0F6E56; }
+.se-where.wait { background: rgba(239, 159, 39, .18); color: #A8630F; }
+.se-where.yt { background: rgba(226, 75, 74, .14); color: #B23A39; }
+.se-where.gone { background: rgba(226, 75, 74, .2); color: #B23A39; }
+.theme-midnight .se-where.here, .theme-serene-dark .se-where.here, .theme-studio .se-where.here { color: #5DCAA5; }
+.theme-midnight .se-where.wait, .theme-serene-dark .se-where.wait, .theme-studio .se-where.wait { color: #FAC775; }
+.theme-midnight .se-where.yt, .theme-midnight .se-where.gone, .theme-serene-dark .se-where.yt, .theme-serene-dark .se-where.gone,
+.theme-studio .se-where.yt, .theme-studio .se-where.gone { color: #F09595; }
+.se-add-btns button i { width: 15px; height: 15px; vertical-align: -3px; margin-right: 2px; }
+.se-copy-note { margin-top: 2px; }
+/* Settings › Scheduler */
+.settings-dialog .sched-sum { color: var(--muted); }
+.settings-dialog .sched-sum b { color: var(--text); }
+.settings-dialog .set-row.inline button i { width: 15px; height: 15px; vertical-align: -3px; margin-right: 2px; }
+/* coming up within the hour: above the queue, amber, with the time */
+.sched-soon { flex: none; max-height: 40%; overflow-y: auto; margin: 0 6px 6px; border-radius: var(--row-radius, 8px);
+  background: rgba(239, 159, 39, .10); box-shadow: inset 3px 0 0 #EF9F27; border: 1px dashed rgba(239, 159, 39, .55); }
+.sched-soon[hidden] { display: none; }
+.soon-hdr { display: flex; align-items: center; gap: 6px; padding: 6px 10px 2px; font-size: calc(11.5px * var(--fs)); font-weight: 700;
+  letter-spacing: .03em; text-transform: uppercase; color: #BA7517; }
+.soon-hdr svg { width: 13px; height: 13px; }
+.row.soon-row { display: flex; align-items: center; gap: 10px; padding: 5px 10px 6px; cursor: pointer; background: none; }
+.row.soon-row:hover { background: rgba(239, 159, 39, .16); }
+.row.soon-row + .row.soon-row { border-top: 1px solid rgba(239, 159, 39, .25); }
+.soon-time { flex: none; display: flex; flex-direction: column; align-items: center; min-width: 50px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.soon-time b { font-size: calc(15px * var(--fs)); color: #BA7517; }
+.soon-time small { font-size: calc(11px * var(--fs)); color: var(--muted); white-space: nowrap; }
+.row.soon-row .t { min-width: 0; flex: 1; }
+.row.soon-row .t > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

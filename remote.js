@@ -82,6 +82,12 @@ function setState(s) {
   const msg = `event: state\ndata: ${JSON.stringify(state)}\n\n`;
   for (const c of clients) { try { c.write(msg); } catch {} }
 }
+// a message from the player ("Loop all: on", "Added 3 songs…"): shown on every open phone / tablet too
+function toast(msg) {
+  if (!clients.size || !msg) return;
+  const ev = `event: toast\ndata: ${JSON.stringify({ msg: String(msg).slice(0, 300) })}\n\n`;
+  for (const c of clients) { try { c.write(ev); } catch {} }
+}
 
 function send(res, code, body, type = 'application/json; charset=utf-8') {
   res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -101,11 +107,13 @@ function handle(req, res, opts, sendCommand) {
   if (url.pathname === '/favicon.ico') return send(res, 204, '');
   const file = FILES[url.pathname];
   if (file) { try { return send(res, 200, fs.readFileSync(file[0]), file[1]); } catch { return send(res, 404, ''); } }
-  const key = url.searchParams.get('k') || req.headers['x-key'];
-  if (String(key) !== String(opts.key)) return send(res, 403, url.pathname.startsWith('/api') ? { ok: false, error: 'wrong key' } : forbiddenPage(), url.pathname.startsWith('/api') ? undefined : 'text/html; charset=utf-8');
+  // the page itself has no secrets: it takes the key from the link, or the one this phone remembered;
+  // everything it asks (/api/…) still needs the key
   if (url.pathname === '/' || url.pathname === '/remote') {
     try { return send(res, 200, fs.readFileSync(path.join(UI, 'index.html')), 'text/html; charset=utf-8'); } catch { return send(res, 500, 'remote page missing', 'text/plain'); }
   }
+  const key = url.searchParams.get('k') || req.headers['x-key'];
+  if (String(key) !== String(opts.key)) return send(res, 403, url.pathname.startsWith('/api') ? { ok: false, error: 'wrong key' } : forbiddenPage(), url.pathname.startsWith('/api') ? undefined : 'text/html; charset=utf-8');
   if (url.pathname === '/api/status') return send(res, 200, { ok: true, ...state });
   if (url.pathname === '/api/events') {          // live updates for the phone / tablet page
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
@@ -144,4 +152,4 @@ function forbiddenPage() {
   <h3>BK Audio Player remote</h3><p>This link is missing the remote key, or the key was changed. Open BK Audio Player → Settings → Remote control and scan the QR code shown there.</p></body>`;
 }
 
-module.exports = { start, stop, status, setState, COMMANDS };
+module.exports = { start, stop, status, setState, toast, COMMANDS };

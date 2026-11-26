@@ -150,6 +150,8 @@ async function mediaInfo(file) {
 
 // ---------- the WAV stream ----------
 const RATE = 44100, FRAME = 4;   // 16-bit stereo
+// a live stream has no length: its WAV says "as long as a WAV can be" (about 6¾ hours); the window shows LIVE
+const LIVE_SECONDS = Math.floor((0xFFFFFFFF - 44) / (RATE * FRAME)) - 1;
 function wavHeader(dataLen) {
   const b = Buffer.alloc(44);
   b.write('RIFF', 0); b.writeUInt32LE(Math.min(0xFFFFFFFF, 36 + dataLen), 4); b.write('WAVE', 8);
@@ -186,7 +188,7 @@ function wavStream(input, dataLen, start, end, onFail) {
       const frame = Math.floor(pcmStart / FRAME);
       const args = ['-hide_banner', '-loglevel', 'error', '-nostdin'];
       if (input.headers) args.push(...input.headers);
-      if (frame > 0) args.push('-ss', (frame / RATE).toFixed(6));
+      if (frame > 0 && !input.live) args.push('-ss', (frame / RATE).toFixed(6));   // (a live feed always plays from now)
       args.push('-i', input.src, '-map', '0:a:0', '-vn', '-sn', '-dn', '-ac', '2', '-ar', String(RATE),
         '-f', 's16le', '-acodec', 'pcm_s16le', 'pipe:1');
       const begin = () => {
@@ -221,6 +223,9 @@ function wavStream(input, dataLen, start, end, onFail) {
             c.error(new Error(errText.trim() || 'ffmpeg failed'));
             return;
           }
+          // a live feed that ended (its address expired, the broadcast stopped): say so, don't fill hours with
+          // silence — the window reconnects
+          if (input.live) { closed = true; onFail?.('the live feed ended'); try { c.error(new Error('the live feed ended')); } catch {} return; }
           // Pad a clean early EOF on demand to honor the advertised WAV length.
           padding = true;
           pad(c);
@@ -257,8 +262,8 @@ function handleProtocol(youtube) {
         const id = u.searchParams.get('yt');
         if (!youtube || !/^[\w-]{11}$/.test(id)) return fail(400);
         const s = await youtube.stream(id);
-        input = { src: s.src, headers: s.headers, key: 'yt:' + id };
-        duration = s.duration + 1;                    // YouTube gives whole seconds: never cut the last word
+        input = { src: s.src, headers: s.headers, key: 'yt:' + id, live: !!s.live };
+        duration = s.live ? LIVE_SECONDS : s.duration + 1;   // YouTube gives whole seconds: never cut the last word
         input.onFail = (errText) => (youtube.streamFailed ? youtube.streamFailed(id, errText) : youtube.invalidate(id));
       } else {
         const file = u.searchParams.get('p') || '';

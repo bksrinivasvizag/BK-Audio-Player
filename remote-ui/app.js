@@ -4,7 +4,13 @@
 // saved on this phone / tablet only.
 (() => {
   'use strict';
-  const K = new URLSearchParams(location.search).get('k') || '';
+  // the key from the link / QR code, remembered on this phone / tablet: the page also opens without it next time
+  const KEY_LS = 'bkap-remote-key';
+  const K = (() => {
+    let k = new URLSearchParams(location.search).get('k') || '';
+    try { if (k) localStorage.setItem(KEY_LS, k); else k = localStorage.getItem(KEY_LS) || ''; } catch {}
+    return k;
+  })();
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -97,9 +103,12 @@
   }
 
   // ---------------- talking to the player ----------------
-  let toastTimer;
+  let toastTimer, lastToast = '', lastToastAt = 0;
   function toast(msg, bad) {
     if (!msg) return;
+    // the same message in the answer and in the player's live messages is shown once
+    if (msg === lastToast && Date.now() - lastToastAt < 1800) return;
+    lastToast = msg; lastToastAt = Date.now();
     const t = $('#toast');
     t.textContent = msg; t.classList.toggle('bad', !!bad); t.classList.add('show');
     clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
@@ -132,6 +141,8 @@
     if (!window.EventSource) { poll(); setInterval(poll, 1000); return; }
     es = new EventSource(`/api/events?k=${encodeURIComponent(K)}`);
     es.addEventListener('state', (e) => { try { onState(JSON.parse(e.data)); } catch {} setConn(true); });
+    // the player's messages ("Loop all: on", "Added 3 songs…"), also for what is done on the PC
+    es.addEventListener('toast', (e) => { try { toast(JSON.parse(e.data).msg); } catch {} });
     es.onopen = () => setConn(true);
     es.onerror = () => {
       setConn(false);
@@ -192,7 +203,7 @@
   function tick() {
     const d = st.duration || 0, p = livePos();
     if (!dragSeek) { setRange($('#seek'), d ? p / d : 0); $('#cur').textContent = fmt(p); }
-    $('#left').textContent = d ? '−' + fmt(d - p) : '';
+    $('#left').textContent = st.live ? 'LIVE' : d ? '−' + fmt(d - p) : '';   // a YouTube live stream has no length
     if (st.cue) {
       const c = st.cue, cp = liveCuePos();
       $('#cueMiniT').textContent = `${fmt(cp)} / ${fmt(c.duration)}`;

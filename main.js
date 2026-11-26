@@ -264,7 +264,9 @@ ipcMain.handle('tracks:fromPaths', async (_e, paths) => {
   for (const p of paths || []) {
     const yt = YT_WATCH.exec(String(p));
     if (yt) { out.push(ytTrack(yt[1])); continue; }
-    try { if ((await fsp.stat(p)).isFile() && isMedia(p)) out.push(makeTrack(p)); } catch {}
+    try { if ((await fsp.stat(p)).isFile() && isMedia(p)) { out.push(makeTrack(p)); continue; } } catch {}
+    const to = youtube.movedTo(String(p));     // a YouTube song moved to the NAS folder since (Settings › YouTube)
+    if (to) out.push(makeTrack(to));
   }
   return media.markVideos(out);
 });
@@ -374,6 +376,7 @@ ipcMain.handle('remote:set', async (_e, opts = {}) => {
   return { ...r, ...st };
 });
 ipcMain.on('remote:state', (_e, s) => remote.setState(s));
+ipcMain.on('remote:toast', (_e, msg) => remote.toast(msg));   // the player's messages, also shown on the phones
 // QR code (SVG) for the phone link in Settings, made here: nothing goes to the internet
 ipcMain.handle('remote:qr', (_e, text) => require('qrcode').toString(String(text || '').slice(0, 400),
   { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } }));
@@ -406,7 +409,7 @@ ipcMain.handle('yt:playlist', (_e, id) => ytCall(() => youtube.resolvePlaylist(S
 ipcMain.handle('yt:prepare', (_e, id) => ytCall(async () => {
   const failed = youtube.lastFailure(String(id));          // why the last play of it stopped, if it did
   const st = await youtube.stream(String(id));
-  return { ok: true, duration: st.duration, failed };
+  return { ok: true, duration: st.duration, live: !!st.live, failed };
 }));
 ipcMain.handle('yt:save', async (_e, id, quality) => {
   const r = await ytCall(() => youtube.save(String(id), quality));
@@ -418,9 +421,50 @@ ipcMain.handle('clipboard:text', () => clipText());
 ipcMain.handle('yt:chooseFolder', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Folder for sound saved from YouTube', defaultPath: youtube.saveFolder(), properties: ['openDirectory', 'createDirectory'] });
   if (r.canceled || !r.filePaths[0]) return null;
+  const nas = youtube.nasInfo();
+  if (nas.mode !== 'off' && nas.folder && youtube.isInside(nas.folder, r.filePaths[0])) return { error: 'The “Also copy / move to” folder is inside this folder — choose another one' };
   config.ytFolder = r.filePaths[0]; saveConfigSoon();
   return { path: config.ytFolder, custom: true };
 });
+// Settings › YouTube › also on a NAS (or another folder): copy / move each download there
+ipcMain.handle('yt:nas', () => youtube.nasInfo());
+ipcMain.handle('yt:nasSet', (_e, mode, folder) => youtube.setNas(String(mode), folder));
+ipcMain.handle('yt:nasChoose', async () => {
+  const cur = youtube.nasInfo().folder;
+  const r = await dialog.showOpenDialog(win, { title: 'NAS folder (or another folder) for the YouTube songs', defaultPath: cur || undefined, properties: ['openDirectory', 'createDirectory'] });
+  return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+});
+ipcMain.handle('yt:nasNow', () => youtube.nasExisting());
+
+// ---------- Scheduler: songs at set times (scheduler.js decides when; the window plays them) ----------
+const { Scheduler } = require('./scheduler');
+let scheduler = null;          // made when the app is ready (it needs the Music folder)
+function makeScheduler() {
+  scheduler = new Scheduler({
+    cfg: {
+      get: (k, d) => (config[k] === undefined ? d : config[k]),
+      set: (o) => { Object.assign(config, o); saveConfigSoon(); },
+      saveNow: () => writeConfigNow(),
+    },
+    notify: (ev) => { if (win && !win.isDestroyed()) win.webContents.send('sched:event', ev); },
+    folder: path.join(app.getPath('music'), 'BK Audio Player Scheduled'),
+  });
+}
+ipcMain.handle('sched:list', () => scheduler.list());
+ipcMain.handle('sched:soon', () => { scheduler.refreshSoon(); return scheduler.soon; });
+ipcMain.handle('sched:save', (_e, item) => scheduler.upsert(item));
+ipcMain.handle('sched:delete', (_e, id) => scheduler.remove(String(id)));
+ipcMain.handle('sched:enable', (_e, id, on) => scheduler.setEnabled(String(id), !!on));
+ipcMain.handle('sched:on', (_e, on) => scheduler.setOn(!!on));
+ipcMain.handle('sched:runNow', (_e, id) => scheduler.runNow(String(id)));
+ipcMain.handle('sched:whereOf', (_e, paths) => scheduler.whereOf(Array.isArray(paths) ? paths.map(String) : []));
+ipcMain.handle('sched:pickFiles', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Add songs to the schedule', properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'Songs and videos', extensions: media.MEDIA_EXTS.map(e => e.slice(1)) }, { name: 'All files', extensions: ['*'] }] });
+  return r.canceled ? [] : r.filePaths;
+});
+ipcMain.handle('sched:openFolder', async () => { const f = scheduler.folder; await fsp.mkdir(f, { recursive: true }).catch(() => {}); return shell.openPath(f); });
+ipcMain.on('yt:toNas', (_e, files) => { youtube.toNas(Array.isArray(files) ? files.map(String) : []).catch(() => {}); });
 ipcMain.handle('yt:openFolder', async () => { const f = youtube.saveFolder(); await fsp.mkdir(f, { recursive: true }).catch(() => {}); return shell.openPath(f); });
 ipcMain.handle('yt:openPage', (_e, id) => (/^[\w-]{11}$/.test(String(id)) ? shell.openExternal(youtube.watchUrl(id)) : false));
 ipcMain.handle('yt:tool', async () => ({ installed: youtube.exists(youtube.toolPath()), version: await youtube.version().catch(() => ''), checked: config.ytChecked || 0 }));
@@ -808,7 +852,12 @@ const updater = require('./updater');
 ipcMain.handle('update:get', () => ({ ...updater.info(), on: config.autoUpdate !== false }));
 ipcMain.handle('update:set', (_e, on) => { config.autoUpdate = !!on; saveConfigSoon(); updater.schedule(!!on); return true; });
 ipcMain.handle('update:check', () => updater.check());
-ipcMain.handle('update:install', () => updater.install());
+ipcMain.handle('update:install', () => {
+  const installing = updater.install();
+  // "Restart and update" while a song plays: the new version carries on playing it
+  if (installing) { config.resumeAfterUpdate = true; writeConfigNow(); }
+  return installing;
+});
 
 ipcMain.handle('shellmenu:get', () => ({ supported: shellMenu.supported(), on: config.shellMenu !== false, platform: process.platform }));
 ipcMain.handle('shellmenu:set', async (_e, on) => {
@@ -827,9 +876,15 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, cb) => cb(true));
 
   media.handleProtocol(youtube);
+  makeScheduler();
   createWindow();
   applyGlobalShortcuts(config.globalShortcuts !== false);
+  // the YouTube tool is checked for a new version once a day — also while the app stays open for days
   youtube.autoUpdate();
+  setInterval(() => youtube.autoUpdate(), 6 * 3600000);
+  youtube.scheduleNas(20000);          // songs still waiting for the NAS folder (Settings › YouTube) from last time
+  // Scheduler: starts once the window is ready to play what is due
+  win.webContents.once('did-finish-load', () => setTimeout(() => scheduler.start(), 2500));
   if (config.shellMenu !== false) setTimeout(() => applyShellMenu(true), 3000);
   updater.start((st) => { if (win && !win.isDestroyed()) win.webContents.send('update:state', st); }, config.autoUpdate !== false);
   if (config.remote && config.remote.on) {

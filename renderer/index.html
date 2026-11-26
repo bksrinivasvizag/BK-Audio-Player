@@ -82,8 +82,9 @@
         <div class="hdr">
           <span class="hdr-title" id="queueTitle">Queue</span>
           <div class="hdr-actions">
-            <button id="undoQueueBtn" class="text-btn" title="Undo the last bulk queue removal" hidden>Undo</button>
+            <button id="undoQueueBtn" class="text-btn" title="Undo the last bulk queue removal (Ctrl+Z)" hidden>Undo</button>
             <button id="ytBtn" class="icon-btn yt-btn" title="Add from YouTube — stream or download the sound (Ctrl+V or drag a link also opens it)"><i data-icon="yt"></i></button>
+            <button id="schedBtn" class="icon-btn sched-btn" title="Scheduler — play songs at set times"><i data-icon="clock"></i></button>
             <span class="q-tools">
               <button id="savePlBtn" class="icon-btn" title="Save queue as playlist"><i data-icon="save"></i></button>
               <button id="loadPlBtn" class="icon-btn" title="Playlists"><i data-icon="list"></i></button>
@@ -92,6 +93,7 @@
             <button id="queueMoreBtn" class="icon-btn" title="Queue tools: remove duplicates, sort, shuffle once…"><i data-icon="more"></i></button>
           </div>
         </div>
+        <div class="sched-soon" id="schedSoon" hidden></div>
         <div class="list" id="queueList"></div>
         <div class="selbar" id="qSelBar" hidden>
           <b id="qSelN">2 selected</b>
@@ -205,7 +207,7 @@
 
   <!-- Settings -->
   <div class="modal floating" id="settingsModal" hidden>
-    <div class="dialog">
+    <div class="dialog settings-dialog">
       <div class="dlg-hdr" title="Drag to move"><span>Settings<span class="drag-hint">drag to move</span></span><button class="icon-btn" data-close><i data-icon="x"></i></button></div>
       <div class="dlg-body">
         <h4>Theme</h4>
@@ -247,10 +249,15 @@
         <div class="set-row"><button id="showAllBtn" class="link-btn">Show everything</button></div>
 
         <h4>Sound output</h4>
-        <div class="set-row"><select id="outputSelect2"></select></div>
-        <label class="set-row">Pre-listen (headphones)
+        <div class="set-row">Player
+          <select id="outputSelect2" title="Sound card that plays the music"></select>
+          <button id="testOutBtn" title="Play a short beep on this sound card">Test</button>
+        </div>
+        <div class="set-row">Pre-listen (headphones)
           <select id="cueSelect" title="Second sound card used to preview songs"></select>
-        </label>
+          <button id="testCueBtn" title="Play a short beep on this sound card">Test</button>
+        </div>
+        <div class="set-note flush">“Test” plays a short beep on that sound card.</div>
         <div class="set-note mac-only">If macOS asks to let BK Audio Player use the microphone when a song starts: the app never records anything. macOS asks because the chosen sound output also has microphone inputs (for example Jump Desktop Audio or a virtual audio cable). To avoid the question, choose an output-only device above, such as the Mac’s speakers or HDMI.</div>
 
         <h4>Playback</h4>
@@ -265,6 +272,7 @@
           <select id="fadeLen"><option value="2">2 s</option><option value="3">3 s</option><option value="5">5 s</option><option value="8">8 s</option></select>
         </label>
         <label class="set-row check"><input type="checkbox" id="resumeLong" checked> Remember where I stopped in long tracks (10 min or more)</label>
+        <label class="set-row check"><input type="checkbox" id="resumeOnStart"> When BK Audio Player opens, carry on playing if it was playing when it was closed</label>
         <label class="set-row check"><input type="checkbox" id="startLogin"> <span id="startLoginLabel">Open BK Audio Player when I log in</span></label>
         <label class="set-row check"><input type="checkbox" id="shellMenu" checked> <span id="shellMenuLabel">Show BK Audio Player in the File Explorer right-click menu</span></label>
         <div class="set-note" id="shellMenuNote">Right-click a folder → “Add to BK Audio Player library”, or an audio or video file → “Add to BK Audio Player queue”, “Add to BK Audio Player playlist” (your saved playlists, or a new one) or “Play in BK Audio Player”. On Windows 11 these are under “Show more options” (or Shift + right-click).</div>
@@ -296,11 +304,44 @@
           <button id="ytFolderChoose">Choose folder…</button>
           <button id="ytFolderOpen">Open folder</button>
         </div>
+        <label class="set-row">Also on a NAS (or another folder)
+          <select id="ytNasMode">
+            <option value="off">No — keep only in the save folder</option>
+            <option value="copy">Copy to another folder (also kept in the save folder)</option>
+            <option value="move">Move to another folder (not kept in the save folder)</option>
+          </select>
+        </label>
+        <div id="ytNasBox" class="yt-nas" hidden>
+          <div class="pl-folder">
+            <i data-icon="folder"></i>
+            <div class="t"><div id="ytNasLabel">Copy to this folder</div><div class="sub" id="ytNasPath"></div></div>
+          </div>
+          <div class="set-row inline">
+            <button id="ytNasChoose" title="A folder on a NAS, a network drive or another disk">Choose folder…</button>
+            <button id="ytNasNow" title="The songs that are already in the save folder">Copy the songs already saved</button>
+          </div>
+          <div class="set-note" id="ytNasNote"></div>
+        </div>
         <label class="set-row">Download quality
           <select id="ytQualitySet"><option value="128">MP3 128 kbps (smaller files)</option><option value="192">MP3 192 kbps (recommended)</option><option value="256">MP3 256 kbps</option><option value="320">MP3 320 kbps</option><option value="original">Original sound — M4A, no conversion</option></select>
         </label>
         <label class="set-row check"><input type="checkbox" id="ytAddLibSet" checked> Add the save folder to the library</label>
         <div class="set-row">YouTube tool (yt-dlp): <span id="ytToolInfo" class="yt-tool"></span> <button id="ytUpdateBtn" class="link-btn">Update now</button></div>
+
+        <h4>Scheduler</h4>
+        <div class="set-note">Songs that play at set times — every day, today only, on a date or on selected days. The yellow clock above the queue opens the Scheduler too. Schedules play while BK Audio Player is open.</div>
+        <label class="set-row check"><input type="checkbox" id="setSchedOn"> Scheduler on — schedules play at their times</label>
+        <div class="set-row sched-sum" id="setSchedSum"></div>
+        <div class="set-row inline">
+          <button id="setSchedAdd" class="primary"><i data-icon="plus"></i> Add a new schedule</button>
+          <button id="setSchedOpen"><i data-icon="clock"></i> Open the Scheduler</button>
+        </div>
+        <div class="pl-folder">
+          <i data-icon="folder"></i>
+          <div class="t"><div>Scheduled songs copied to this computer</div><div class="sub" id="setSchedFolder"></div></div>
+        </div>
+        <div class="set-row inline"><button id="setSchedFolderOpen">Open folder</button></div>
+        <div class="set-note">Songs chosen from a network drive (NAS) or a USB drive are copied to this folder when a schedule is saved, so they play at their time even when the NAS is off or the pendrive is out. Copies no schedule uses any more are removed by themselves.</div>
 
         <h4>Remote control (Stream Deck / phone)</h4>
         <label class="set-row check"><input type="checkbox" id="remoteOn"> Turn on remote control</label>
@@ -340,6 +381,7 @@
           <tr><td><span class="mod">Ctrl</span> + F</td><td>Search</td></tr>
           <tr><td>Enter</td><td>Play the selected queue song (song list: add the selected songs to the queue)</td></tr>
           <tr><td>Delete <span class="mac-only">or ⌫</span></td><td>Remove the selected songs from the queue</td></tr>
+          <tr><td><span class="mod">Ctrl</span> + Z</td><td>Undo the last bulk queue removal</td></tr>
           <tr><td><span class="mod">Ctrl</span> + click / Shift + click</td><td>Select several songs (one more / a range)</td></tr>
           <tr><td><span class="mod">Ctrl</span> + A</td><td>Select every song in the list you last clicked</td></tr>
           <tr><td>Shift + K</td><td>Clear at end on / off</td></tr>
@@ -456,6 +498,58 @@
         <div class="yt-actions">
           <button id="ytCancelBtn" data-close>Cancel</button>
           <button id="ytGoBtn" class="primary" title="Add everything in the list (Ctrl/⌘ + Enter)">Add to queue</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scheduler: songs that play at set times (every day, a date, selected days), on the player's card or another -->
+  <div class="modal" id="schedModal" hidden>
+    <div class="dialog sched-dialog">
+      <div class="dlg-hdr" title="Drag to move"><span id="schedTitle">Scheduler</span>
+        <label class="sched-master" title="Turn every schedule on or off"><input type="checkbox" id="schedOn"> Scheduler on</label>
+        <button class="icon-btn" data-close title="Close"><i data-icon="x"></i></button></div>
+      <div class="dlg-body">
+        <!-- the list of schedules -->
+        <div id="schedListView">
+          <div class="sched-now" id="schedNowBox" hidden></div>
+          <div class="sched-list" id="schedList"></div>
+          <div class="sched-foot">
+            <button id="schedAddBtn" class="primary"><i data-icon="plus"></i><span>Add schedule</span></button>
+            <span class="spacer"></span><span class="sub" id="schedClock"></span>
+          </div>
+        </div>
+        <!-- one schedule -->
+        <div id="schedEditView" hidden>
+          <label class="set-row">Name <input id="seName" type="text" maxlength="80" placeholder="For example: Traffic control" autocomplete="off"></label>
+          <h4>Songs <span class="sub">— they play one after another</span></h4>
+          <div class="se-songs" id="seSongs"></div>
+          <div class="search se-search"><i data-icon="search"></i><input id="seSearch" type="search" placeholder="Search the library to add songs…" autocomplete="off" spellcheck="false"></div>
+          <div class="se-results" id="seResults" hidden></div>
+          <div class="set-row inline se-add-btns">
+            <select id="sePlaylist" title="Add every song of a saved playlist"><option value="">Add a playlist…</option></select>
+            <button id="sePlaying" title="Add the song that is playing now">Add the playing song</button>
+            <button id="seFiles" title="Choose song files on this computer, a network drive (NAS) or a USB drive"><i data-icon="folder"></i> Add files…</button>
+          </div>
+          <div class="set-row inline"><input id="seYt" type="text" placeholder="Or paste a YouTube link (stream)" spellcheck="false" autocomplete="off"><button id="seYtAdd">Add</button></div>
+          <div class="set-note se-copy-note">Songs on a network drive (NAS) or a USB drive are copied to this computer when you save, so they play even when the NAS is off or the pendrive is out.</div>
+          <h4>Times</h4>
+          <div class="se-times" id="seTimes"></div>
+          <div class="set-row inline"><input id="seTime" type="time" value="07:00" step="60"><button id="seTimeAdd">Add this time</button></div>
+          <h4>Play on</h4>
+          <span class="seg se-seg" id="seRepeat"><button data-r="daily">Every day</button><button data-r="today">Today only</button><button data-r="date">A date</button><button data-r="days">Selected days</button></span>
+          <div class="set-row" id="seDateRow" hidden><input id="seDate" type="date"></div>
+          <div class="se-days" id="seDays" hidden><button data-d="1">Mon</button><button data-d="2">Tue</button><button data-d="3">Wed</button><button data-d="4">Thu</button><button data-d="5">Fri</button><button data-d="6">Sat</button><button data-d="0">Sun</button></div>
+          <h4>Sound card</h4>
+          <label class="set-row"><select id="seCard"></select></label>
+          <div class="set-note" id="seCardNote"></div>
+          <label class="set-row" id="seVolRow" hidden>Volume <input type="range" id="seVol" class="range vol" min="0" max="100" value="80"><span id="seVolNum" class="sub">80</span></label>
+          <div id="seAfterBox">
+            <h4>After the scheduled songs</h4>
+            <span class="seg se-seg" id="seAfter"><button data-a="resume">Go back to the interrupted song</button><button data-a="next">Next song in the queue</button><button data-a="stop">Stop</button></span>
+          </div>
+          <label class="set-row check"><input type="checkbox" id="seEnabled" checked> This schedule is on</label>
+          <div class="yt-actions"><button id="seCancel">Cancel</button><button id="seSave" class="primary">Save</button></div>
         </div>
       </div>
     </div>

@@ -1820,6 +1820,7 @@ document.addEventListener('keydown', (e) => {
   const editing = e.target.isContentEditable || e.target.matches('input, textarea, select');
   const activating = (e.key === ' ' || e.key === 'Enter') && e.target.closest('button, a[href]');
   const mod = isMac ? e.metaKey : e.ctrlKey;
+  if (e.key === 'F1') { e.preventDefault(); showHelp(); return; }   // Help (Settings › Help)
   if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); setLeftHidden(!S.layout.leftHidden, true); return; }
   if (mod && e.key.toLowerCase() === 'f') {
     e.preventDefault();
@@ -2535,7 +2536,10 @@ function openSettings(section = null) {
   d.close();
   d.getElementById('app').appendChild(d.adoptNode(settingsDialog));
   syncSettingsTheme();
-  win.addEventListener('keydown', (e) => { if (e.key === 'Escape') win.close(); });
+  win.addEventListener('keydown', (e) => {
+    if (e.key === 'F1') { e.preventDefault(); showHelp(); return; }
+    if (e.key === 'Escape') { if (closeHelpZoom()) return; win.close(); }   // (an enlarged help picture closes first)
+  });
   const remember = () => {   // (while closing, the window may report size 0: keep the last real size then)
     try { if (win.outerWidth > 100 && win.outerHeight > 100) { S.settingsBounds = { x: win.screenX, y: win.screenY, w: win.outerWidth, h: win.outerHeight }; save(); } } catch {}
   };
@@ -2546,6 +2550,122 @@ function openSettings(section = null) {
 }
 window.addEventListener('beforeunload', () => { if (settingsWin && !settingsWin.closed) settingsWin.close(); if (ytWin && !ytWin.closed) ytWin.close(); });
 
+
+// ================= HELP (Settings › Help): topics you can search, with pictures =================
+// The topics are in renderer/help/help.js (window.HELP_TOPICS: id, group, title, summary, words, body HTML with
+// pictures from renderer/help/). Search looks in the title, the extra words (what people call things) and the text.
+const HELP = Array.isArray(window.HELP_TOPICS) ? window.HELP_TOPICS : [];
+const helpPlain = (html) => String(html).replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&[a-z]+;/g, ' ')
+  .replace(/\s+/g, ' ').replace(/\s+([.,;:!?)])/g, '$1').replace(/([(“])\s+/g, '$1').trim();
+for (const t of HELP) { t._title = t.title.toLowerCase(); t._sum = String(t.summary || '').toLowerCase(); t._words = String(t.words || '').toLowerCase(); t._plain = helpPlain(t.body); t._text = t._plain.toLowerCase(); }
+const helpTerms = (q) => String(q || '').toLowerCase().split(/\s+/).filter(w => w.length > 0);
+// how well a word is found in a piece of text: a whole word or the start of one (“schedule” in “scheduler”) counts
+// fully, inside another word (“phone” in “headphones”) much less; very short words must start a word to count much
+function helpHit(text, w) {
+  const i = text.indexOf(w); if (i < 0) return 0;
+  const re = new RegExp('(^|[^\\p{L}\\p{N}])' + escRe(w) + '([^\\p{L}\\p{N}]|$)', 'u');
+  if (re.test(text)) return 1;
+  if (new RegExp('(^|[^\\p{L}\\p{N}])' + escRe(w), 'u').test(text)) return w.length >= 4 ? 1 : 0.7;
+  return 0.4;
+}
+function helpFind(q) {
+  const terms = helpTerms(q);
+  if (!terms.length) return HELP.map(t => ({ t, score: 0 }));
+  const phrase = terms.length > 1 ? terms.join(' ') : '';
+  const out = [];
+  for (const t of HELP) {
+    let score = 0;
+    for (const w of terms) {
+      const s = Math.max(10 * helpHit(t._title, w), 6 * Math.max(helpHit(t._words, w), helpHit(t._sum, w)), 2 * helpHit(t._text, w));
+      if (!s) { score = -1; break; }               // every word must be found somewhere
+      score += s;
+    }
+    if (score < 0) continue;
+    if (phrase) score += t._title.includes(phrase) ? 15 : (t._words.includes(phrase) || t._sum.includes(phrase)) ? 10 : t._text.includes(phrase) ? 4 : 0;
+    out.push({ t, score });
+  }
+  return out.sort((a, b) => b.score - a.score);    // (equal scores keep the topics’ own order)
+}
+// the words searched for, lit in a piece of plain text
+function helpMark(text, terms) {
+  let h = esc(text);
+  for (const w of [...new Set(terms)].sort((a, b) => b.length - a.length)) h = h.replace(new RegExp('(' + escRe(esc(w)) + ')(?![^<]*>)', 'gi'), '<mark>$1</mark>');
+  return h;
+}
+// a line of the topic's text around the first word found (when the title doesn't say it)
+function helpSnippet(t, terms) {
+  const w = terms.find(x => !t._title.includes(x) && t._text.includes(x)); if (!w) return '';
+  const i = t._text.indexOf(w);
+  let a = Math.max(0, i - 50), b = Math.min(t._plain.length, i + w.length + 70);
+  if (a > 0) { const sp = t._plain.indexOf(' ', a); if (sp >= 0 && sp < i) a = sp + 1; }          // (whole words at both ends)
+  if (b < t._plain.length) { const sp = t._plain.lastIndexOf(' ', b); if (sp > i + w.length) b = sp; }
+  return (a > 0 ? '…' : '') + t._plain.slice(a, b) + (b < t._plain.length ? '…' : '');
+}
+function renderHelpList() {
+  const box = $('#helpList'); if (!box) return;
+  const q = $('#helpSearch').value.trim(), terms = helpTerms(q), found = helpFind(q);
+  $('#helpTopic').hidden = true; box.hidden = false; $('#helpIntro').hidden = false;
+  if (!found.length) {
+    box.innerHTML = `<div class="empty small">No help topic matches “${esc(q)}”.<br>Try other words — for example “sound card”, “schedule”, “YouTube”, “phone” or “playlist”.</div>`;
+    return;
+  }
+  let html = '', group = null;
+  for (const { t } of found) {
+    if (!terms.length && t.group !== group) { group = t.group; html += `<div class="help-group">${esc(group)}</div>`; }
+    const snip = terms.length ? helpSnippet(t, terms) : '';
+    html += `<button type="button" class="help-item" data-help="${esc(t.id)}"><b>${helpMark(t.title, terms)}</b><span>${helpMark(t.summary || '', terms)}</span>${snip ? `<em>${helpMark(snip, terms)}</em>` : ''}</button>`;
+  }
+  if (terms.length) html = `<div class="help-group">${found.length} topic${found.length === 1 ? '' : 's'} found</div>` + html;
+  box.innerHTML = html;
+}
+function openHelpTopic(id) {
+  const t = HELP.find(x => x.id === id); if (!t) return;
+  const base = new URL('help/', location.href).href;        // (the Settings window has no address of its own)
+  const terms = helpTerms($('#helpSearch').value);
+  let body = t.body.replace(/src="help\//g, `src="${base}`);
+  if (isMac) body = body.replace(/<kbd>Ctrl<\/kbd>/g, '<kbd>⌘</kbd>').replace(/<kbd>Alt<\/kbd>/g, '<kbd>⌥</kbd>');   // (as the Mac keyboard says)
+  if (terms.length) body = body.replace(/>([^<]+)</g, (m, txt) => '>' + helpMarkHtml(txt, terms) + '<');
+  const rel = (t.see || []).map(i => HELP.find(x => x.id === i)).filter(Boolean);
+  $('#helpList').hidden = true; $('#helpIntro').hidden = true;   // (the introduction shows with the list of topics)
+  const el = $('#helpTopic'); el.hidden = false;
+  el.innerHTML = `<button type="button" class="link-btn help-back" data-help-back>← All help topics</button>
+    <h3 class="help-title">${esc(t.title)}</h3><div class="help-body">${body}</div>
+    ${rel.length ? `<div class="help-see"><b>See also</b>${rel.map(r => `<a data-topic="${esc(r.id)}">${esc(r.title)}</a>`).join('')}</div>` : ''}`;
+  el.querySelectorAll('img').forEach(img => { img.loading = 'lazy'; img.title = 'Click to see it bigger'; });
+  setTimeout(() => el.closest('.set-sec')?.scrollIntoView({ block: 'start' }), 20);
+}
+// (text already escaped in the topic: only light the words)
+function helpMarkHtml(text, terms) {
+  const ws = [...new Set(terms)].filter(w => w.length > 1).sort((a, b) => b.length - a.length);
+  if (!ws.length) return text;
+  const re = new RegExp('(' + ws.map(escRe).join('|') + ')', 'gi');
+  return text.split(/(&[#\w]+;)/).map(part => (part.startsWith('&') && part.endsWith(';') ? part : part.replace(re, '<mark>$1</mark>'))).join('');
+}
+// open Settings at Help (F1), ready to type
+function showHelp() {
+  openSettings('Help');
+  setTimeout(() => { const s = $('#helpSearch'); if (s) { s.focus(); s.select(); } }, 250);
+}
+// a picture clicked: shown big over the Settings window (click or Esc to close)
+function closeHelpZoom() { const z = settingsDialog.querySelector('.help-zoom'); if (!z) return false; z.remove(); return true; }
+$('#helpSearch').addEventListener('input', debounce(renderHelpList, 120));
+$('#helpSearch').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { const first = $('#helpList').querySelector('[data-help]'); if (first) openHelpTopic(first.dataset.help); }
+});
+$('#helpBox').addEventListener('click', (e) => {
+  const item = e.target.closest('[data-help]'); if (item) { openHelpTopic(item.dataset.help); return; }
+  if (e.target.closest('[data-help-back]')) { renderHelpList(); return; }
+  const link = e.target.closest('[data-topic]'); if (link) { e.preventDefault(); openHelpTopic(link.dataset.topic); return; }
+  const img = e.target.closest('.help-body img');
+  if (img) {
+    const z = img.ownerDocument.createElement('div');
+    z.className = 'help-zoom'; z.title = 'Click to close';
+    z.innerHTML = `<img src="${esc(img.src)}" alt="${esc(img.alt)}">`;
+    z.addEventListener('click', () => z.remove());
+    settingsDialog.appendChild(z);
+  }
+});
+renderHelpList();
 
 // ================= TEXT SIZE (only the text — buttons & layout stay the same) =================
 const TEXT_SIZES = [0.9, 1, 1.15, 1.3, 1.5];

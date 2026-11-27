@@ -1,0 +1,503 @@
+/* BK Audio Player — Help topics (Settings › Help, F1). Searchable: title, summary, words (what people call
+   things) and the text. Pictures are in this folder (taken from the app with a demo library). On a Mac "Ctrl" is
+   shown as ⌘. Each topic: id, group, title, summary, words, body (HTML), see (related topics). */
+window.HELP_TOPICS = [
+
+// ---------------------------------------------------------------- Getting started
+{ id: 'overview', group: 'Getting started', title: 'The main window at a glance',
+  summary: 'What each part of the window is for — with a numbered picture.',
+  words: 'start begin beginner first time overview tour layout window screen parts introduction where how',
+  see: ['add-music', 'queue', 'controls'],
+  body: `
+<p>BK Audio Player has two halves: on the <b>left</b> your music (the library), on the <b>right</b> what plays (the queue) with the player buttons under it.</p>
+<img src="help/main-window.webp" alt="The main window with numbered parts">
+<span class="cap">The main window — the numbers are explained below.</span>
+<ol>
+<li><b>Library folders</b> — the folders with your music, and the lists <span class="ui">Favourites</span>, <span class="ui">Recently played</span> and <span class="ui">Most played</span>. See <a data-topic="add-music">Add your music</a>.</li>
+<li><b>Song list</b> — the songs of the folders that are ticked (or of the folder you clicked). Double-click a song to add it to the queue.</li>
+<li><b>Search box</b> — type a few letters to find a song. See <a data-topic="search">Find songs</a>.</li>
+<li><b>Queue</b> — the songs that will play, in this order. The playing song is lit. See <a data-topic="queue">The queue</a>.</li>
+<li><b>YouTube</b> (red) and <b>Scheduler</b> (yellow clock) buttons, then <span class="ui">Save queue as playlist</span>, <span class="ui">Playlists</span>, <span class="ui">Clear queue</span> and the <span class="ui">⋯</span> queue tools.</li>
+<li><b>Play modes</b> — Shuffle, Loop all, Loop one, Stop after each song, Clear at end, Remove played. See <a data-topic="controls">Play, pause, next</a>.</li>
+<li><b>Player buttons</b> — Previous, Stop, Play / Pause, Fade out and stop, Next; the volume is on the right.</li>
+<li><b>Sound output</b> (which sound card plays), <b>speed</b> and <b>sleep timer</b>.</li>
+<li><b>Settings and Help</b> — this window. Beside it: the library panel button, the mini player button and the theme.</li>
+</ol>
+<div class="tip">Rest the mouse on any button for a moment: a tip says what it does and which key does the same.</div>` },
+
+{ id: 'add-music', group: 'Getting started', title: 'Add your music (library folders)',
+  summary: 'Add the folders with your songs. New files are found by themselves.',
+  words: 'library folder folders add music songs import scan rescan files mp3 drive pendrive usb nas network new remove subfolder browse',
+  see: ['search', 'explorer-menu', 'favourites'],
+  body: `
+<p>The player shows the songs of the folders you add. Your files stay where they are — nothing is copied or moved.</p>
+<h5>Add a folder</h5>
+<ol>
+<li>Click <span class="ui">+ Add</span> at the top of <span class="ui">Library Folders</span> and choose one or more folders.</li>
+<li>Or drag folders from File Explorer (Finder on a Mac) onto the left side of the window.</li>
+<li>Or right-click a folder in File Explorer → <span class="ui">Add to BK Audio Player library</span>.</li>
+</ol>
+<img src="help/library.webp" alt="Library folders with a folder opened and its songs">
+<span class="cap">A folder opened with its arrow; clicking “Meditation” shows only that folder’s songs.</span>
+<h5>Working with folders</h5>
+<ul>
+<li>The <b>tick box</b> decides whether a folder’s songs are in the song list and in searches.</li>
+<li>The <b>arrow</b> opens the subfolders. Click a subfolder to see only its songs — the song list then says “in BK Songs › Meditation”; click its <b>×</b> to see everything again.</li>
+<li>New songs you copy into a folder appear by themselves. The <span class="ui">↻</span> button scans all folders again.</li>
+<li><b>Right-click a folder</b> for: <span class="ui">Play all (replace queue)</span>, <span class="ui">Add all to queue</span>, <span class="ui">Browse this folder</span>, <span class="ui">Open in Explorer</span>, <span class="ui">Rescan</span> and <span class="ui">Remove from library</span> (this only removes it from the list — the files are not deleted).</li>
+<li>A folder on a pendrive or network drive that is not connected shows in orange; its songs come back when the drive is back.</li>
+</ul>` },
+
+{ id: 'search', group: 'Getting started', title: 'Find songs: search',
+  summary: 'Type a few letters of a song or folder name; add the results to the queue.',
+  words: 'search find filter look for name letters type results ctrl+f query select several add all videos',
+  see: ['add-music', 'queue', 'favourites'],
+  body: `
+<p>Click the search box at the bottom of the song list (or press <kbd>Ctrl</kbd>+<kbd>F</kbd>) and type.</p>
+<img src="help/search.webp" alt="Searching for 'song'">
+<span class="cap">Searching for “song”: the matching letters are lit.</span>
+<ul>
+<li>Every word you type must appear in the song name or its folder name. Songs whose name <b>starts</b> with what you typed come first.</li>
+<li>Only the folders that are ticked are searched.</li>
+<li><kbd>Esc</kbd> or the <b>×</b> in the box clears the search.</li>
+<li><span class="ui">+ Add N results</span> adds all the songs found to the queue.</li>
+<li>Double-click a song to add it to the queue. Select several with <kbd>Ctrl</kbd>+click (one more) or <kbd>Shift</kbd>+click (a range): a bar appears with <span class="ui">Add to queue</span> and <span class="ui">Play next</span>. <kbd>Enter</kbd> adds the selected songs.</li>
+<li>Right-click a song for <span class="ui">Play now</span>, <span class="ui">Play next</span>, <span class="ui">Pre-listen</span>, favourites, <span class="ui">Add to playlist…</span> and more.</li>
+<li>When your library has video files, <span class="ui">All</span> / ♪ / 🎬 buttons above the list show everything, only songs, or only videos.</li>
+</ul>` },
+
+{ id: 'favourites', group: 'Getting started', title: 'Favourites, Recently played, Most played',
+  summary: 'Lists the player keeps for you — mark favourites with the heart.',
+  words: 'favourite favourites favorite heart like love recent recently history played most popular count top list',
+  see: ['search', 'playlists'],
+  body: `
+<ul>
+<li><b>Favourites</b> — click the <b>♡</b> beside the playing song (or press <kbd>F</kbd>), or right-click any song → <span class="ui">Add to favourites</span>.</li>
+<li><b>Recently played</b> — the songs you played, newest first.</li>
+<li><b>Most played</b> — the songs you play most often, with how many times.</li>
+</ul>
+<p>Click a list at the top of <span class="ui">Library Folders</span> to show its songs in the song list. Right-click the list for <span class="ui">Play all (replace queue)</span>, <span class="ui">Add all to queue</span>, <span class="ui">Clear favourites</span> / <span class="ui">Clear history</span> / <span class="ui">Reset play counts</span>, or <span class="ui">Hide from this list</span>.</p>
+<p>Right-click a song in Recently played → <span class="ui">Remove from history</span>; in Most played → <span class="ui">Reset play count</span>.</p>
+<div class="tip">A hidden list comes back in Settings › Show / hide.</div>` },
+
+{ id: 'settings', group: 'Getting started', title: 'Settings: where to find an option',
+  summary: 'Open Settings, then click a heading to show its options.',
+  words: 'settings options preferences setup configure configuration gear cog sections headings open close where find option',
+  see: ['look', 'cards', 'start'],
+  body: `
+<p>Click the <b>gear</b> button at the top right to open Settings (<kbd>F1</kbd> opens it at Help). Settings has its own window, which remembers its size and place.</p>
+<img src="help/settings.webp" alt="Settings with every section closed">
+<span class="cap">Every section closed: click a heading to show its options.</span>
+<ul>
+<li>One section is open at a time; click its heading again to close it.</li>
+<li>Changes work at once — there is no Save button. <kbd>Esc</kbd> closes Settings.</li>
+</ul>
+<h5>What is where</h5>
+<ul>
+<li><b>Theme</b>, <b>Display</b> (sizes) and <b>Show / hide</b> — how the player looks. See <a data-topic="look">Themes, sizes and what is shown</a>.</li>
+<li><b>Sound output</b> — the sound card and the pre-listen card. See <a data-topic="cards">Sound cards</a>.</li>
+<li><b>Playback</b> — starting with Windows, carrying on playing, global shortcuts, the File Explorer menu, fade-out length, long tracks, times around the progress bar.</li>
+<li><b>Extra features</b> — between songs, even loudness, the mini player.</li>
+<li><b>YouTube</b>, <b>Scheduler</b>, <b>Remote control</b> (phone and Stream Deck), <b>Updates</b> and <b>Keyboard shortcuts</b>.</li>
+</ul>` },
+
+// ---------------------------------------------------------------- Queue and playing
+{ id: 'queue', group: 'Queue and playing', title: 'The queue: add, arrange, remove',
+  summary: 'Add songs, change the order, play next, select several, undo a removal.',
+  words: 'queue order add remove delete move drag drop next up top bottom select several multiple undo duplicate already playlist list right-click menu',
+  see: ['queue-tools', 'playlists', 'controls'],
+  body: `
+<h5>Adding songs</h5>
+<ul>
+<li>Double-click a song in the song list, or drag songs into the queue (they go where you drop them).</li>
+<li>Right-click a song → <span class="ui">Play next</span> puts it right after the playing song; <span class="ui">Play now</span> plays it at once.</li>
+<li>Drag song files from File Explorer onto the queue.</li>
+<li>The same song is never added twice: the player says it is already in the queue.</li>
+</ul>
+<img src="help/queue.webp" alt="The queue with two songs selected">
+<span class="cap">Two songs selected (Ctrl+click): the bar at the bottom moves or removes them together.</span>
+<h5>In the queue</h5>
+<ul>
+<li><b>Double-click</b> a song to play it.</li>
+<li><b>Drag</b> a song by its <b>⠿</b> handle to change the order.</li>
+<li>When you rest the mouse on a song, quick buttons appear: <b>🎧</b> pre-listen, <b>↗</b> show the file in Explorer, <b>×</b> remove.</li>
+<li>Select several with <kbd>Ctrl</kbd>+click or <kbd>Shift</kbd>+click: the bar offers <span class="ui">Play next</span>, <span class="ui">Top</span>, <span class="ui">Bottom</span> and <span class="ui">Remove</span>. <kbd>Delete</kbd> removes the selected songs, <kbd>Ctrl</kbd>+<kbd>A</kbd> selects all.</li>
+<li>Removed several by mistake? Click <span class="ui">Undo</span> above the queue or press <kbd>Ctrl</kbd>+<kbd>Z</kbd>.</li>
+<li>The <b>trash</b> button clears the queue (the playing song stays).</li>
+</ul>
+<img src="help/song-menu.webp" alt="Right-click menu of a queue song">
+<span class="cap">Right-click a song in the queue for everything you can do with it.</span>` },
+
+{ id: 'queue-tools', group: 'Queue and playing', title: 'Queue tools (the ⋯ menu)',
+  summary: 'Remove duplicates or played songs, shuffle once, sort, reverse.',
+  words: 'tools menu more dots duplicates double sort alphabetical name folder reverse shuffle once random tidy clean',
+  see: ['queue', 'controls'],
+  body: `
+<p>Click <span class="ui">⋯</span> at the top right of the queue:</p>
+<img src="help/queue-tools.webp" alt="The queue tools menu">
+<ul>
+<li><span class="ui">Remove duplicates</span> — keeps each song once.</li>
+<li><span class="ui">Remove played songs</span> — removes the songs above the playing one.</li>
+<li><span class="ui">Shuffle the order (once)</span> — mixes the queue once; the playing song stays first. (The Shuffle button instead picks songs at random as it goes.)</li>
+<li><span class="ui">Sort by name (A–Z)</span>, <span class="ui">Sort by folder</span>, <span class="ui">Reverse the order</span>.</li>
+<li><span class="ui">Add YouTube links…</span> and <span class="ui">Clear the queue</span>.</li>
+</ul>` },
+
+{ id: 'controls', group: 'Queue and playing', title: 'Play, pause, next — and the play modes',
+  summary: 'The player buttons, and what Shuffle, Loop, Stop after each, Clear at end and Remove played do.',
+  words: 'play pause stop next previous back skip fade out shuffle random loop repeat one all cue mode stop after each clear at end remove played buttons seek position time',
+  see: ['sound', 'transitions', 'keys'],
+  body: `
+<img src="help/controls.webp" alt="The player buttons">
+<span class="cap">The player: song, position, play modes on the left, player buttons in the middle, volume on the right.</span>
+<h5>Player buttons</h5>
+<ul>
+<li><b>Previous</b> — back to the start of the song (or the song before, in its first 3 seconds).</li>
+<li><b>Stop</b> · <b>Play / Pause</b> (<kbd>Space</kbd>) · <b>Fade out and stop</b> — the music fades away (Settings › Playback › Fade-out length) and stops · <b>Next</b>.</li>
+<li>Click or drag the <b>progress bar</b> to jump; <kbd>←</kbd> / <kbd>→</kbd> jump 5 seconds. Click the time on the right to choose how the times are shown.</li>
+</ul>
+<h5>Play modes (on = lit)</h5>
+<ul>
+<li><b>Shuffle</b> (<kbd>S</kbd>) — plays the songs in a random order, each once per round.</li>
+<li><b>Loop all</b> — starts the queue again after the last song. <b>Loop one</b> — repeats the playing song. (<kbd>L</kbd> goes off → all → one.)</li>
+<li><b>Stop after each song</b> (cue mode) — the next song is made ready, and waits for you to press Play. Good for programmes and announcements.</li>
+<li><b>Clear at end</b> (<kbd>Shift</kbd>+<kbd>K</kbd>) — empties the queue list when the last song has finished.</li>
+<li><b>Remove played</b> — each song leaves the queue after it has played (or when Next skips it).</li>
+</ul>` },
+
+{ id: 'sound', group: 'Queue and playing', title: 'Volume, speed and sleep timer',
+  summary: 'Volume and mute, playing faster or slower, stopping after a while.',
+  words: 'volume loud louder quiet softer mute speed faster slower tempo pitch sleep timer stop later night bedtime minutes',
+  see: ['controls', 'transitions'],
+  body: `
+<ul>
+<li><b>Volume</b> — the slider at the right of the player, or <kbd>↑</kbd> / <kbd>↓</kbd>. <b>Mute</b> — the speaker button or <kbd>M</kbd>.</li>
+<li><b>Speed</b> (the gauge at the bottom) — 0.5× to 2×. The pitch stays the same, so voices still sound natural.</li>
+<li><b>Sleep timer</b> (the moon) — stops playing after 5 minutes to 2 hours, or <span class="ui">After this song</span>. The time left shows beside it; the music fades out at the end.</li>
+</ul>` },
+
+{ id: 'transitions', group: 'Queue and playing', title: 'Between songs, even loudness, fade-out, long tracks',
+  summary: 'Silence or a smooth fade between songs, evening out loud and quiet recordings, and more.',
+  words: 'between songs gap silence pause crossfade smooth fade transition loudness level normalize volume even quiet loud fade-out length long tracks resume remember where stopped',
+  see: ['controls', 'start'],
+  body: `
+<p>These are in Settings › <b>Extra features</b> and › <b>Playback</b>:</p>
+<img src="help/settings-extra.webp" alt="Settings, Extra features">
+<ul>
+<li><span class="ui">Between songs</span> — <i>Play straight on</i>, a few seconds of <i>silence</i>, or a <i>smooth fade</i> (the end of one song fades into the next).</li>
+<li><span class="ui">Even out loudness</span> — quiet and loud recordings play at a similar level, so you don’t have to keep changing the volume.</li>
+<li><span class="ui">Fade-out length</span> (Playback) — how long “Fade out and stop” and the sleep timer take.</li>
+<li><span class="ui">Remember where I stopped in long tracks</span> (Playback) — songs of 10 minutes or more carry on where you left them.</li>
+<li><span class="ui">Times around the progress bar</span> (Playback) — played, time left and / or full length.</li>
+</ul>` },
+
+{ id: 'cards', group: 'Queue and playing', title: 'Sound cards (sound output) and the Test beep',
+  summary: 'Choose which speakers or sound card plays, and check it with a short beep.',
+  words: 'sound card output device speaker speakers headphones usb audio interface hdmi bluetooth test beep default missing unplugged choose',
+  see: ['prelisten', 'trouble'],
+  body: `
+<p>Choose the sound card at the bottom of the window (<span class="ui">Sound output</span>) or in Settings › <b>Sound output</b>.</p>
+<img src="help/settings-sound.webp" alt="Settings, Sound output">
+<ul>
+<li><span class="ui">Test</span> plays a short beep on that card — an easy way to check which speakers it is.</li>
+<li>If the chosen card is unplugged or switched off, the music plays on the system’s default card for the time being, and moves back by itself when the card is there again.</li>
+<li>The <span class="ui">↻</span> button beside the list reads the cards again (after plugging one in).</li>
+<li>The second card, <span class="ui">Pre-listen (headphones)</span>, is for <a data-topic="prelisten">pre-listening</a>.</li>
+</ul>
+<div class="tip">On a Mac, if it asks to use the microphone when a song starts: the app never records. Choose an output-only device (the Mac’s speakers or HDMI) and the question goes away.</div>` },
+
+{ id: 'prelisten', group: 'Queue and playing', title: 'Pre-listen on headphones (second sound card)',
+  summary: 'Listen to a song on headphones while the music plays on the speakers.',
+  words: 'pre-listen prelisten preview cue headphones second sound card check listen before dj next',
+  see: ['cards', 'queue'],
+  body: `
+<p>Pre-listen plays a song on a <b>second sound card</b> (for example headphones), so you can check it while the music goes on for everyone.</p>
+<ol>
+<li>Choose the headphones in Settings › Sound output › <span class="ui">Pre-listen (headphones)</span>.</li>
+<li>Click the <b>🎧</b> on a song (rest the mouse on it), or right-click → <span class="ui">Pre-listen</span>, or press <kbd>N</kbd> for the next song in the queue.</li>
+</ol>
+<img src="help/prelisten.webp" alt="The pre-listen bar under the player">
+<span class="cap">The pre-listen bar: the song, its position, speed and volume; its sound card and buttons.</span>
+<ul>
+<li>Buttons: back 10 s, play, pause, stop, forward 10 s, pre-listen the next song. <kbd>P</kbd> plays / pauses, <kbd>Shift</kbd>+<kbd>P</kbd> stops.</li>
+<li><span class="ui">+</span> adds the song to the queue; <span class="ui">Play in main</span> plays it in the main player from where the pre-listen is; <span class="ui">×</span> closes the bar.</li>
+<li>Pre-listen never moves to another card by itself (that could be the speakers everybody hears). If its card is unplugged, the player asks you to choose another.</li>
+<li>A red outline means pre-listen uses the same card as the music.</li>
+</ul>` },
+
+{ id: 'playlists', group: 'Queue and playing', title: 'Playlists: save and load',
+  summary: 'Save the queue as a playlist, load it later, or add songs to a playlist.',
+  words: 'playlist playlists save load open m3u m3u8 file export import folder list collection append add to playlist',
+  see: ['queue', 'favourites'],
+  body: `
+<p>Click <b>Save queue as playlist</b> or <b>Playlists</b> above the queue:</p>
+<img src="help/playlists.webp" alt="The Playlists window">
+<ul>
+<li><b>Save</b> — type a name and click <span class="ui">Save</span>: the queue becomes a playlist.</li>
+<li><b>Saved playlists</b> — <span class="ui">Load</span> replaces the queue with it, <span class="ui">Append</span> adds it to the end. The save icon keeps a copy as a file in another folder; the bin deletes it.</li>
+<li><span class="ui">Save queue to a file…</span> and <span class="ui">Open playlist file…</span> work with .m3u / .m3u8 files.</li>
+<li><b>Playlists folder</b> — “Inside the app”, or choose a folder: the playlists are then .m3u8 files you can copy or open in other players.</li>
+</ul>
+<h5>Add songs to a playlist</h5>
+<p>Right-click a song (or several selected) in the queue or the song list → <span class="ui">Add to playlist…</span>, then choose a saved playlist or type a new name. Songs already in it are left out.</p>
+<img src="help/add-to-playlist.webp" alt="Add to playlist">` },
+
+// ---------------------------------------------------------------- YouTube
+{ id: 'youtube', group: 'YouTube', title: 'YouTube: stream, download or save',
+  summary: 'Play the sound of YouTube videos and playlists, or keep it as MP3.',
+  words: 'youtube you tube video videos link links url paste stream download save mp3 m4a audio sound shorts playlist internet yt-dlp quality',
+  see: ['live', 'youtube-nas', 'trouble'],
+  body: `
+<p>Open <b>Add from YouTube</b> with the red YouTube button above the queue, by pressing <kbd>Ctrl</kbd>+<kbd>V</kbd> after copying a link, or by dragging a link from your browser onto the player.</p>
+<img src="help/youtube.webp" alt="The Add from YouTube window">
+<ol>
+<li>Paste one or more links — videos, Shorts or whole playlists — and click <span class="ui">Add</span>. Keep pasting to add more.</li>
+<li>For each link choose:
+  <ul>
+  <li><b>Stream</b> — plays the sound straight from YouTube. Needs the internet the whole time.</li>
+  <li><b>Download</b> — saves the sound as a file and adds it to the queue; it then plays without the internet.</li>
+  <li><b>Save only</b> — just saves the file in your folder; nothing is added to the queue.</li>
+  </ul>
+  <span class="ui">Set all</span> changes every link at once.</li>
+<li>Choose <span class="ui">Add to</span> (end of the queue, or after the current song) and the <span class="ui">Download quality</span>, then click the button at the bottom.</li>
+</ol>
+<ul>
+<li>Downloads go on after you close the window. The YouTube button shows how many are waiting or running.</li>
+<li>Right-click a YouTube song → <span class="ui">Save sound</span> to keep it later, or <span class="ui">Open on YouTube</span>.</li>
+<li>Settings › YouTube: the save folder, the quality, and <span class="ui">Add the save folder to the library</span>. The YouTube tool updates itself every day (<span class="ui">Update now</span> if YouTube stops working).</li>
+</ul>
+<div class="warn">Downloading is only for your own videos or videos you have permission to download.</div>` },
+
+{ id: 'live', group: 'YouTube', title: 'YouTube live streams',
+  summary: 'Live broadcasts play too — they show LIVE instead of a length.',
+  words: 'live stream streams broadcast radio 24/7 on air reconnect interrupted lofi premiere',
+  see: ['youtube'],
+  body: `
+<p>A YouTube <b>live stream</b> that is on air plays like any YouTube link (Stream only):</p>
+<ul>
+<li>It shows <span class="ui">LIVE</span> instead of a length, and the progress bar can’t be moved — a live stream always plays “now”.</li>
+<li>It can’t be downloaded or saved (it never ends). With Download or Save only chosen, it is streamed instead.</li>
+<li>If the internet drops for a moment, it carries on by itself. After a longer gap it says “interrupted — reconnecting…” and plays again when the connection is back.</li>
+<li>A live stream that has not started yet can’t be added; try again when it is on air.</li>
+</ul>` },
+
+{ id: 'youtube-nas', group: 'YouTube', title: 'Keep YouTube downloads on a NAS (or another folder)',
+  summary: 'Copy or move each download to a network drive; waiting songs go over by themselves.',
+  words: 'nas network drive share copy move folder backup synology qnap server youtube downloads second folder offline',
+  see: ['youtube'],
+  body: `
+<p>In Settings › <b>YouTube</b> › <span class="ui">Also on a NAS (or another folder)</span>:</p>
+<img src="help/settings-youtube.webp" alt="Settings, YouTube, with Move to a NAS folder">
+<ul>
+<li><b>Copy</b> — each finished download is copied to that folder and also stays in the save folder.</li>
+<li><b>Move</b> — each download is moved there, so it no longer takes space on this computer. The queue, favourites and playlists follow the song to its new place.</li>
+<li>Click <span class="ui">Choose folder…</span> to pick the NAS or network folder.</li>
+<li>When the NAS or network drive can’t be reached, songs wait in the save folder and go over by themselves when it is back.</li>
+<li><span class="ui">Copy / Move the songs already saved</span> does the same for songs downloaded before.</li>
+</ul>` },
+
+// ---------------------------------------------------------------- Scheduler
+{ id: 'scheduler', group: 'Scheduler', title: 'Scheduler: play songs at set times',
+  summary: 'Songs that play by themselves at a time — every day, today, on a date or on chosen days.',
+  words: 'scheduler schedule schedules timer alarm time clock automatic announcement bell traffic control daily weekly date routine programme program',
+  see: ['schedule-make', 'schedule-play'],
+  body: `
+<p>The Scheduler plays songs by itself at set times — for example a bell, a traffic control song or a morning class. Open it with the <b>yellow clock</b> above the queue, or in Settings › Scheduler.</p>
+<img src="help/scheduler.webp" alt="The Scheduler window with three schedules">
+<span class="cap">The list, arranged by time of day; the box on top shows a scheduled song that is playing now.</span>
+<ul>
+<li>Each schedule shows its times, its days, where it plays, its songs and when it plays next.</li>
+<li>The <b>tick box</b> turns one schedule on or off; <span class="ui">Scheduler on</span> (top right) turns all of them on or off.</li>
+<li><b>▶</b> plays a schedule now, to try it · <b>✎</b> edits it · the <b>bin</b> deletes it (the songs themselves are not touched).</li>
+<li><span class="ui">Add schedule</span> makes a new one — see <a data-topic="schedule-make">Make a schedule</a>.</li>
+</ul>
+<div class="warn">Schedules play while BK Audio Player is open, by this computer’s clock. A time missed while the app was closed (or the computer asleep) is not played late. Tip: Settings › Playback › <span class="ui">Start BK Audio Player when Windows starts</span>.</div>` },
+
+{ id: 'schedule-make', group: 'Scheduler', title: 'Make a schedule, step by step',
+  summary: 'Name, songs, times, days, sound card and what happens afterwards.',
+  words: 'new schedule add create edit make times time days date songs every day today only selected days sound card after save',
+  see: ['scheduler', 'schedule-play'],
+  body: `
+<img src="help/schedule-edit.webp" alt="Editing a schedule">
+<ol>
+<li><b>Name</b> — for example “Traffic control”.</li>
+<li><b>Songs</b> — they play one after another. Add them by searching the library, choosing a saved playlist, <span class="ui">Add the playing song</span>, <span class="ui">Add files…</span>, or a YouTube link (streamed). The arrows change the order; × takes a song out.</li>
+<li><b>Times</b> — choose a time and click <span class="ui">Add this time</span>. Add as many times a day as you like.</li>
+<li><b>Play on</b> — <i>Every day</i>, <i>Today only</i>, <i>A date</i>, or <i>Selected days</i> (then click the days).</li>
+<li><b>Sound card</b> — the player’s own card (the music fades out for it), or another card (it plays alongside the music, with its own volume).</li>
+<li><b>After the scheduled songs</b> — go back to the interrupted song (from where it was), the next song in the queue, or stop.</li>
+<li>Click <span class="ui">Save</span>. The message tells you when it plays next.</li>
+</ol>
+<div class="tip">Each song shows where it plays from. Songs on a network drive (NAS) or a USB drive are copied to this computer when you save, so they play even when the NAS is off or the pendrive is out.</div>` },
+
+{ id: 'schedule-play', group: 'Scheduler', title: 'What happens at a scheduled time',
+  summary: 'The fade, the amber songs in the queue, "Coming up", and what follows.',
+  words: 'amber orange yellow coming up next hour fade interrupted resume afterwards stop alongside other card network usb copied countdown glow',
+  see: ['scheduler', 'schedule-make'],
+  body: `
+<img src="help/scheduled-queue.webp" alt="Coming up, and a scheduled song playing in amber">
+<span class="cap">“Coming up — next hour” above the queue, and a scheduled song playing (amber).</span>
+<ul>
+<li><b>Coming up</b> — what plays within the next hour is shown above the queue, with the time and a countdown. Click it to open that schedule.</li>
+<li><b>On the player’s card</b> — at the time the music fades out (fade-out length), and the scheduled songs play, shown in <b>amber</b> right after the playing song. Each leaves the queue when it has played. Then what you chose: back to the interrupted song, the next song, or stop. Music that wasn’t playing is not started afterwards.</li>
+<li><b>On another card</b> — the songs play there, alongside the music; the music keeps playing.</li>
+<li>While a scheduled song plays, the clock button glows. <span class="ui">Next</span> skips to the next scheduled song; <span class="ui">Stop</span> (or Stop in the Scheduler) ends them; choosing another song ends them too.</li>
+<li>Two schedules at the same time: the second one’s songs follow the first.</li>
+</ul>
+<img src="help/settings-scheduler.webp" alt="Settings, Scheduler">
+<span class="cap">Settings › Scheduler: on / off, the next schedule, and the folder with the copied network / USB songs.</span>` },
+
+// ---------------------------------------------------------------- Phone, tablet, Stream Deck
+{ id: 'phone', group: 'Phone, tablet and Stream Deck', title: 'Control it from a phone or tablet',
+  summary: 'Scan the QR code: the phone becomes a remote control (the sound plays on the computer).',
+  words: 'phone mobile tablet ipad android iphone remote control wifi wi-fi qr code scan browser link key app customize',
+  see: ['streamdeck', 'trouble'],
+  body: `
+<p>Any phone or tablet on the same Wi-Fi can control the player in its web browser — nothing to install. The sound always plays on this computer.</p>
+<ol>
+<li>Settings › <b>Remote control</b>: tick <span class="ui">Turn on remote control</span> and <span class="ui">Allow phones and tablets on the same Wi-Fi</span>.</li>
+<li>Scan the <b>QR code</b> with the phone’s camera (or <span class="ui">Copy link</span> and send it to the phone). <span class="ui">Bigger QR</span> makes it easier to scan.</li>
+<li>If the computer is on several networks, choose the one the phone uses under <span class="ui">Network</span>.</li>
+</ol>
+<img src="help/settings-remote.webp" alt="Settings, Remote control, with the QR code">
+<p>The phone opens the remote: the playing song and its buttons, the queue, the library (search, folders, favourites), playlists, YouTube links, pre-listen, the computer’s sound cards and the sleep timer. Messages from the player show on the phone too.</p>
+<img src="help/phone-now.webp" alt="The remote on a phone">
+<span class="cap">On a phone held upright: the queue with the player at the bottom.</span>
+<img src="help/phone-library.webp" alt="The library on a phone">
+<span class="cap">The buttons at the bottom switch between the player, the queue, the library, playlists and more. Here the library: search, folders, favourites, recent and most played.</span>
+<ul>
+<li><b>Customize</b> (⚙ on the phone) — which parts and buttons show (<i>Simple</i> or <i>Everything</i>), the layout (player at the bottom or on top; on a tablet on the right or the left), icons only or names, dark or light, text size.</li>
+<li>The <b>remote key</b> keeps others out. <span class="ui">change</span> lets you type your own (4–20 letters or numbers); <span class="ui">new random key</span> makes one. Old links stop working — scan the new QR code.</li>
+<li>The phone remembers the key, so the page also opens later without it.</li>
+</ul>
+<img src="help/tablet.webp" alt="The remote on a tablet">
+<span class="cap">On a tablet (or a phone held sideways): the section buttons on top, the queue and the player side by side.</span>` },
+
+{ id: 'streamdeck', group: 'Phone, tablet and Stream Deck', title: 'Stream Deck and other controllers',
+  summary: 'Control the player with web commands — Stream Deck, Companion, macros.',
+  words: 'stream deck elgato companion bitfocus button buttons controller http url web request api command commands macro automation',
+  see: ['phone', 'start'],
+  body: `
+<ol>
+<li>Settings › Remote control: tick <span class="ui">Turn on remote control</span>.</li>
+<li>In the Stream Deck use a <b>web request</b> (website / HTTP) action with the address shown there, for example <b>http://127.0.0.1:8765/api/next?k=KEY</b> (your port and key are shown in Settings).</li>
+</ol>
+<p>Replace <b>next</b> with: <b>playpause</b>, <b>play</b>, <b>pause</b>, <b>prev</b>, <b>stop</b>, <b>fade</b>, <b>volup</b>, <b>voldown</b>, <b>mute</b>, <b>shuffle</b>, <b>loop</b>, <b>stopeach</b> — or <b>volume?v=50</b> (0–100) and <b>seek?s=30</b> (seconds).</p>
+<p>From another computer, use this computer’s address instead of 127.0.0.1 (with <span class="ui">Allow phones and tablets on the same Wi-Fi</span> ticked).</p>
+<div class="tip">Without any controller: <a data-topic="start">global shortcuts</a> and the keyboard’s media keys also work while the player is in the background.</div>` },
+
+// ---------------------------------------------------------------- Look and comfort
+{ id: 'mini', group: 'Look and comfort', title: 'Mini player',
+  summary: 'A small window that stays on top of other windows.',
+  words: 'mini small little window always on top compact float floating',
+  see: ['look'],
+  body: `
+<p>Click the <b>mini player</b> button in the top bar for a small window that stays on top of other programs:</p>
+<img src="help/mini-player.webp" alt="The mini player">
+<ul>
+<li>It shows the song and its position, with Previous, Play / Pause and Next.</li>
+<li><b>⤢</b> (the two arrows) goes back to the big window; <b>×</b> closes the mini player.</li>
+<li>Settings › Extra features › <span class="ui">Minimize the main window when the mini player opens</span>.</li>
+</ul>` },
+
+{ id: 'look', group: 'Look and comfort', title: 'Themes, sizes and what is shown',
+  summary: 'Light or dark themes, bigger text, hiding parts you don’t use.',
+  words: 'theme themes dark light colour color look appearance size bigger smaller text font zoom interface hide show buttons panel library ctrl+b fold',
+  see: ['mini', 'keys'],
+  body: `
+<img src="help/settings-theme.webp" alt="Settings, Theme">
+<ul>
+<li><b>Theme</b> — Midnight, Studio, Serene (light) or Serene Dark: in Settings › Theme or the picker in the top bar.</li>
+<li><b>Interface size</b> (Settings › Display) — makes everything bigger or smaller (<kbd>Ctrl</kbd> + plus / minus, <kbd>Ctrl</kbd>+<kbd>0</kbd> for automatic). <b>Text size</b> changes only the text (<kbd>Ctrl</kbd>+<kbd>Shift</kbd> + plus / minus).</li>
+<li><b>Show / hide</b> — untick the parts and buttons you don’t use; <span class="ui">Show everything</span> brings them all back.</li>
+<li>Hide the whole library panel with the button in the top bar or <kbd>Ctrl</kbd>+<kbd>B</kbd>. Fold away <span class="ui">Library Folders</span> or the song list with their arrows. Drag the dividers to change the sizes (double-click a divider to reset it).</li>
+</ul>
+<img src="help/settings-display.webp" alt="Settings, Display">` },
+
+{ id: 'start', group: 'Look and comfort', title: 'Start with Windows, carry on playing, global keys',
+  summary: 'Open the player when the computer starts and carry on where it was.',
+  words: 'start startup login boot windows mac automatically open resume continue carry on after restart power cut global shortcuts hotkeys media keys background keyboard',
+  see: ['keys', 'updates'],
+  body: `
+<p>In Settings › <b>Playback</b>:</p>
+<img src="help/settings-playback.webp" alt="Settings, Playback">
+<ul>
+<li><span class="ui">Start BK Audio Player when Windows starts</span> (on a Mac: when I log in).</li>
+<li><span class="ui">When BK Audio Player opens, carry on playing if it was playing when it was closed</span> — also handy after a power cut. After “Restart and update” it always carries on.</li>
+<li><span class="ui">Global shortcuts</span> — <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd> with <kbd>Space</kbd> (play / pause), <kbd>←</kbd> / <kbd>→</kbd> (previous / next) and <kbd>↑</kbd> / <kbd>↓</kbd> (volume) work while another program is in front. The keyboard’s media keys always work.</li>
+</ul>` },
+
+{ id: 'explorer-menu', group: 'Look and comfort', title: 'Right-click menu in File Explorer / Finder',
+  summary: 'Add folders, queue or play songs straight from File Explorer.',
+  words: 'explorer file explorer finder right click right-click context menu send to open with add queue play folder library quick action mac windows 11 show more options',
+  see: ['add-music', 'playlists'],
+  body: `
+<p>In File Explorer, right-click:</p>
+<ul>
+<li>a <b>folder</b> → <span class="ui">Add to BK Audio Player library</span>;</li>
+<li>a <b>song or video file</b> (or several) → <span class="ui">Add to BK Audio Player queue</span>, <span class="ui">Add to BK Audio Player playlist</span> (your saved playlists, or <i>New playlist…</i>) or <span class="ui">Play in BK Audio Player</span>.</li>
+</ul>
+<p>On Windows 11 they are under <span class="ui">Show more options</span> (or <kbd>Shift</kbd> + right-click). On a Mac they are in Finder’s right-click menu under <span class="ui">Quick Actions</span>.</p>
+<p>Turn the menu on or off in Settings › Playback › <span class="ui">Show BK Audio Player in the File Explorer right-click menu</span>.</p>` },
+
+{ id: 'video', group: 'Look and comfort', title: 'Video files: only the sound plays',
+  summary: 'MP4, MKV and other videos play their sound; which formats work.',
+  words: 'video videos mp4 mkv avi mov wmv flv mpg movie film sound only open video formats flac wav ogg opus m4a m4b aac webm',
+  see: ['search', 'youtube'],
+  body: `
+<ul>
+<li>Songs: MP3, M4A, M4B, AAC, WAV, FLAC, OGG, OPUS and WEBM.</li>
+<li>Videos: MP4, M4V, MOV, MKV, AVI, WMV, FLV and MPG — only their sound plays. They are marked with a small video sign.</li>
+<li>Right-click a video → <span class="ui">Open video</span> to watch it in your video player.</li>
+<li>When the library has videos, the song list offers <span class="ui">All</span> / songs / videos buttons.</li>
+</ul>` },
+
+{ id: 'keys', group: 'Look and comfort', title: 'Keyboard shortcuts',
+  summary: 'Space, arrows and the other keys that save clicks.',
+  words: 'keyboard shortcuts keys key hotkeys space arrows ctrl shift delete enter',
+  see: ['start', 'controls'],
+  body: `
+<ul>
+<li><kbd>F1</kbd> — this Help.</li>
+<li><kbd>Space</kbd> — play / pause · <kbd>←</kbd> / <kbd>→</kbd> — jump 5 seconds · <kbd>Ctrl</kbd>+<kbd>←</kbd> / <kbd>→</kbd> — previous / next song.</li>
+<li><kbd>↑</kbd> / <kbd>↓</kbd> — volume · <kbd>M</kbd> — mute · <kbd>S</kbd> — shuffle · <kbd>L</kbd> — loop · <kbd>F</kbd> — favourite.</li>
+<li><kbd>Ctrl</kbd>+<kbd>F</kbd> — search · <kbd>Ctrl</kbd>+<kbd>V</kbd> — Add from YouTube with the copied links · <kbd>Ctrl</kbd>+<kbd>B</kbd> — library panel.</li>
+<li><kbd>Enter</kbd> — play the selected queue song (song list: add the selected songs) · <kbd>Delete</kbd> — remove the selected queue songs · <kbd>Ctrl</kbd>+<kbd>Z</kbd> — undo a removal · <kbd>Ctrl</kbd>+<kbd>A</kbd> — select all.</li>
+<li><kbd>P</kbd> / <kbd>Shift</kbd>+<kbd>P</kbd> — pre-listen play-pause / stop · <kbd>N</kbd> — pre-listen the next song · <kbd>Shift</kbd>+<kbd>K</kbd> — Clear at end.</li>
+<li><kbd>Ctrl</kbd> + plus / minus / <kbd>0</kbd> — interface size · <kbd>Ctrl</kbd>+<kbd>Shift</kbd> + plus / minus — text size.</li>
+</ul>
+<p>The full list is in Settings › <b>Keyboard shortcuts</b>.</p>` },
+
+{ id: 'updates', group: 'Look and comfort', title: 'Updates',
+  summary: 'New versions come by themselves; how to check now.',
+  words: 'update updates new version upgrade install download latest release check restart',
+  see: ['start'],
+  body: `
+<ul>
+<li>The player checks for new versions by itself (Settings › Updates › <span class="ui">Check for new versions automatically</span>; <span class="ui">Check now</span> to check at once).</li>
+<li><b>Windows (installed)</b> — a new version downloads by itself and is installed when you close the player. Or click <span class="ui">Restart and update</span> in the top bar: it restarts at once and carries on with the song that was playing.</li>
+<li><b>Mac and the portable version</b> — the button in the top bar opens the download page.</li>
+<li>Your library, queue, playlists and settings are kept.</li>
+</ul>` },
+
+// ---------------------------------------------------------------- Problems
+{ id: 'trouble', group: 'Problems', title: 'Something doesn’t work — what to try',
+  summary: 'No sound, a song won’t play, YouTube, the phone, the Scheduler, the Mac.',
+  words: 'problem problems help no sound silent quiet error not working broken fix trouble can’t cannot play youtube fails phone connect damaged mac open anyway firewall missed schedule',
+  see: ['cards', 'phone', 'scheduler'],
+  body: `
+<h5>No sound</h5>
+<ul><li>Check the volume and mute (player and computer), then the <span class="ui">Sound output</span> card — press <span class="ui">Test</span> in Settings › Sound output to hear a beep. See <a data-topic="cards">Sound cards</a>.</li></ul>
+<h5>A song won’t play</h5>
+<ul><li>The file may have been moved, or its drive is not connected (the folder shows in orange). Formats the player can’t open directly are converted by itself; a damaged file is skipped.</li></ul>
+<h5>YouTube doesn’t work</h5>
+<ul><li>Check the internet. Settings › YouTube › <span class="ui">Update now</span> gets the newest YouTube tool. “Asking for a sign-in check”: try again later. Private and age-restricted videos can’t be played.</li></ul>
+<h5>The phone can’t connect</h5>
+<ul><li>The phone must be on the same Wi-Fi, with <span class="ui">Allow phones and tablets on the same Wi-Fi</span> ticked. Try the other <span class="ui">Network</span> in Settings. If the key was changed, scan the new QR code. Allow BK Audio Player through the Windows firewall on private networks.</li></ul>
+<h5>A schedule didn’t play</h5>
+<ul><li>The player must be open, <span class="ui">Scheduler on</span> and the schedule ticked. A time missed by more than two minutes is not played late. A schedule on another sound card needs that card connected.</li></ul>
+<h5>Pre-listen asks for a sound card</h5>
+<ul><li>Its card is unplugged: choose another, or plug the card back in — pre-listen goes back to it by itself.</li></ul>
+<h5>On a Mac: “can’t check the app” or “damaged”</h5>
+<ul><li>Open System Settings › Privacy &amp; Security and click <span class="ui">Open Anyway</span> (once).</li></ul>` },
+];

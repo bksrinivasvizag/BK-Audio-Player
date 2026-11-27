@@ -502,6 +502,46 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .settings-dialog .set-sec.open > .set-sec-body { display: block; }
 .theme-serene .settings-dialog .dlg-body .set-sec.open > button.set-sec-head { background: var(--chip); }
 
+/* ---- Settings › Help: search, topics, pictures ---- */
+.help-intro { margin: 2px 0 10px; padding: 10px 12px; border-radius: 8px; font-size: calc(13px * var(--fs)); line-height: 1.55; color: var(--text);
+  background: color-mix(in srgb, var(--accent) 10%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); }
+.help-intro[hidden] { display: none; }
+.help-intro p { margin: 0 0 6px; }
+.help-intro p:last-child { margin: 0; color: var(--muted); }
+.help-intro b { font-weight: 700; }
+.help-intro a { color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.help-search { margin: 2px 0 10px; }
+.help-group { font-size: calc(11px * var(--fs)); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 14px 4px 6px; }
+.help-group:first-child { margin-top: 2px; }
+.settings-dialog .dlg-body button.help-item { display: block; width: 100%; text-align: left; margin: 0 0 6px; padding: 9px 12px; border-radius: 8px;
+  background: var(--panel2); border: 1px solid var(--border); color: var(--text); cursor: pointer; }
+.theme-serene .settings-dialog .dlg-body button.help-item { background: rgba(30, 40, 80, .03); border-color: rgba(30, 40, 80, .14); }
+.settings-dialog .dlg-body button.help-item:hover { border-color: var(--accent); background: var(--hover); }
+.help-item b { display: block; font-weight: 600; font-size: calc(13.5px * var(--fs)); }
+.help-item span { display: block; margin-top: 2px; color: var(--muted); font-size: calc(12px * var(--fs)); line-height: 1.45; }
+.help-item em { display: block; margin-top: 4px; font-style: normal; color: var(--muted); font-size: calc(11.5px * var(--fs)); line-height: 1.45; opacity: .9; }
+.help-box mark { background: rgba(245, 196, 0, .32); color: inherit; border-radius: 2px; padding: 0 1px; }
+.theme-serene .help-box mark { background: rgba(245, 196, 0, .45); }
+.help-back { margin: 2px 0 4px; }
+.help-title { font-size: calc(18px * var(--fs)); font-weight: 700; margin: 6px 0 10px; color: var(--text); }
+.help-body { font-size: calc(13.5px * var(--fs)); line-height: 1.6; color: var(--text); user-select: text; }
+.help-body p { margin: 0 0 10px; }
+.help-body h5 { font-size: calc(13.5px * var(--fs)); margin: 14px 0 6px; color: var(--accent); }
+.help-body ol, .help-body ul { margin: 0 0 10px 22px; padding: 0; }
+.help-body li { margin: 4px 0; }
+.help-body b { font-weight: 600; }
+.help-body img { display: block; width: 100%; height: auto; margin: 8px 0 4px; border-radius: 8px; border: 1px solid var(--border); cursor: zoom-in; background: var(--panel2); }
+.help-body .cap { display: block; margin: 0 0 12px; color: var(--muted); font-size: calc(11.5px * var(--fs)); text-align: center; }
+.help-body .tip { margin: 10px 0 12px; padding: 8px 12px; border-radius: 8px; border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.help-body .warn { margin: 10px 0 12px; padding: 8px 12px; border-radius: 8px; border-left: 3px solid #EF9F27; background: rgba(239, 159, 39, .12); }
+.help-body kbd { display: inline-block; font-family: inherit; font-size: .88em; line-height: 1.3; padding: 0 6px; border-radius: 4px; background: var(--chip); border: 1px solid var(--border); border-bottom-width: 2px; }
+.help-body .ui { font-weight: 600; color: var(--text); white-space: nowrap; }
+.help-body a[data-topic], .help-see a { color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.help-see { margin: 16px 0 6px; padding-top: 10px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: calc(12.5px * var(--fs)); }
+.help-see b { width: 100%; color: var(--muted); font-weight: 600; }
+.help-zoom { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: 14px; background: rgba(0, 0, 0, .85); cursor: zoom-out; }
+.help-zoom img { max-width: 100%; max-height: 100%; border-radius: 6px; box-shadow: 0 10px 40px rgba(0, 0, 0, .6); }
+
 /* right-hand time (time left / total) is clickable */
 .time-toggle { cursor: pointer; border-radius: 4px; padding: 1px 3px; margin: -1px -3px; }
 .time-toggle:hover { color: var(--text); background: var(--hover); }

@@ -24,7 +24,7 @@
     </label>
     <button id="libBtn" class="icon-btn toggle on" title="Hide the library panel (Ctrl+B)"><i data-icon="sidebar"></i></button>
     <button id="miniBtn" class="icon-btn" title="Mini player (small window that stays on top)"><i data-icon="mini"></i></button>
-    <button id="settingsBtn" class="icon-btn" title="Settings"><i data-icon="gear"></i></button>
+    <button id="settingsBtn" class="icon-btn" title="Settings and Help (F1 opens Help)"><i data-icon="gear"></i></button>
   </header>
 
   <main id="split" class="split">
@@ -210,6 +210,18 @@
     <div class="dialog settings-dialog">
       <div class="dlg-hdr" title="Drag to move"><span>Settings<span class="drag-hint">drag to move</span></span><button class="icon-btn" data-close><i data-icon="x"></i></button></div>
       <div class="dlg-body">
+        <h4>Help</h4>
+        <!-- topics you can search, with pictures (renderer/help/help.js); F1 opens it -->
+        <div class="help-box" id="helpBox">
+          <div class="help-intro" id="helpIntro">
+            <p><b>BK Audio Player</b> plays the songs in your own folders — on this computer, a pendrive or a NAS — and the sound of video files and YouTube videos. Put songs in the queue and play them; pre-listen on headphones while the music goes on; let the Scheduler play songs at set times; and control it all from a phone, tablet or Stream Deck. Your files stay where they are: nothing is copied or uploaded.</p>
+            <p>New here? Start with <a data-topic="overview">The main window at a glance</a>, or type what you are looking for below.</p>
+          </div>
+          <div class="search help-search"><i data-icon="search"></i><input id="helpSearch" type="search" placeholder="Search help — e.g. schedule, sound card, YouTube, phone…" autocomplete="off" spellcheck="false"></div>
+          <div class="help-list" id="helpList"></div>
+          <div class="help-topic" id="helpTopic" hidden></div>
+        </div>
+
         <h4>Theme</h4>
         <div class="theme-cards" id="themeCards">
           <button data-theme="midnight"><div class="sw sw-midnight"><b></b><b></b></div><span>Midnight</span><small>Modern dark</small></button>
@@ -364,6 +376,7 @@
 
         <h4>Keyboard shortcuts</h4>
         <table class="keys">
+          <tr><td>F1</td><td>Help (Settings › Help)</td></tr>
           <tr><td>Space</td><td>Play / pause</td></tr>
           <tr><td>← / →</td><td>Seek 5 seconds</td></tr>
           <tr><td><span class="mod">Ctrl</span> + ← / →</td><td>Previous / next song</td></tr>
@@ -558,6 +571,7 @@
   <div class="ctx" id="ctxMenu" hidden></div>
   <div class="toast" id="toast"></div>
 </div>
+<script src="help/help.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

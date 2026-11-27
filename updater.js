@@ -4,25 +4,38 @@
 // the build writes it into the app as app-update.yml).
 //   Windows, installed copy: electron-updater downloads a new version in the background and installs it
 //     when the app closes, or at once with "Restart and update".
-//   Windows portable copy and Mac: the app only says that a new version is out and opens its download page
-//     (a portable .exe can't replace itself; macOS lets only apps signed with a paid Apple ID update themselves).
+//   Mac: the app updates itself without a paid Apple signature (macUpdater below): it downloads the .dmg named in
+//     latest-mac.yml on the release, checks it, copies the app out of it, and when the app quits a small script puts
+//     the new app in place of this one ("Restart and update" also starts it again). macOS's own way (Squirrel,
+//     used by electron-updater) only accepts apps signed with a paid Apple ID.
+//   Windows portable copy, and a Mac copy that can't replace itself (not in a folder this Mac user may change,
+//     or started straight from the .dmg / Downloads): the app only says that a new version is out and opens its
+//     download page.
 // Checks run 15 s after the start and then every 6 hours, unless switched off in Settings.
 
 const { app, net, shell } = require('electron');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { execFile, spawn } = require('child_process');
 
 const OWNER = 'bksrinivasvizag', REPO = 'BK-Audio-Player-Releases';
-const PAGE = `https://github.com/${OWNER}/${REPO}/releases/latest`;
+const BASE = `https://github.com/${OWNER}/${REPO}`;
+const PAGE = `${BASE}/releases/latest`;
 const FIRST_CHECK = 15 * 1000, EVERY = 6 * 60 * 60 * 1000;
 
 const isPortable = () => !!process.env.PORTABLE_EXECUTABLE_DIR;
 const canInstall = () => app.isPackaged && process.platform === 'win32' && !isPortable();
 
 // status: idle | checking | none | downloading | ready | available | error
-let state = { status: 'idle', version: null, percent: 0, error: null };
+// failed (with error): 'check' | 'download' | 'install'
+let state = { status: 'idle', version: null, percent: 0, error: null, failed: null };
 let send = () => {};
 let timer = null;
 const set = (s) => { state = { ...state, ...s }; send(info()); };
-const info = () => ({ ...state, current: app.getVersion(), mode: canInstall() ? 'install' : 'download', supported: app.isPackaged });
+const info = () => ({ ...state, current: app.getVersion(), mode: canInstall() || macCan() ? 'install' : 'download',
+  reason: macFailed ? 'failed' : (macMode().reason || null), lastFailure: macFailed, supported: app.isPackaged });
 
 // is version a newer than b? ("1.5.10" is newer than "1.5.9")
 function newer(a, b) {
@@ -33,8 +46,9 @@ function newer(a, b) {
 }
 function shortError(e) {
   const m = String((e && e.message) || e || '');
-  if (/ENOTFOUND|EAI_AGAIN|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|ECONNREFUSED|ETIMEDOUT|ERR_CONNECTION/i.test(m)) return 'no internet connection';
+  if (/ENOTFOUND|EAI_AGAIN|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|ECONNREFUSED|ETIMEDOUT|ERR_CONNECTION|ERR_NETWORK_CHANGED|ERR_TIMED_OUT/i.test(m)) return 'no internet connection';
   if (/\b404\b|no release|No published versions|Cannot find latest/i.test(m)) return 'no published version found';
+  if (/ENOSPC/i.test(m)) return 'the disk is full';
   return m.split('\n')[0].slice(0, 160) || 'unknown problem';
 }
 
@@ -46,17 +60,17 @@ function nsisUpdater() {
   updater.autoDownload = true;
   updater.autoInstallOnAppQuit = true;
   updater.logger = null;
-  updater.on('checking-for-update', () => set({ status: 'checking', error: null }));
+  updater.on('checking-for-update', () => set({ status: 'checking', error: null, failed: null }));
   updater.on('update-not-available', () => set({ status: 'none' }));
   updater.on('update-available', (i) => set({ status: 'downloading', version: i.version, percent: 0 }));
   updater.on('download-progress', (p) => set({ status: 'downloading', percent: Math.round(p.percent || 0) }));
   updater.on('update-downloaded', (i) => set({ status: 'ready', version: i.version, percent: 100 }));
-  updater.on('error', (e) => { if (state.status !== 'ready') set({ status: 'error', error: shortError(e) }); });
+  updater.on('error', (e) => { if (state.status !== 'ready') set({ status: 'error', error: shortError(e), failed: state.status === 'downloading' ? 'download' : 'check' }); });
   return updater;
 }
 
-// portable copy and Mac: …/releases/latest redirects to …/releases/tag/vX.Y.Z (no API, no rate limit).
-// net.request reports the redirect (net.fetch follows it but doesn't say where to).
+// portable copy (and a Mac release without latest-mac.yml): …/releases/latest redirects to …/releases/tag/vX.Y.Z
+// (no API, no rate limit). net.request reports the redirect (net.fetch follows it but doesn't say where to).
 function latestVersion(page = PAGE) {
   return new Promise((resolve, reject) => {
     const req = net.request({ url: page, method: 'HEAD', redirect: 'manual' });
@@ -73,6 +87,255 @@ function latestVersion(page = PAGE) {
   });
 }
 
+// ================= Mac: the app replaces itself =================
+// Work folder: the new app waits here until the app quits; the old one is moved here and deleted.
+const STAGE = path.join(os.homedir(), 'Library', 'Caches', 'BK Audio Player Update');
+const NEW_APP = path.join(STAGE, 'BK Audio Player.app');
+const macBundle = () => path.resolve(process.execPath, '..', '..', '..');   // …/BK Audio Player.app/Contents/MacOS/BK Audio Player
+let staged = null;          // { version, app } downloaded and checked, put in place when the app quits
+let relaunch = false;       // "Restart and update": start the new version after putting it in place
+let macFailed = null;       // why the last install went wrong: this session only offers the download page
+
+// Can this copy replace itself? (it must be able to move its own .app and put another in its folder)
+let macCache = null;
+function macMode() {
+  if (process.platform !== 'darwin' || !app.isPackaged) return { ok: false };
+  if (macCache) return macCache;
+  const b = macBundle();
+  let r;
+  if (!/\.app$/i.test(b)) r = { ok: false, reason: 'unknown' };
+  else if (b.includes('/AppTranslocation/') || /^\/Volumes\/BK Audio Player/i.test(b)) r = { ok: false, reason: 'move' };
+  else {
+    try { fs.accessSync(path.dirname(b), fs.constants.W_OK); fs.accessSync(b, fs.constants.W_OK); r = { ok: true }; }
+    catch { r = { ok: false, reason: b.startsWith('/Volumes/') ? 'move' : 'rights' }; }
+  }
+  return (macCache = r);
+}
+const macCan = () => macMode().ok && !macFailed;
+
+function run(cmd, args, timeout = 180000) {
+  return new Promise((resolve, reject) => execFile(cmd, args, { timeout, maxBuffer: 4 * 1024 * 1024 }, (e, out, err) => {
+    if (e) reject(new Error(`${path.basename(cmd)}: ${String(err || e.message).trim().split('\n').pop()}`));
+    else resolve(String(out));
+  }));
+}
+const rmrf = (p) => { try { fs.rmSync(p, { recursive: true, force: true }); } catch {} };
+const plistValue = async (appPath, key) => (await run('/usr/bin/plutil', ['-extract', key, 'raw', '-o', '-', path.join(appPath, 'Contents', 'Info.plist')], 20000)).trim();
+
+// latest-mac.yml, written by electron-builder next to the .dmg:
+//   version: 1.5.14 / files: - url: BK-Audio-Player-1.5.14-arm64.dmg  sha512: …  size: …
+function parseMacYml(text) {
+  const version = (/^version:\s*['"]?([0-9][^'"\s]*)/m.exec(text) || [])[1] || null;
+  const files = [];
+  let cur = null;
+  for (const line of String(text).split(/\r?\n/)) {
+    let m;
+    if ((m = /^\s*-\s+url:\s*['"]?(.+?)['"]?\s*$/.exec(line))) { cur = { url: m[1] }; files.push(cur); }
+    else if (cur && (m = /^\s+(sha512|size):\s*['"]?(.+?)['"]?\s*$/.exec(line))) cur[m[1]] = m[1] === 'size' ? Number(m[2]) : m[2];
+    else if (/^\S/.test(line)) cur = null;
+  }
+  return { version, files };
+}
+// the .dmg for this Mac (Apple chip: …-arm64.dmg)
+function pickDmg(files) {
+  const dmgs = files.filter(f => /\.dmg$/i.test(f.url) && f.sha512 && f.size > 0 && !/[\/\\]|\.\./.test(f.url));
+  return dmgs.find(f => f.url.includes(process.arch)) || (dmgs.length === 1 ? dmgs[0] : null);
+}
+
+// GET a small text file (follows GitHub's redirects to its download server)
+function getText(url) {
+  return new Promise((resolve, reject) => {
+    const req = net.request({ url, redirect: 'follow' });
+    let timer = setTimeout(() => { try { req.abort(); } catch {} reject(new Error('ETIMEDOUT')); }, 30000);
+    req.on('response', (res) => {
+      if (res.statusCode !== 200) { clearTimeout(timer); res.on('data', () => {}); reject(new Error(`HTTP ${res.statusCode}`)); return; }
+      const parts = [];
+      res.on('data', (d) => parts.push(d));
+      res.on('end', () => { clearTimeout(timer); resolve(Buffer.concat(parts).toString('utf8')); });
+      res.on('error', (e) => { clearTimeout(timer); reject(e); });
+    });
+    req.on('error', (e) => { clearTimeout(timer); reject(e); });
+    req.end();
+  });
+}
+
+// download to file, checking size and sha512; progress as 0–100
+function download(url, file, want, progress) {
+  return new Promise((resolve, reject) => {
+    const part = file + '.part';
+    const out = fs.createWriteStream(part);
+    const hash = crypto.createHash('sha512');
+    const req = net.request({ url, redirect: 'follow' });
+    let got = 0, idle = null, finished = false;
+    const fail = (e) => {
+      if (finished) return; finished = true; clearTimeout(idle);
+      try { req.abort(); } catch {}
+      out.destroy(); rmrf(part); reject(e);
+    };
+    const stall = () => { clearTimeout(idle); idle = setTimeout(() => fail(new Error('ETIMEDOUT')), 60000); };
+    out.on('error', fail);
+    req.on('response', (res) => {
+      if (res.statusCode !== 200) { res.on('data', () => {}); fail(new Error(`HTTP ${res.statusCode}`)); return; }
+      stall();
+      res.on('data', (d) => {
+        if (finished) return;
+        got += d.length; hash.update(d); stall();
+        if (!out.write(d)) { res.pause(); out.once('drain', () => res.resume()); }
+        progress(Math.min(99, Math.floor(got * 100 / want.size)));
+      });
+      res.on('end', () => {
+        if (finished) return;
+        clearTimeout(idle);
+        out.end(() => {
+          if (finished) return; finished = true;
+          if (got !== want.size) { rmrf(part); return reject(new Error('the download was incomplete')); }
+          if (hash.digest('base64') !== want.sha512) { rmrf(part); return reject(new Error('the download was damaged (checksum)')); }
+          try { fs.renameSync(part, file); } catch (e) { rmrf(part); return reject(e); }
+          resolve();
+        });
+      });
+      res.on('error', fail);
+    });
+    req.on('error', fail);
+    req.end();
+  });
+}
+
+// is the app in the work folder version v of this app, complete and with a valid signature?
+let myId = null;
+async function stagedOk(appPath, v) {
+  try {
+    if (!fs.existsSync(path.join(appPath, 'Contents', 'Info.plist'))) return false;
+    if (!myId) myId = await plistValue(macBundle(), 'CFBundleIdentifier');
+    if (await plistValue(appPath, 'CFBundleShortVersionString') !== v) return false;
+    if (await plistValue(appPath, 'CFBundleIdentifier') !== myId) return false;
+    await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', appPath]);
+    return true;
+  } catch { return false; }
+}
+
+// open the .dmg hidden from the Finder (macOS 26+ calls hdiutil's attach "deprecated" and suggests diskutil image,
+// which older macOS doesn't have: try both)
+async function attachDmg(dmg, mnt) {
+  try { await run('/usr/bin/hdiutil', ['attach', dmg, '-nobrowse', '-noautoopen', '-readonly', '-noverify', '-mountpoint', mnt]); }
+  catch (e) {
+    try { await run('/usr/sbin/diskutil', ['image', 'attach', '--readOnly', '--nobrowse', '--mountPoint', mnt, dmg]); }
+    catch { throw e; }
+  }
+}
+async function detachDmg(mnt) {
+  try { await run('/usr/bin/hdiutil', ['detach', mnt, '-force'], 60000); }
+  catch { await run('/usr/sbin/diskutil', ['eject', 'force', mnt], 60000).catch(() => {}); }
+}
+
+// download the .dmg of version v and copy the app out of it into the work folder
+async function macPrepare(v, file) {
+  fs.mkdirSync(STAGE, { recursive: true });
+  if (await stagedOk(NEW_APP, v)) return;          // downloaded before (the app was not quit since)
+  rmrf(NEW_APP);
+  const dmg = path.join(STAGE, file.url);
+  await download(`${BASE}/releases/download/v${v}/${encodeURIComponent(file.url)}`, dmg, file,
+    (p) => { if (p !== state.percent) set({ percent: p }); });
+  const mnt = fs.mkdtempSync(path.join(STAGE, 'mnt-'));
+  try {
+    await attachDmg(dmg, mnt);
+    try {
+      const src = fs.readdirSync(mnt).find(n => /\.app$/i.test(n));
+      if (!src) throw new Error('no app in the download');
+      await run('/usr/bin/ditto', [path.join(mnt, src), NEW_APP], 600000);
+    } finally { await detachDmg(mnt); }
+  } finally { rmrf(mnt); rmrf(dmg); }
+  await run('/usr/bin/xattr', ['-dr', 'com.apple.quarantine', NEW_APP], 60000).catch(() => {});
+  if (!(await stagedOk(NEW_APP, v))) { rmrf(NEW_APP); throw new Error('the downloaded app did not pass the check'); }
+}
+
+async function macCheck() {
+  set({ status: 'checking', error: null, failed: null });
+  const cur = app.getVersion();
+  let yml = null;
+  try { yml = parseMacYml(await getText(`${BASE}/releases/latest/download/latest-mac.yml`)); }
+  catch (e) { if (!/HTTP 404/.test(e.message)) throw e; }
+  if (!yml || !yml.version) {
+    // a release without latest-mac.yml (made before 1.5.14, or its Mac build is not finished): only say it is out
+    const v = await latestVersion();
+    return set(newer(v, cur) ? { status: 'available', version: v } : { status: 'none', version: v });
+  }
+  if (!newer(yml.version, cur)) return set({ status: 'none', version: yml.version });
+  const file = pickDmg(yml.files);
+  if (!file) return set({ status: 'available', version: yml.version });
+  set({ status: 'downloading', version: yml.version, percent: 0 });
+  try { await macPrepare(yml.version, file); }
+  catch (e) { e.failed = 'download'; throw e; }
+  staged = { version: yml.version, app: NEW_APP };
+  set({ status: 'ready', version: yml.version, percent: 100 });
+}
+
+// When the app quits with a new version waiting: a script (not part of the app, so it can replace it) waits until
+// this process has ended, moves the old app away, puts the new one in its place and, after "Restart and update",
+// starts it. If anything goes wrong it puts the old app back and leaves a note ("failed") for the next start.
+const INSTALL_SH = `#!/bin/sh
+PID="$1"; TARGET="$2"; NEW="$3"; RELAUNCH="$4"; STAGE="$5"
+LOG="$STAGE/install.log"; OLD="$STAGE/old.app"
+say() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >>"$LOG"; }
+fail() { echo "$*" >"$STAGE/failed"; say "not installed: $*"; }
+say "waiting for the app to quit (pid $PID): $TARGET"
+n=0
+while kill -0 "$PID" 2>/dev/null; do
+  n=$((n+1)); if [ $n -gt 600 ]; then fail "the app did not quit"; exit 1; fi
+  sleep 0.2
+done
+rm -rf "$OLD"
+if mv "$TARGET" "$OLD" 2>>"$LOG"; then
+  if mv "$NEW" "$TARGET" 2>>"$LOG"; then
+    rm -f "$STAGE/failed"; say "installed"
+    rm -rf "$OLD"
+  else
+    mv "$OLD" "$TARGET" 2>>"$LOG"; fail "the new version could not be put in place"
+  fi
+else
+  fail "macOS did not let the app replace itself; allow BK Audio Player in System Settings › Privacy & Security › App Management"
+fi
+xattr -dr com.apple.quarantine "$TARGET" 2>/dev/null
+if [ "$RELAUNCH" = 1 ]; then open -n "$TARGET" || say "could not start the app again"; fi
+exit 0
+`;
+let installStarted = false;
+function macInstallOnQuit() {
+  if (installStarted || !staged || !macCan() || !fs.existsSync(staged.app)) return;
+  installStarted = true;
+  try {
+    const sh = path.join(STAGE, 'install.sh');
+    fs.writeFileSync(sh, INSTALL_SH);
+    const log = path.join(STAGE, 'install.log');
+    try { if (fs.statSync(log).size > 200000) fs.unlinkSync(log); } catch {}
+    spawn('/bin/sh', [sh, String(process.pid), macBundle(), staged.app, relaunch ? '1' : '0', STAGE],
+      { detached: true, stdio: 'ignore' }).unref();
+  } catch (e) { console.error('update: could not start the install', e); }
+}
+
+// at the start: tidy up the work folder, and report an install that went wrong last time (this session then only
+// offers the download page; the next start tries again by itself)
+function macStart() {
+  if (!macMode().ok) return;
+  try {
+    const note = path.join(STAGE, 'failed');
+    if (fs.existsSync(note)) {
+      macFailed = fs.readFileSync(note, 'utf8').trim() || 'unknown problem';
+      rmrf(note);
+      set({ status: 'error', failed: 'install', error: macFailed });
+    }
+    if (!fs.existsSync(STAGE)) return;
+    for (const n of fs.readdirSync(STAGE)) {
+      const p = path.join(STAGE, n);
+      if (n.startsWith('mnt-')) detachDmg(p).then(() => rmrf(p));
+      else if (n === 'old.app' || n.endsWith('.part') || n.endsWith('.dmg')) rmrf(p);
+    }
+    // a new app left from before: keep it only if it is still newer than this one (checked again before use)
+    if (fs.existsSync(NEW_APP)) plistValue(NEW_APP, 'CFBundleShortVersionString')
+      .then((v) => { if (!newer(v, app.getVersion())) rmrf(NEW_APP); }, () => rmrf(NEW_APP));
+  } catch {}
+}
+
 let checking = null;
 function check() {
   if (!app.isPackaged) return Promise.resolve(info());
@@ -81,13 +344,14 @@ function check() {
   checking = (async () => {
     try {
       if (canInstall()) await nsisUpdater().checkForUpdates();
+      else if (macCan()) await macCheck();
       else {
-        set({ status: 'checking', error: null });
+        set({ status: 'checking', error: null, failed: null });
         const v = await latestVersion();
         set(newer(v, app.getVersion()) ? { status: 'available', version: v } : { status: 'none', version: v });
       }
     } catch (e) {
-      if (state.status !== 'ready') set({ status: 'error', error: shortError(e) });
+      if (state.status !== 'ready') set({ status: 'error', error: shortError(e), failed: e.failed || 'check' });
     } finally { checking = null; }
     return info();
   })();
@@ -101,16 +365,25 @@ function schedule(on) {
 }
 
 // sender(info) passes every change on to the window; on = automatic checks wanted
-function start(sender, on) { send = sender || send; schedule(on); }
+function start(sender, on) {
+  send = sender || send;
+  if (process.platform === 'darwin') { macStart(); app.on('quit', macInstallOnQuit); }
+  schedule(on);
+}
 
-// "Restart and update" (downloaded, Windows installed copy) or "Download" (opens the release page)
+// "Restart and update" (downloaded) or "Download" (opens the release page)
 function install() {
   if (state.status === 'ready' && canInstall() && updater) {
     setImmediate(() => updater.quitAndInstall(true, true));   // quiet install, then start the new version
+    return true;
+  }
+  if (state.status === 'ready' && staged && macCan()) {
+    relaunch = true;
+    setImmediate(() => app.quit());                          // the new version is put in place once the app has quit
     return true;
   }
   shell.openExternal(PAGE);
   return false;
 }
 
-module.exports = { start, schedule, check, install, info, newer, latestVersion, PAGE };
+module.exports = { start, schedule, check, install, info, newer, latestVersion, parseMacYml, pickDmg, PAGE };

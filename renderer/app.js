@@ -2705,17 +2705,20 @@ $('#textBigger').onclick = () => stepText(1);
 
 
 // ================= NEW VERSIONS (updater.js) =================
-// Windows installed copy: downloaded in the background → "Update to X" in the top bar restarts and installs.
-// Portable copy and Mac: "X available" opens the download page.
+// Windows installed copy and Mac: downloaded in the background → "Update to X" in the top bar restarts and installs.
+// Portable copy (and a Mac copy that can't replace itself): "X available" opens the download page.
 let upd = null;
+const updWhen = () => isMac ? 'when you quit the app' : 'when you close the app';
 function updText(s) {
   switch (s.status) {
     case 'checking': return 'checking…';
     case 'none': return '— the newest version';
     case 'downloading': return `— downloading ${s.version}${s.percent ? ` (${s.percent}%)` : ''}…`;
-    case 'ready': return `— ${s.version} is downloaded; it installs when you close the app`;
+    case 'ready': return `— ${s.version} is downloaded; it installs ${updWhen()}`;
     case 'available': return `— ${s.version} is available`;
-    case 'error': return `— could not check (${s.error})`;
+    case 'error': return s.failed === 'install' ? `— the new version could not be installed (${s.error})`
+      : s.failed === 'download' ? `— could not download ${s.version || 'the new version'} (${s.error})`
+      : `— could not check (${s.error})`;
     default: return '';
   }
 }
@@ -2731,10 +2734,10 @@ function showUpdate(s) {
   pill.hidden = !offer;
   pill.textContent = s.status === 'ready' ? `Update to ${s.version}` : `${s.version} available`;
   pill.title = s.status === 'ready'
-    ? `BK Audio Player ${s.version} is downloaded. Click to restart and update now, or it installs when you close the app.`
+    ? `BK Audio Player ${s.version} is downloaded. Click to restart and update now, or it installs ${updWhen()}.`
     : `BK Audio Player ${s.version} is out. Click to open the download page.`;
   if (offer && (!prev || prev.status !== s.status || prev.version !== s.version))
-    toast(s.status === 'ready' ? `BK Audio Player ${s.version} is ready: it installs when you close the app` : `BK Audio Player ${s.version} is available`);
+    toast(s.status === 'ready' ? `BK Audio Player ${s.version} is ready: it installs ${updWhen()}` : `BK Audio Player ${s.version} is available`);
 }
 async function updateGo() {
   if (!upd) return;
@@ -2751,8 +2754,10 @@ async function updateGo() {
   if (!s) return;
   $('#autoUpdate').checked = s.on;
   $('#updateNote').textContent = !s.supported ? 'Available in the installed app.'
-    : s.mode === 'install' ? 'New versions download in the background and are installed when you close the app (or click “Restart and update”).'
-    : isMac ? 'The app tells you when a new version is out and opens its download page (macOS lets only apps with a paid Apple signature update themselves).'
+    : s.mode === 'install' ? `New versions download in the background and are installed ${updWhen()} (or click “Restart and update”).`
+    : isMac && s.reason === 'failed' ? `The last new version could not be put in place (${s.lastFailure}). Until the app is opened again it opens the download page for new versions; then it tries again by itself.`
+    : isMac && s.reason === 'move' ? 'To get new versions by itself, drag BK Audio Player into the Applications folder and open it from there. Until then the app tells you when a new version is out and opens its download page.'
+    : isMac ? 'This Mac user may not change the app where it is installed, so the app tells you when a new version is out and opens its download page.'
     : 'This portable copy can’t update itself: the app tells you when a new version is out and opens its download page.';
   $('#autoUpdate').disabled = $('#updateCheckBtn').disabled = !s.supported;
   showUpdate(s);

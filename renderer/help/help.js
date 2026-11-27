@@ -476,7 +476,8 @@ window.HELP_TOPICS = [
 <ul>
 <li>The player checks for new versions by itself (Settings › Updates › <span class="ui">Check for new versions automatically</span>; <span class="ui">Check now</span> to check at once).</li>
 <li><b>Windows (installed)</b> — a new version downloads by itself and is installed when you close the player. Or click <span class="ui">Restart and update</span> in the top bar: it restarts at once and carries on with the song that was playing.</li>
-<li><b>Mac and the portable version</b> — the button in the top bar opens the download page.</li>
+<li><b>Mac</b> — the same: a new version downloads by itself and is installed when you quit the player (BK Audio Player › Quit), or at once with <span class="ui">Restart and update</span>. The player must be in the Applications folder and opened from there; started straight from the .dmg or the Downloads folder, the button opens the download page instead.</li>
+<li><b>Portable version</b> — the button in the top bar opens the download page.</li>
 <li>Your library, queue, playlists and settings are kept.</li>
 </ul>` },
 

@@ -157,6 +157,8 @@
   function onState(s) {
     const prev = st;
     st = s || {}; stAt = performance.now();
+    // pre-listen turned on / off on the player: its tab, menu entry, bar and sound card row follow
+    if ((st.cueOn === false) !== (prev.cueOn === false)) { document.body.classList.toggle('cue-off', st.cueOn === false); buildNav(); }
     renderNow();
     renderCue();
     renderTimer();
@@ -250,7 +252,7 @@
   // ---------------- navigation ----------------
   let view = 'now';
   const wide = () => matchMedia('(min-width: 740px)').matches;
-  const enabled = () => SECTIONS.filter(([id]) => id === 'now' || prefs.sections[id]);
+  const enabled = () => SECTIONS.filter(([id]) => id === 'now' || (prefs.sections[id] && !(id === 'cue' && st.cueOn === false)));
   const comboNow = () => view === 'now' && !wide() && !!prefs.combo;     // portrait Now screen with the queue on it
   const queueShown = () => view === 'queue' || comboNow();
   // compact player: with the queue on the same screen, or a short landscape screen (phone held sideways);
@@ -377,7 +379,7 @@
       { label: 'Play now', icon: 'play', run: () => where === 'queue' ? q('playAt', { id: t.id }, true) : q('add', { paths: [path], how: 'play' }) },
       { label: 'Play next', icon: 'playNext', run: () => where === 'queue' ? q('nextAt', { id: t.id }) : q('add', { paths: [path], how: 'next' }) },
       where !== 'queue' && { label: 'Add to the queue', icon: 'plus', run: () => q('add', { paths: [path], how: 'add' }) },
-      prefs.sections.cue && { label: 'Pre-listen', icon: 'cue', run: async () => { const r = await q('cue', where === 'queue' ? { act: 'start', id: t.id } : { act: 'start', path }); if (r.ok) show('cue'); } },
+      prefs.sections.cue && st.cueOn !== false && { label: 'Pre-listen', icon: 'cue', run: async () => { const r = await q('cue', where === 'queue' ? { act: 'start', id: t.id } : { act: 'start', path }); if (r.ok) show('cue'); } },
     ];
     const queueOnly = where === 'queue' ? [
       { label: 'Move up', icon: 'up', run: () => q('moveAt', { id: t.id, to: 'up' }, true) },

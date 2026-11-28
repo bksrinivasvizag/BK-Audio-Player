@@ -265,7 +265,8 @@
           <select id="outputSelect2" title="Sound card that plays the music"></select>
           <button id="testOutBtn" title="Play a short beep on this sound card">Test</button>
         </div>
-        <div class="set-row">Pre-listen (headphones)
+        <label class="set-row check"><input type="checkbox" id="cueOnChk" checked> Pre-listen — hear a song on a second sound card (headphones) before it plays</label>
+        <div class="set-row cue-only">Pre-listen (headphones)
           <select id="cueSelect" title="Second sound card used to preview songs"></select>
           <button id="testCueBtn" title="Play a short beep on this sound card">Test</button>
         </div>
@@ -360,7 +361,7 @@
         <label class="set-row check"><input type="checkbox" id="remoteLan"> Allow phones and tablets on the same Wi-Fi</label>
         <div id="remoteInfo" class="remote-info" hidden>
           <div class="set-row rq-key-row" id="remoteKeyView">Remote key: <b id="remoteKey" class="rkey"></b>
-            <button id="remoteKeyEdit" class="link-btn" title="Type your own key">change</button> <button id="remoteNewKey" class="link-btn">new random key</button></div>
+            <span class="rq-key-btns"><button id="remoteKeyEdit" title="Type a key of your own (4 to 20 letters or numbers)">Type my own key</button><button id="remoteNewKey" title="Make a random key">New random key</button></span></div>
           <div class="set-row rq-key-row" id="remoteKeyEditRow" hidden>Remote key:
             <input id="remoteKeyInput" class="rq-key" maxlength="20" spellcheck="false" autocomplete="off">
             <button id="remoteKeySave" class="primary">Save</button> <button id="remoteKeyCancel">Cancel</button></div>
@@ -373,6 +374,15 @@
         <div class="set-row">Version&nbsp;<b id="appVersion"></b>&nbsp;<span id="updateStatus" class="update-status"></span>
           <button id="updateCheckBtn" class="link-btn">Check now</button><button id="updateGoBtn" class="link-btn" hidden></button></div>
         <div class="set-note" id="updateNote"></div>
+
+        <h4>Backup</h4>
+        <div class="set-note backup-note">One file with all your settings: the library folders, the queue, favourites, Recently / Most played, playlists, schedules (with their copied songs), the remote key and every option. Keep it on a pendrive, a NAS or a cloud drive. After Windows or macOS is installed again, or on a new computer: install BK Audio Player, click <b>Restore from backup file…</b>, and everything is back.</div>
+        <div class="set-row inline">
+          <button id="backupSaveBtn" class="primary" title="Save every setting in one file">Save backup file…</button>
+          <button id="backupRestoreBtn" title="Put every setting back from a backup file (the app restarts)">Restore from backup file…</button>
+        </div>
+        <div class="set-note backup-note" id="backupNote"></div>
+        <div class="set-note backup-note">The songs themselves are not in the file — keep them on another drive or a NAS.</div>
 
         <h4>Keyboard shortcuts</h4>
         <table class="keys">
@@ -398,8 +408,8 @@
           <tr><td><span class="mod">Ctrl</span> + click / Shift + click</td><td>Select several songs (one more / a range)</td></tr>
           <tr><td><span class="mod">Ctrl</span> + A</td><td>Select every song in the list you last clicked</td></tr>
           <tr><td>Shift + K</td><td>Clear at end on / off</td></tr>
-          <tr><td>P / Shift + P</td><td>Pre-listen: play-pause / stop (back to the start)</td></tr>
-          <tr><td>N</td><td>Pre-listen the next song in the queue</td></tr>
+          <tr class="cue-only"><td>P / Shift + P</td><td>Pre-listen: play-pause / stop (back to the start)</td></tr>
+          <tr class="cue-only"><td>N</td><td>Pre-listen the next song in the queue</td></tr>
           <tr><td><span class="mod">Ctrl</span> + <span class="alt">Alt</span> + <span class="shift">Shift</span> + Space / ← / → / ↑ / ↓</td><td>Global: play-pause / prev / next / volume</td></tr>
           <tr><td>Media keys</td><td>Play-pause / previous / next</td></tr>
         </table>

@@ -2,7 +2,8 @@
 //   Stream Deck (or any app) on this PC:  http://127.0.0.1:PORT/api/next?k=KEY
 //   Phone / tablet on the same Wi-Fi:     http://PC-ADDRESS:PORT/?k=KEY  (when "allow Wi-Fi" is on)
 // Simple commands (Stream Deck): playpause play pause next prev stop fade volup voldown mute shuffle loop stopeach
-//                                volume?v=0-100   seek?s=SECONDS
+//                                volume?v=0-100   seek?s=SECONDS   jump?s=±SECONDS (e.g. -10 = 10 seconds back)
+// The phone page also opens at /phone/ (the address the Companion module's QR code buttons use)
 // Full remote (the phone / tablet page in remote-ui/):
 //   /api/events  live updates (Server-Sent Events: the player pushes its state, the page reconnects by itself)
 //   /api/q/NAME  requests answered by the player (queue, search, folders, playlists, sound cards, actions…)
@@ -11,7 +12,7 @@ const os = require('os');
 const fs = require('fs');
 const path = require('path');
 
-const COMMANDS = ['playpause', 'play', 'pause', 'next', 'prev', 'stop', 'fade', 'volup', 'voldown', 'mute', 'shuffle', 'loop', 'stopeach', 'volume', 'seek'];
+const COMMANDS = ['playpause', 'play', 'pause', 'next', 'prev', 'stop', 'fade', 'volup', 'voldown', 'mute', 'shuffle', 'loop', 'stopeach', 'volume', 'seek', 'jump'];
 const UI = path.join(__dirname, 'remote-ui');
 const FILES = {             // the page's own files (no secrets in them: served without the key)
   '/app.js': [path.join(UI, 'app.js'), 'text/javascript; charset=utf-8'],
@@ -109,7 +110,7 @@ function handle(req, res, opts, sendCommand) {
   if (file) { try { return send(res, 200, fs.readFileSync(file[0]), file[1]); } catch { return send(res, 404, ''); } }
   // the page itself has no secrets: it takes the key from the link, or the one this phone remembered;
   // everything it asks (/api/…) still needs the key
-  if (url.pathname === '/' || url.pathname === '/remote') {
+  if (url.pathname === '/' || url.pathname === '/remote' || url.pathname === '/phone' || url.pathname === '/phone/') {
     try { return send(res, 200, fs.readFileSync(path.join(UI, 'index.html')), 'text/html; charset=utf-8'); } catch { return send(res, 500, 'remote page missing', 'text/plain'); }
   }
   const key = url.searchParams.get('k') || req.headers['x-key'];
@@ -140,7 +141,7 @@ function handle(req, res, opts, sendCommand) {
   }
   const m = url.pathname.match(/^\/api\/([a-z]+)$/);
   if (m && COMMANDS.includes(m[1])) {
-    const arg = m[1] === 'volume' ? Number(url.searchParams.get('v')) : m[1] === 'seek' ? Number(url.searchParams.get('s')) : undefined;
+    const arg = m[1] === 'volume' ? Number(url.searchParams.get('v')) : m[1] === 'seek' || m[1] === 'jump' ? Number(url.searchParams.get('s')) : undefined;
     sendCommand(m[1], arg);
     return send(res, 200, { ok: true, command: m[1] });
   }

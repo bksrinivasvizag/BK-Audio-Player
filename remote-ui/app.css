@@ -249,6 +249,8 @@ body.compact-player .volrow { margin-top: 8px; }
 body.compact-player .field.inline { margin-top: 6px; }
 body.compact-player .next { margin-top: 6px; }
 body.compact-player .cue-mini { margin-top: 8px; padding: 8px 10px; }
+/* pre-listen turned off on the player (Settings › Sound output) */
+body.cue-off .cue-field, body.cue-off #cueMini { display: none !important; }
 
 /* ---- icons only (default); Customize → "Show button names" adds the words */
 .chips.ctl .chip svg { width: 1.45em; height: 1.45em; }

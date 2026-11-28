@@ -96,6 +96,11 @@ contextBridge.exposeInMainWorld('api', {
     install: () => ipcRenderer.invoke('update:install'),
     onState: (cb) => ipcRenderer.on('update:state', (_e, s) => cb(s)),
   },
+  backup: {                  // Settings › Backup: every setting in one file, and putting it back
+    info: () => ipcRenderer.invoke('backup:info'),
+    save: () => ipcRenderer.invoke('backup:save'),
+    restore: () => ipcRenderer.invoke('backup:restore'),
+  },
   getShellMenu: () => ipcRenderer.invoke('shellmenu:get'),
   setShellMenu: (on) => ipcRenderer.invoke('shellmenu:set', on),
 });

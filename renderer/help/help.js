@@ -95,10 +95,11 @@ window.HELP_TOPICS = [
 <h5>What is where</h5>
 <ul>
 <li><b>Theme</b>, <b>Display</b> (sizes) and <b>Show / hide</b> — how the player looks. See <a data-topic="look">Themes, sizes and what is shown</a>.</li>
-<li><b>Sound output</b> — the sound card and the pre-listen card. See <a data-topic="cards">Sound cards</a>.</li>
+<li><b>Sound output</b> — the sound card, and pre-listen on / off with its card. See <a data-topic="cards">Sound cards</a>.</li>
 <li><b>Playback</b> — starting with Windows, carrying on playing, global shortcuts, the File Explorer menu, fade-out length, long tracks, times around the progress bar.</li>
 <li><b>Extra features</b> — between songs, even loudness, the mini player.</li>
 <li><b>YouTube</b>, <b>Scheduler</b>, <b>Remote control</b> (phone and Stream Deck), <b>Updates</b> and <b>Keyboard shortcuts</b>.</li>
+<li><b>Backup</b> — every setting in one file, and putting it back after a reinstall. See <a data-topic="backup">Backup</a>.</li>
 </ul>` },
 
 // ---------------------------------------------------------------- Queue and playing
@@ -202,13 +203,13 @@ window.HELP_TOPICS = [
 <li><span class="ui">Test</span> plays a short beep on that card — an easy way to check which speakers it is.</li>
 <li>If the chosen card is unplugged or switched off, the music plays on the system’s default card for the time being, and moves back by itself when the card is there again.</li>
 <li>The <span class="ui">↻</span> button beside the list reads the cards again (after plugging one in).</li>
-<li>The second card, <span class="ui">Pre-listen (headphones)</span>, is for <a data-topic="prelisten">pre-listening</a>.</li>
+<li>The second card, <span class="ui">Pre-listen (headphones)</span>, is for <a data-topic="prelisten">pre-listening</a>. No second card? Untick <span class="ui">Pre-listen</span> above it: every pre-listen button is hidden.</li>
 </ul>
 <div class="tip">On a Mac, if it asks to use the microphone when a song starts: the app never records. Choose an output-only device (the Mac’s speakers or HDMI) and the question goes away.</div>` },
 
 { id: 'prelisten', group: 'Queue and playing', title: 'Pre-listen on headphones (second sound card)',
   summary: 'Listen to a song on headphones while the music plays on the speakers.',
-  words: 'pre-listen prelisten preview cue headphones second sound card check listen before dj next',
+  words: 'pre-listen prelisten preview cue headphones second sound card check listen before dj next turn off hide no second card',
   see: ['cards', 'queue'],
   body: `
 <p>Pre-listen plays a song on a <b>second sound card</b> (for example headphones), so you can check it while the music goes on for everyone.</p>
@@ -223,7 +224,8 @@ window.HELP_TOPICS = [
 <li><span class="ui">+</span> adds the song to the queue; <span class="ui">Play in main</span> plays it in the main player from where the pre-listen is; <span class="ui">×</span> closes the bar.</li>
 <li>Pre-listen never moves to another card by itself (that could be the speakers everybody hears). If its card is unplugged, the player asks you to choose another.</li>
 <li>A red outline means pre-listen uses the same card as the music.</li>
-</ul>` },
+</ul>
+<div class="tip">No second sound card? Untick <span class="ui">Pre-listen</span> in Settings › Sound output: its buttons, menu entries, keys and bar are hidden — on the phone and tablet too. Tick it again to bring them back.</div>` },
 
 { id: 'playlists', group: 'Queue and playing', title: 'Playlists: save and load',
   summary: 'Save the queue as a playlist, load it later, or add songs to a playlist.',
@@ -367,7 +369,7 @@ window.HELP_TOPICS = [
 <span class="cap">The buttons at the bottom switch between the player, the queue, the library, playlists and more. Here the library: search, folders, favourites, recent and most played.</span>
 <ul>
 <li><b>Customize</b> (⚙ on the phone) — which parts and buttons show (<i>Simple</i> or <i>Everything</i>), the layout (player at the bottom or on top; on a tablet on the right or the left), icons only or names, dark or light, text size.</li>
-<li>The <b>remote key</b> keeps others out. <span class="ui">change</span> lets you type your own (4–20 letters or numbers); <span class="ui">new random key</span> makes one. Old links stop working — scan the new QR code.</li>
+<li>The <b>remote key</b> keeps others out. <span class="ui">Type my own key</span> lets you type your own (4–20 letters or numbers); <span class="ui">New random key</span> makes one. Old links stop working — scan the new QR code.</li>
 <li>The phone remembers the key, so the page also opens later without it.</li>
 </ul>
 <img src="help/tablet.webp" alt="The remote on a tablet">
@@ -375,15 +377,17 @@ window.HELP_TOPICS = [
 
 { id: 'streamdeck', group: 'Phone, tablet and Stream Deck', title: 'Stream Deck and other controllers',
   summary: 'Control the player with web commands — Stream Deck, Companion, macros.',
-  words: 'stream deck elgato companion bitfocus button buttons controller http url web request api command commands macro automation',
+  words: 'stream deck elgato companion bitfocus module button buttons controller http url web request api command commands macro automation jump back forward seconds live feedback qr code',
   see: ['phone', 'start'],
   body: `
 <ol>
 <li>Settings › Remote control: tick <span class="ui">Turn on remote control</span>.</li>
 <li>In the Stream Deck use a <b>web request</b> (website / HTTP) action with the address shown there, for example <b>http://127.0.0.1:8765/api/next?k=KEY</b> (your port and key are shown in Settings).</li>
 </ol>
-<p>Replace <b>next</b> with: <b>playpause</b>, <b>play</b>, <b>pause</b>, <b>prev</b>, <b>stop</b>, <b>fade</b>, <b>volup</b>, <b>voldown</b>, <b>mute</b>, <b>shuffle</b>, <b>loop</b>, <b>stopeach</b> — or <b>volume?v=50</b> (0–100) and <b>seek?s=30</b> (seconds).</p>
+<p>Replace <b>next</b> with: <b>playpause</b>, <b>play</b>, <b>pause</b>, <b>prev</b>, <b>stop</b>, <b>fade</b>, <b>volup</b>, <b>voldown</b>, <b>mute</b>, <b>shuffle</b>, <b>loop</b>, <b>stopeach</b> — or <b>volume?v=50</b> (0–100), <b>seek?s=30</b> (go to 30 seconds) and <b>jump?s=-10</b> (10 seconds back; <b>jump?s=10</b> forward).</p>
 <p>From another computer, use this computer’s address instead of 127.0.0.1 (with <span class="ui">Allow phones and tablets on the same Wi-Fi</span> ticked).</p>
+<h5>Bitfocus Companion: live buttons</h5>
+<p>With the <b>BK Audio Player</b> module in Companion the buttons light up by themselves (playing, loop, shuffle, mute, sleep timer, pre-listen, favourite…) and can show the title and the time left. Add a BK Audio Player connection with this computer’s address (127.0.0.1 when Companion runs on this computer), port <b>8765</b> and the remote key. Its QR code buttons open the phone remote — tick <span class="ui">Allow phones and tablets on the same Wi-Fi</span> for those.</p>
 <div class="tip">Without any controller: <a data-topic="start">global shortcuts</a> and the keyboard’s media keys also work while the player is in the background.</div>` },
 
 // ---------------------------------------------------------------- Look and comfort
@@ -480,6 +484,23 @@ window.HELP_TOPICS = [
 <li><b>Portable version</b> — the button in the top bar opens the download page.</li>
 <li>Your library, queue, playlists and settings are kept.</li>
 </ul>` },
+
+{ id: 'backup', group: 'Look and comfort', title: 'Backup: all settings in one file (new computer, reinstall)',
+  summary: 'Save every setting in one file; after a reinstall or on a new computer, restore it in one go.',
+  words: 'backup back up restore reinstall format formatted new computer new pc new mac move transfer copy settings save file keep safe lost crash windows macos pendrive',
+  see: ['updates', 'playlists', 'scheduler'],
+  body: `
+<p>In Settings › <b>Backup</b>:</p>
+<img src="help/settings-backup.webp" alt="Settings, Backup">
+<ul>
+<li><span class="ui">Save backup file…</span> — saves one file (<i>BK Audio Player backup 2026-11-28.bkbackup</i>) with: the library folders, the queue, favourites, Recently / Most played, playlists, schedules with their copied songs, the remote key, sound cards and every other option. Keep it on a pendrive, a NAS or a cloud drive — not only on this computer.</li>
+<li><span class="ui">Restore from backup file…</span> — after Windows or macOS is installed again, or on a new computer: install BK Audio Player, click it and choose the file. It shows what is in the backup and asks first; then everything is put back and the app starts again.</li>
+<li>The current settings are replaced, but a copy of them is kept (<i>config.before-restore.json</i> in the app’s settings folder).</li>
+<li>When the new computer’s user name is different, places inside your own folder follow it (for example <i>C:\\Users\\Old\\Music</i> → <i>C:\\Users\\New\\Music</i>). Folders on another drive or a NAS keep their names — connect them before restoring, or they show as missing in the library until they are back.</li>
+<li>Settings › Backup shows when the last backup was saved and where (<span class="ui">Show in Explorer</span> / <span class="ui">Show in Finder</span>).</li>
+</ul>
+<div class="warn">The songs themselves are not in the backup file — keep them on another drive or a NAS. Save a new backup after big changes (new folders, schedules or playlists).</div>
+<div class="tip">A backup made on Windows can be restored on a Mac (and the other way round), but the folder places differ there: add the library folders again.</div>` },
 
 // ---------------------------------------------------------------- Problems
 { id: 'trouble', group: 'Problems', title: 'Something doesn’t work — what to try',

@@ -1,6 +1,7 @@
 // BK Audio Player — Electron main process (Windows + macOS)
 const { app, BrowserWindow, ipcMain, dialog, shell, session, globalShortcut, screen, Menu, clipboard } = require('electron');
 const path = require('path');
+const os = require('os');
 const fs = require('fs');
 const fsp = fs.promises;
 const { pathToFileURL } = require('url');
@@ -20,6 +21,7 @@ const playlistDir = path.join(userDir, 'playlists');
 let win = null;
 let config = {};
 let saveTimer = null;
+let restoring = false;     // a backup is being put back (Settings › Backup): nothing may change the restored settings
 
 // ---------- config persistence ----------
 function loadConfig() {
@@ -248,7 +250,7 @@ function applyGlobalShortcuts(enabled) {
 
 // ---------- IPC ----------
 ipcMain.handle('config:get', () => config);
-ipcMain.on('config:set', (_e, partial) => { Object.assign(config, partial); saveConfigSoon(); });
+ipcMain.on('config:set', (_e, partial) => { if (restoring) return; Object.assign(config, partial); saveConfigSoon(); });
 
 ipcMain.handle('folders:pick', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Add music folders', properties: ['openDirectory', 'multiSelections'] });
@@ -443,7 +445,7 @@ function makeScheduler() {
   scheduler = new Scheduler({
     cfg: {
       get: (k, d) => (config[k] === undefined ? d : config[k]),
-      set: (o) => { Object.assign(config, o); saveConfigSoon(); },
+      set: (o) => { if (restoring) return; Object.assign(config, o); saveConfigSoon(); },
       saveNow: () => writeConfigNow(),
     },
     notify: (ev) => { if (win && !win.isDestroyed()) win.webContents.send('sched:event', ev); },
@@ -474,6 +476,59 @@ ipcMain.handle('yt:update', () => ytCall(async () => ({ version: await youtube.u
 const LOGIN_OPTS = process.platform === 'win32' ? { name: 'BK Audio Player' } : {};
 ipcMain.handle('login:get', () => app.getLoginItemSettings(LOGIN_OPTS).openAtLogin);
 ipcMain.handle('login:set', (_e, on) => { app.setLoginItemSettings({ ...LOGIN_OPTS, openAtLogin: !!on }); return true; });
+
+// ---------- backup: every setting in one file, put back in one go (Settings › Backup; see backup.js) ----------
+const backup = require('./backup');
+const backupCtx = () => ({
+  userDir, playlistDir, playlistFolder: userPlFolder(), schedFolder: scheduler.folder, music: app.getPath('music'), home: app.getPath('home'),
+  version: app.getVersion(), platform: process.platform, computer: os.hostname(),
+  openAtLogin: app.isPackaged ? app.getLoginItemSettings(LOGIN_OPTS).openAtLogin : undefined,
+});
+const dayStamp = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const backupDir = () => { const f = config.lastBackup && config.lastBackup.file; return f && fs.existsSync(path.dirname(f)) ? path.dirname(f) : app.getPath('documents'); };
+ipcMain.handle('backup:info', () => config.lastBackup || null);
+ipcMain.handle('backup:save', async (e) => {
+  const parent = BrowserWindow.fromWebContents(e.sender) || win;
+  const r = await dialog.showSaveDialog(parent, {
+    title: 'Save a backup of BK Audio Player', defaultPath: path.join(backupDir(), `BK Audio Player backup ${dayStamp()}.bkbackup`),
+    filters: [{ name: 'BK Audio Player backup', extensions: ['bkbackup'] }],
+  });
+  if (r.canceled || !r.filePath) return { canceled: true };
+  try {
+    const out = await backup.save(r.filePath, config, backupCtx());
+    config.lastBackup = { at: Date.now(), file: r.filePath, size: out.size }; saveConfigSoon();
+    return { ok: true, ...out, last: config.lastBackup };
+  } catch (err) { return { error: String((err && err.message) || err) }; }
+});
+ipcMain.handle('backup:restore', async (e) => {
+  const parent = BrowserWindow.fromWebContents(e.sender) || win;
+  const r = await dialog.showOpenDialog(parent, {
+    title: 'Restore BK Audio Player from a backup file', defaultPath: backupDir(), properties: ['openFile'],
+    filters: [{ name: 'BK Audio Player backup', extensions: ['bkbackup', 'zip'] }, { name: 'All files', extensions: ['*'] }],
+  });
+  if (r.canceled || !r.filePaths[0]) return { canceled: true };
+  const file = r.filePaths[0];
+  let info;
+  try { info = await backup.inspect(file); } catch (err) { return { error: String((err && err.message) || err) }; }
+  const ask = await dialog.showMessageBox(parent, {
+    type: 'question', buttons: ['Restore and restart', 'Cancel'], defaultId: 0, cancelId: 1, noLink: true,
+    message: 'Restore this backup?', detail: backup.describe(info, process.platform),
+  });
+  if (ask.response !== 0) return { canceled: true };
+  restoring = true;                        // from here on the window's own saving can't overwrite the restored settings
+  try {
+    const res = await backup.restore(file, config, backupCtx());
+    try { fs.copyFileSync(configFile, path.join(userDir, 'config.before-restore.json')); } catch {}
+    config = res.config;
+    writeConfigNow();
+    if (app.isPackaged && typeof res.openAtLogin === 'boolean') { try { app.setLoginItemSettings({ ...LOGIN_OPTS, openAtLogin: res.openAtLogin }); } catch {} }
+  } catch (err) { restoring = false; return { error: String((err && err.message) || err) }; }
+  setTimeout(() => {                       // start again with the restored settings
+    try { globalShortcut.unregisterAll(); remote.stop(); media.killAll(); } catch {}
+    app.relaunch(); app.exit(0);
+  }, 400);
+  return { ok: true };
+});
 
 // watch library folders so new / removed songs show up without a manual rescan
 const watchers = new Map();

@@ -442,6 +442,7 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 #app.hide-fmt .fmt,
 #app.hide-dur .q .dur,
 #app.hide-acts .row .acts,
+body.cue-off [data-act="cue"], body.cue-off #cueRow, body.cue-off .cue-only,   /* pre-listen turned off (Settings › Sound output) */
 #app.hide-cueBtn [data-act="cue"],
 #app.hide-queueTools .queue-pane .q-tools,
 #app.hide-queueMore #queueMoreBtn,
@@ -555,6 +556,10 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .dlg-body .ts-btn.big { font-size: calc(16px * var(--fs)); }
 .set-note { font-size: calc(11px * var(--fs)); color: var(--muted); margin: -4px 0 8px 26px; line-height: 1.5; }
 .set-note.warn { color: #e5534b; }
+/* Settings › Backup */
+.set-note.backup-note { margin: 2px 0 10px; font-size: calc(12px * var(--fs)); }
+#backupNote:empty { display: none; }
+#backupNote .link-btn { margin-left: 6px; }
 #cueCardModal .set-note { margin: 0 0 10px; }
 #cueCardModal .set-note.warn { font-size: calc(12px * var(--fs)); }
 #cueCardModal select { max-width: 280px; }
@@ -590,6 +595,9 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 .rq-key-row[hidden] { display: none; }
 .rq-key { width: 140px; font-family: var(--mono); font-size: calc(14px * var(--fs)); letter-spacing: .08em; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--accent); background: var(--input); color: var(--text); outline: none; }
 .dlg-body .rq-key-row button:not(.link-btn) { padding: 5px 12px; }
+/* two separate buttons beside the key (as links they read as one: "change new random key") */
+.rq-key-btns { display: inline-flex; gap: 8px; flex-wrap: wrap; margin-left: 6px; }
+.dlg-body .rq-key-btns button { border: 1px solid var(--border); }
 .remote-info .rq-key-note { margin: 0 0 8px; }
 .remote-info .rl.rq-title { margin-bottom: 0; }
 .rq-card { display: flex; gap: 12px; align-items: flex-start; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--input); margin: 6px 0 10px; }

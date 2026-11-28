@@ -87,7 +87,7 @@ const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = se
 let toastTimer, lastToast = '';
 // remote control: declared early because the queue and save() tell it about changes
 let remoteOn = false, remotePushTimer = null, remotePushAt = 0, lastRemoteJSON = '';
-const remoteVer = { queue: 0, devices: 0, playlists: 0 };   // the phone / tablet fetches a list again when its number changes
+const remoteVer = { queue: 0, devices: 0, playlists: 0, settings: 0 };   // the phone / tablet fetches a list again when its number changes (settings: Companion's QR code links)
 let devSig = '';
 // Scheduler (scheduler.js says when; this window plays): the run on the player's own card, songs alongside on another card
 let schedRun = null, schedN = 0, schedInternal = false, schedAlong = null;
@@ -134,6 +134,7 @@ const S = {
   show: {},             // key -> false when hidden in Settings > Show / hide
   uiZoom: 'auto',
   cueDeviceId: 'default', cueDeviceName: '', cueVolume: 80, cueSpeed: 1,
+  cueOn: true,           // pre-listen turned on (Settings › Sound output); off hides every pre-listen control
   layout: { leftPct: 38, leftPctStacked: 45, foldersPct: 45 },
   shuffleHistory: [],
   mediaFilter: 'all',    // song list: all | songs | videos
@@ -208,7 +209,7 @@ function saveNow() {
     loopMode: S.loopMode, shuffle: S.shuffle, volume: S.volume, muted: S.muted, theme: S.theme,
     outputDeviceId: S.outputDeviceId, outputDeviceName: S.outputDeviceName, fadeLen: S.fadeLen, expanded: [...S.expanded],
     favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed, timeMode: S.timeMode, textSize: S.textSize, stopEach: S.stopEach, transition: S.transition, leveling: S.leveling, miniMinimize: S.miniMinimize, miniBounds: S.miniBounds, show: S.show, uiZoom: S.uiZoom, settingsBounds: S.settingsBounds,
-    cueDeviceId: S.cueDeviceId, cueDeviceName: S.cueDeviceName, cueVolume: S.cueVolume, cueSpeed: S.cueSpeed, globalShortcuts: S.globalShortcuts, layout: S.layout,
+    cueDeviceId: S.cueDeviceId, cueDeviceName: S.cueDeviceName, cueVolume: S.cueVolume, cueSpeed: S.cueSpeed, cueOn: S.cueOn, globalShortcuts: S.globalShortcuts, layout: S.layout,
     mediaFilter: S.mediaFilter, ytInfo: S.ytInfo, ytAddLib: S.ytAddLib, ytMode: S.ytMode, ytWhere: S.ytWhere, ytQuality: S.ytQuality, ytBounds: S.ytBounds, clearEnd: S.clearEnd, removePlayed: S.removePlayed,
     resumeOnStart: S.resumeOnStart,                // "carry on playing" when the app opens again
     wasPlaying: inRun ? !!(schedRun && schedRun.wasPlaying) : !!(audio.getAttribute('src') && !audio.paused),
@@ -1558,6 +1559,7 @@ async function followSavedDevice(which) {
   }
   const label = S[kName] || 'the saved sound card';
   if (which === 'cue') {
+    if (!S.cueOn) { devMissing.cue = false; return; }   // pre-listen turned off: its card is not looked for
     if (!found) {                               // pre-listen card gone: stop, don't move to another card
       if (!devMissing.cue) {
         devMissing.cue = true;
@@ -1855,7 +1857,7 @@ document.addEventListener('keydown', (e) => {
     case 'f': case 'F': if (!mod && S.queue[S.current]) toggleFav(S.queue[S.current]); break;
     case 's': case 'S': if (!mod) { setShuffle(!S.shuffle); toast(S.shuffle ? 'Shuffle: on' : 'Shuffle: off'); } break;
     case 'p': case 'P': if (!mod && !e.altKey && cueKey(e.shiftKey)) e.preventDefault(); break;   // pre-listen play-pause / stop
-    case 'n': case 'N': if (!mod && !e.altKey && !e.shiftKey) { e.preventDefault(); prelistenNext(); } break;
+    case 'n': case 'N': if (!mod && !e.altKey && !e.shiftKey && S.cueOn) { e.preventDefault(); prelistenNext(); } break;
     case 'Backspace':   // the Mac ⌫ key (fn + ⌫ sends 'Delete')
       if (!isMac) break;
       // falls through
@@ -1882,7 +1884,7 @@ function runCommand(cmd, arg) {
     shuffle: () => setShuffle(!S.shuffle), loop: cycleLoop, stopeach: () => setStopEach(!S.stopEach, true),
     volume: () => { if (isFinite(arg)) { S.volume = clamp(Math.round(arg), 0, 100); S.muted = false; applyVolume(); save(); } },
     seek: () => { if (isFinite(arg) && audio.duration) audio.currentTime = clamp(arg, 0, audio.duration - 0.5); },
-    jump: () => { if (isFinite(arg) && audio.duration) audio.currentTime = clamp(audio.currentTime + +arg, 0, audio.duration - 0.5); },
+    jump: () => { if (isFinite(arg) && audio.duration && !isLive(S.queue[S.current])) audio.currentTime = clamp(audio.currentTime + +arg, 0, audio.duration - 0.5); },
   })[cmd]?.();
   pushRemoteState(true);
 }
@@ -2011,8 +2013,25 @@ function cueStart() {
   cue.defaultPlaybackRate = cue.playbackRate = S.cueSpeed;
   cue.play().catch(() => toast(`Can't pre-listen “${cueTrack.name}”`));
 }
+// Pre-listen on / off (Settings › Sound output). Off: the 🎧 buttons, the menu entries, the pre-listen bar, its
+// sound card and keys are hidden (on the phone / tablet too), and its sound card is no longer looked for.
+function setCueOn(on, notify) {
+  S.cueOn = !!on;
+  document.body.classList.toggle('cue-off', !S.cueOn);
+  $('#cueOnChk').checked = S.cueOn;
+  if (!S.cueOn) { if (cueTrack) stopCue(); closeCueCardAsk(); devMissing.cue = false; }
+  if (!notify) return;
+  toast(S.cueOn ? 'Pre-listen is on' : 'Pre-listen is off — its buttons are hidden');
+  if (S.cueOn) refreshDevices();                   // its sound card is looked for again
+  else showDeviceChoices();
+  remoteVer.devices++;
+  save();
+}
+$('#cueOnChk').addEventListener('change', (e) => setCueOn(e.target.checked, true));
+const cueOffMsg = 'Pre-listen is turned off — turn it on in Settings › Sound output';
 function prelisten(t) {
   if (!t) return;
+  if (!S.cueOn) { toast(cueOffMsg); return; }
   cueTrack = t;
   setSource(cue, t);
   cueStart();
@@ -2046,6 +2065,7 @@ function cueNextTrack() {
   return S.queue[from + 1] || null;
 }
 function prelistenNext() {
+  if (!S.cueOn) { toast(cueOffMsg); return; }
   const t = cueNextTrack();
   if (!t) { toast(S.queue.length ? 'No next song in the queue to pre-listen' : 'The queue is empty'); return; }
   prelisten(t);
@@ -2197,7 +2217,7 @@ qList.addEventListener('contextmenu', (e) => {
     { label: 'Move to top', icon: 'top', disabled: i === 0, action: () => moveInQueue(i, 0) },
     { label: 'Move to bottom', icon: 'bottom', disabled: i === S.queue.length - 1, action: () => moveInQueue(i, S.queue.length) },
     '-',
-    { label: 'Pre-listen', icon: 'headphones', action: () => prelisten(t) },
+    S.cueOn && { label: 'Pre-listen', icon: 'headphones', action: () => prelisten(t) },
     favItem(t),
     playlistItem([t]),
     ...mediaMenu(t),
@@ -2233,7 +2253,7 @@ $('#resultsList').addEventListener('contextmenu', (e) => {
     { label: 'Play next', icon: 'playNext', action: () => playNextTrack(t) },
     { label: 'Add to queue', icon: 'plus', action: () => addToQueue([t]) },
     '-',
-    { label: 'Pre-listen', icon: 'headphones', action: () => prelisten(t) },
+    S.cueOn && { label: 'Pre-listen', icon: 'headphones', action: () => prelisten(t) },
     favItem(t),
     playlistItem([t]),
     ...mediaMenu(t),
@@ -2337,7 +2357,7 @@ const isShown = (k) => S.show[k] !== false;
 function buildShowChecks() {
   $('#showChecks').innerHTML = SHOW_ITEMS.map(([group, items]) =>
     `<div class="show-group">${group}</div>` +
-    items.map(([k, label]) => `<label><input type="checkbox" data-show="${k}" ${isShown(k) ? 'checked' : ''}> ${esc(label)}</label>`).join('')).join('');
+    items.map(([k, label]) => `<label${k === 'cueBtn' ? ' class="cue-only"' : ''}><input type="checkbox" data-show="${k}" ${isShown(k) ? 'checked' : ''}> ${esc(label)}</label>`).join('')).join('');
 }
 function applyShow() {
   const app = $('#app');
@@ -2518,7 +2538,7 @@ function openSetSec(name) {
   if (opened) setTimeout(() => opened.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30);
 }
 function openSettings(section = null) {
-  refreshDevices(); refreshYtSettings(); loadSchedSettings();
+  refreshDevices(); refreshYtSettings(); loadSchedSettings(); loadBackupNote();
   if (settingsWin && !settingsWin.closed) { if (section) openSetSec(section); settingsWin.focus(); return; }
   openSetSec(section);                 // opens with every section folded (or the one asked for)
   const b = S.settingsBounds || {};
@@ -2793,14 +2813,15 @@ $('#stopEachBtn').onclick = () => setStopEach(!S.stopEach, true);
 $('#stopEachSet').addEventListener('change', (e) => setStopEach(e.target.checked, true));
 
 // ================= BETWEEN SONGS: GAP OR SMOOTH FADE =================
-let gapTimer = null, gapTick = null, autoStarted = false;
+let gapTimer = null, gapTick = null, autoStarted = false, gapUntil = 0;
 function clearGap() {
-  clearTimeout(gapTimer); clearInterval(gapTick); gapTimer = gapTick = null;
+  clearTimeout(gapTimer); clearInterval(gapTick); gapTimer = gapTick = null; gapUntil = 0;
   $('#gapNote').hidden = true;
 }
 function startGap(sec) {
   clearGap();
   const until = Date.now() + sec * 1000;
+  gapUntil = until;
   const note = $('#gapNote');
   const show = () => { note.hidden = false; note.textContent = `Next song in ${Math.max(1, Math.ceil((until - Date.now()) / 1000))} s — press Play to start now`; };
   show(); gapTick = setInterval(show, 250);
@@ -2971,6 +2992,49 @@ audio.addEventListener('play', () => updateMini(true));
 audio.addEventListener('pause', () => updateMini(false));
 window.addEventListener('beforeunload', () => { if (miniWin && !miniWin.closed) miniWin.close(); });
 
+// ================= BACKUP (Settings › Backup) =================
+// Every setting in one file (backup.js in the main process makes and reads it); Restore puts it all back and
+// the app starts again with it.
+const two = (n) => String(n).padStart(2, '0');
+const dayTime = (ms) => { const d = new Date(ms); return `${two(d.getDate())}-${two(d.getMonth() + 1)}-${d.getFullYear()} ${two(d.getHours())}:${two(d.getMinutes())}`; };
+const sizeText = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+let lastBackup = null;
+function showBackupNote() {
+  const n = $('#backupNote'); if (!n) return;
+  if (!lastBackup || !lastBackup.file) { n.textContent = 'No backup saved yet.'; return; }
+  const name = lastBackup.file.split(/[\\/]/).pop();
+  n.innerHTML = `Last backup: ${esc(dayTime(lastBackup.at))} — <span title="${esc(lastBackup.file)}">${esc(name)}</span>` +
+    (lastBackup.size ? ` (${sizeText(lastBackup.size)})` : '') + `<button class="link-btn" id="backupShowBtn">${esc(isMac ? 'Show in Finder' : 'Show in Explorer')}</button>`;
+  $('#backupShowBtn').onclick = () => api.reveal(lastBackup.file);
+}
+async function loadBackupNote() { try { lastBackup = await api.backup.info(); } catch {} showBackupNote(); }
+$('#backupSaveBtn').onclick = async () => {
+  saveNow();                                       // the newest queue / favourites go into the file
+  const b = $('#backupSaveBtn'); b.disabled = true;
+  let r; try { r = await api.backup.save(); } finally { b.disabled = false; }
+  if (!r || r.canceled) return;
+  if (r.error) { toast('The backup was not saved: ' + r.error); return; }
+  lastBackup = r.last; showBackupNote();
+  const c = r.counts || {};
+  toast(`Backup saved (${sizeText(r.size)}): ${c.folders} library folder${c.folders === 1 ? '' : 's'}, ${c.favs} favourite${c.favs === 1 ? '' : 's'}, ` +
+    `${c.schedules} schedule${c.schedules === 1 ? '' : 's'}, ${c.playlists} playlist${c.playlists === 1 ? '' : 's'} and every setting` +
+    (c.scheduledLeftOut ? ` — ${c.scheduledLeftOut} Scheduled songs were left out (over 3.5 GB)` : ''));
+};
+$('#backupRestoreBtn').onclick = async () => {
+  saveNow();
+  const r = await api.backup.restore();
+  if (!r || r.canceled) return;
+  if (r.error) { toast('Couldn’t restore: ' + r.error); return; }
+  toast('Backup restored — BK Audio Player starts again…');
+};
+// just started again after a restore: say so (once)
+function announceRestore(j) {
+  if (!j || !j.at) return;
+  api.setConfig({ justRestored: null });
+  const from = [j.made ? dayTime(Date.parse(j.made)) : '', j.computer ? `“${j.computer}”` : ''].filter(Boolean).join(', ');
+  setTimeout(() => toast(`Settings restored from the backup${from ? ` (${from})` : ''}` + (j.notes && j.notes.length ? ' — ' + j.notes.join('; ') : '')), 1500);
+}
+
 // ================= REMOTE CONTROL (Stream Deck / phone / tablet) =================
 // The phone / tablet page (remote-ui/) gets the player's state pushed live (remoteState) and asks for lists
 // and actions (remoteHandlers); remote.js and the main process carry the messages.
@@ -2990,8 +3054,11 @@ function remoteState() {
     volume: S.volume, muted: S.muted, loop: S.loopMode, shuffle: S.shuffle, stopEach: S.stopEach,
     removePlayed: !!S.removePlayed, clearEnd: !!S.clearEnd, speed: S.speed, leveling: !!S.leveling, transition: S.transition, fadeLen: S.fadeLen,
     sleep: !S.sleep ? null : S.sleep.mode === 'end' ? 'end' : Math.max(0, Math.round((S.sleep.until - Date.now()) / 1000)),
+    gap: gapUntil ? Math.max(1, Math.ceil((gapUntil - Date.now()) / 1000)) : 0,   // "Between songs: N s of silence" countdown
+    fav: t ? isFav(t) : false,                                                      // the playing song is a favourite
+    cueOn: S.cueOn,                                                                 // pre-listen turned on (Settings › Sound output)
     queue: S.queue.length, index: S.current, currentId: t ? entryId(t) : 0, next: j >= 0 && S.queue[j] ? S.queue[j].name : '',
-    qv: remoteVer.queue, dv: remoteVer.devices, pv: remoteVer.playlists,
+    qv: remoteVer.queue, dv: remoteVer.devices, pv: remoteVer.playlists, cv: remoteVer.settings,
     out: label(sinkNow.out ?? findDevice(S.outputDeviceId, S.outputDeviceName) ?? 'default') || S.outputDeviceName || 'System default', outMissing: devMissing.out,
     cueCard: S.cueDeviceName || label(S.cueDeviceId || 'default') || 'System default', cueMissing: devMissing.cue,
     cue: cueTrack ? { name: cueTrack.name || 'YouTube video', playing: !cue.paused, position: cue.currentTime || 0,
@@ -3068,6 +3135,7 @@ const remoteHandlers = {
       case 'fadeLen': if ([...$('#fadeLen').options].some(o => +o.value === +value)) { S.fadeLen = +value; $('#fadeLen').value = String(S.fadeLen); save(); toast(`Fade-out length: ${S.fadeLen} s`); } break;
       case 'sleep': setSleep(String(value)); if (String(value) === '0') toast('Sleep timer: off'); break;
       case 'muted': S.muted = !!value; applyVolume(); save(); break;
+      case 'cueOn': setCueOn(!!value, true); break;
       default: return { ok: false, error: 'unknown setting' };
     }
     return said();
@@ -3089,6 +3157,13 @@ const remoteHandlers = {
     moveEntries([S.queue[i]], at); return { ok: true };
   },
   clearQueue: () => { if (!S.queue.length) return { ok: true, msg: 'The queue is already empty' }; lastToast = ''; $('#clearBtn').click(); return said('Queue cleared'); },
+  undo: () => { syncQueueUndo(); if (!queueUndo) return { ok: false, error: 'Nothing to undo' }; undoQueueRemoval(); return { ok: true, msg: 'Queue restored' }; },
+  // ---- settings: what Companion's QR code buttons need (the phone links on the networks phones can reach)
+  settings: () => {
+    const st = remoteSt || {}, first = remoteNet(st);
+    const nets = st.lan && first ? [first, ...(st.nets || []).filter(n => n !== first)] : [];
+    return { ok: true, version: upd?.current || '', cueOn: S.cueOn, remote: { key: st.key || '', port: st.port || 0, urls: nets.map(n => n.url) } };
+  },
   // ---- library
   search: ({ q, limit }) => ({ ok: true, ...searchLibrary(q, Math.min(+limit || 200, 500)) }),
   folders: () => ({ ok: true, items: S.folders.map(f => ({ root: f.path, name: folderName(f.path), count: f.tracks.length, enabled: f.enabled, missing: !!f.missing, scanning: !!f.scanning })) }),
@@ -3159,6 +3234,7 @@ const remoteHandlers = {
   },
   // ---- pre-listen (second sound card)
   cue: async ({ act, id, path, v }) => {
+    if (!S.cueOn) return { ok: false, error: cueOffMsg };
     if (act === 'start') {
       let t = null;
       if (id) { const i = entryIndex(id); if (i >= 0) t = S.queue[i]; }
@@ -3194,6 +3270,7 @@ const remoteHandlers = {
   },
   setDevice: async ({ which, id }) => {
     if (which !== 'out' && which !== 'cue') return { ok: false, error: 'unknown' };
+    if (which === 'cue' && !S.cueOn) return { ok: false, error: 'Pre-listen is turned off — turn it on first' };
     lastToast = '';
     await chooseDevice(which, String(id));
     if (which === 'cue' && !devMissing.cue) closeCueCardAsk();
@@ -3220,9 +3297,13 @@ async function qrSvg(url) {
   return qrCache.get(url);
 }
 const remoteNet = (st = remoteSt) => { const nets = st?.nets || []; return nets.find(n => n.ip === st.net) || nets[0] || null; };
+let remoteSig = '';
 async function showRemote(st) {
   remoteSt = st;
   remoteOn = !!st.on;
+  // the key, Wi-Fi or network changed: Companion's QR code buttons ask for the phone links again
+  const sig = [st.key, st.port, st.lan ? 1 : 0, st.net || '', (st.nets || []).map(n => n.ip).join(',')].join('|');
+  if (sig !== remoteSig) { remoteSig = sig; remoteVer.settings++; }
   $('#remoteOn').checked = remoteOn;
   $('#remoteLan').checked = !!st.lan;
   $('#remoteKey').textContent = st.key || '';
@@ -3250,7 +3331,7 @@ async function showRemote(st) {
     }
     $('#remoteLinks').innerHTML =
       `<div class="rl"><b>Stream Deck on this PC</b> — use a web-request action with:<code>${esc(api1)}</code>
-         <span class="sub">Replace <i>next</i> with playpause, prev, stop, fade, volup, voldown, mute, loop, shuffle or stopeach.</span></div>` + phone;
+         <span class="sub">Replace <i>next</i> with playpause, prev, stop, fade, volup, voldown, mute, loop, shuffle or stopeach — or jump?s=-10 (10 seconds back; jump?s=10 forward).</span></div>` + phone;
     pushRemoteState(true);
   }
   if (st.error) toast('Remote control: ' + st.error);
@@ -3514,6 +3595,7 @@ const appReady = (async function init() {
   S.cueDeviceId = cfg.cueDeviceId || 'default'; S.cueDeviceName = cfg.cueDeviceName || '';
   S.cueVolume = cfg.cueVolume ?? 80; applyCueVolume();
   setCueSpeed(cfg.cueSpeed || 1);
+  setCueOn(cfg.cueOn !== false, false);
   S.globalShortcuts = cfg.globalShortcuts !== false; $('#globalKeys').checked = S.globalShortcuts;
   api.globalShortcutState().then((st) => reportGlobalKeys(st, false)).catch(() => {});
   S.outputDeviceId = cfg.outputDeviceId || 'default'; S.outputDeviceName = cfg.outputDeviceName || '';
@@ -3545,6 +3627,7 @@ const appReady = (async function init() {
     }
   } else renderQueue();
   initDone = true;
+  announceRestore(cfg.justRestored);              // started again after Settings › Backup › Restore
 
   await refreshDevices();   // puts both players on the saved sound cards (or waits for them to be connected)
   // only now (on the right sound card): carry on where it was

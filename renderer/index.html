@@ -11,7 +11,7 @@
 <div id="app" class="theme-midnight">
 
   <header class="toolbar">
-    <div class="brand" id="tbBrand"><i data-icon="note" id="tbIcon"></i><span id="tbNow" class="tb-now">BK Audio Player</span></div>
+    <div class="brand" id="tbBrand"><i data-icon="note" id="tbIcon"></i><span id="tbNow" class="tb-now">BK Audio Player</span><span id="tbName" class="tb-name" title="This player’s name — change it in Settings" hidden></span></div>
     <button id="updateBtn" class="update-pill" hidden></button>
     <label class="theme-pick" title="Change the look of the player">
       <span>Theme</span>
@@ -231,6 +231,11 @@
         </div>
 
         <h4>Display</h4>
+        <div class="set-row player-name-row">Player name
+          <input id="playerNameIn" type="text" maxlength="40" spellcheck="false" autocomplete="off" title="This player’s own name — in the top bar, the window title and on the phone remote">
+          <button id="playerNameSave">Save</button>
+        </div>
+        <div class="set-note player-name-note" id="playerNameNote"></div>
         <label class="set-row">Interface size
           <select id="uiZoom" title="Make everything smaller or larger (Ctrl + plus, Ctrl + minus, Ctrl + 0)">
             <option value="auto">Auto (fit my screen)</option>
@@ -554,11 +559,12 @@
             <button id="sePlaying" title="Add the song that is playing now">Add the playing song</button>
             <button id="seFiles" title="Choose song files on this computer, a network drive (NAS) or a USB drive"><i data-icon="folder"></i> Add files…</button>
           </div>
-          <div class="set-row inline"><input id="seYt" type="text" placeholder="Or paste a YouTube link (stream)" spellcheck="false" autocomplete="off"><button id="seYtAdd">Add</button></div>
+          <div class="set-row inline"><input id="seYt" type="text" placeholder="Or paste a YouTube link — a video, or a channel’s live page (…/live)" spellcheck="false" autocomplete="off"><button id="seYtAdd">Add</button></div>
           <div class="set-note se-copy-note">Songs on a network drive (NAS) or a USB drive are copied to this computer when you save, so they play even when the NAS is off or the pendrive is out.</div>
           <h4>Times</h4>
           <div class="se-times" id="seTimes"></div>
-          <div class="set-row inline"><input id="seTime" type="time" value="07:00" step="60"><button id="seTimeAdd">Add this time</button></div>
+          <div class="set-row inline se-time-row"><input id="seTime" type="time" value="07:00" step="60"><label class="se-until">until <input id="seUntil" type="time" step="60" title="Optional: the scheduled songs stop at this time — needed for a YouTube live"></label><button id="seTimeAdd">Add this time</button></div>
+          <div class="set-note se-until-note">“until” is optional: the scheduled songs stop at that time, then what you choose below. A YouTube live needs it (a live stream never ends by itself); until then it reconnects by itself if it drops.</div>
           <h4>Play on</h4>
           <span class="seg se-seg" id="seRepeat"><button data-r="daily">Every day</button><button data-r="today">Today only</button><button data-r="date">A date</button><button data-r="days">Selected days</button></span>
           <div class="set-row" id="seDateRow" hidden><input id="seDate" type="date"></div>

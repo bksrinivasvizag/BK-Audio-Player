@@ -94,7 +94,7 @@ window.HELP_TOPICS = [
 </ul>
 <h5>What is where</h5>
 <ul>
-<li><b>Theme</b>, <b>Display</b> (sizes) and <b>Show / hide</b> — how the player looks. See <a data-topic="look">Themes, sizes and what is shown</a>.</li>
+<li><b>Theme</b>, <b>Display</b> (sizes, the player’s name) and <b>Show / hide</b> — how the player looks. See <a data-topic="look">Themes, sizes and what is shown</a>.</li>
 <li><b>Sound output</b> — the sound card, and pre-listen on / off with its card. See <a data-topic="cards">Sound cards</a>.</li>
 <li><b>Playback</b> — starting with Windows, carrying on playing, global shortcuts, the File Explorer menu, fade-out length, long tracks, times around the progress bar.</li>
 <li><b>Extra features</b> — between songs, even loudness, the mini player.</li>
@@ -253,7 +253,7 @@ window.HELP_TOPICS = [
 <p>Open <b>Add from YouTube</b> with the red YouTube button above the queue, by pressing <kbd>Ctrl</kbd>+<kbd>V</kbd> after copying a link, or by dragging a link from your browser onto the player.</p>
 <img src="help/youtube.webp" alt="The Add from YouTube window">
 <ol>
-<li>Paste one or more links — videos, Shorts or whole playlists — and click <span class="ui">Add</span>. Keep pasting to add more.</li>
+<li>Paste one or more links — videos, Shorts, whole playlists, or a channel’s live page (<i>youtube.com/@name/live</i>: what the channel streams live now) — and click <span class="ui">Add</span>. Keep pasting to add more.</li>
 <li>For each link choose:
   <ul>
   <li><b>Stream</b> — plays the sound straight from YouTube. Needs the internet the whole time.</li>
@@ -272,7 +272,7 @@ window.HELP_TOPICS = [
 
 { id: 'live', group: 'YouTube', title: 'YouTube live streams',
   summary: 'Live broadcasts play too — they show LIVE instead of a length.',
-  words: 'live stream streams broadcast radio 24/7 on air reconnect interrupted lofi premiere',
+  words: 'live stream streams broadcast radio 24/7 on air reconnect interrupted lofi premiere channel live page @name channel link',
   see: ['youtube'],
   body: `
 <p>A YouTube <b>live stream</b> that is on air plays like any YouTube link (Stream only):</p>
@@ -281,6 +281,7 @@ window.HELP_TOPICS = [
 <li>It can’t be downloaded or saved (it never ends). With Download or Save only chosen, it is streamed instead.</li>
 <li>If the internet drops for a moment, it carries on by itself. After a longer gap it says “interrupted — reconnecting…” and plays again when the connection is back.</li>
 <li>A live stream that has not started yet can’t be added; try again when it is on air.</li>
+<li><b>A channel’s live page</b> works too — <i>youtube.com/@name/live</i> or <i>youtube.com/channel/…/live</i>: it plays what the channel streams live now (“The channel is not live now” when nothing is on air). When that broadcast ends and the channel starts a new one, the player follows it as it reconnects. The <a data-topic="schedule-make">Scheduler</a> can play such a page at set times, from a start until an end time.</li>
 </ul>` },
 
 { id: 'youtube-nas', group: 'YouTube', title: 'Keep YouTube downloads on a NAS (or another folder)',
@@ -313,18 +314,18 @@ window.HELP_TOPICS = [
 <li><b>▶</b> plays a schedule now, to try it · <b>✎</b> edits it · the <b>bin</b> deletes it (the songs themselves are not touched).</li>
 <li><span class="ui">Add schedule</span> makes a new one — see <a data-topic="schedule-make">Make a schedule</a>.</li>
 </ul>
-<div class="warn">Schedules play while BK Audio Player is open, by this computer’s clock. A time missed while the app was closed (or the computer asleep) is not played late. Tip: Settings › Playback › <span class="ui">Start BK Audio Player when Windows starts</span>.</div>` },
+<div class="warn">Schedules play while BK Audio Player is open, by this computer’s clock. A time missed while the app was closed (or the computer asleep) is not played late — unless it has an end time (“until”): then it still plays, until its end. Tip: Settings › Playback › <span class="ui">Start BK Audio Player when Windows starts</span>.</div>` },
 
 { id: 'schedule-make', group: 'Scheduler', title: 'Make a schedule, step by step',
   summary: 'Name, songs, times, days, sound card and what happens afterwards.',
-  words: 'new schedule add create edit make times time days date songs every day today only selected days sound card after save',
+  words: 'new schedule add create edit make times time days date songs every day today only selected days sound card after save until end time youtube live channel',
   see: ['scheduler', 'schedule-play'],
   body: `
 <img src="help/schedule-edit.webp" alt="Editing a schedule">
 <ol>
 <li><b>Name</b> — for example “Traffic control”.</li>
-<li><b>Songs</b> — they play one after another. Add them by searching the library, choosing a saved playlist, <span class="ui">Add the playing song</span>, <span class="ui">Add files…</span>, or a YouTube link (streamed). The arrows change the order; × takes a song out.</li>
-<li><b>Times</b> — choose a time and click <span class="ui">Add this time</span>. Add as many times a day as you like.</li>
+<li><b>Songs</b> — they play one after another. Add them by searching the library, choosing a saved playlist, <span class="ui">Add the playing song</span>, <span class="ui">Add files…</span>, or a YouTube link (streamed) — a video, or a <b>channel’s live page</b> (<i>youtube.com/@name/live</i>, <i>…/channel/…/live</i>): it plays what the channel streams live at that time, and it need not be live when you add it. The arrows change the order; × takes a song out.</li>
+<li><b>Times</b> — choose a time and click <span class="ui">Add this time</span>. Add as many times a day as you like. <span class="ui">until</span> (optional) is when the scheduled songs stop — the time shows as <i>06:00 – 07:30</i>. An end at or before the start is the next day (23:00 – 01:00). A YouTube live needs an end for every time (a live stream never ends by itself); a time without one is outlined in amber.</li>
 <li><b>Play on</b> — <i>Every day</i>, <i>Today only</i>, <i>A date</i>, or <i>Selected days</i> (then click the days).</li>
 <li><b>Sound card</b> — the player’s own card (the music fades out for it), or another card (it plays alongside the music, with its own volume).</li>
 <li><b>After the scheduled songs</b> — go back to the interrupted song (from where it was), the next song in the queue, or stop.</li>
@@ -334,7 +335,7 @@ window.HELP_TOPICS = [
 
 { id: 'schedule-play', group: 'Scheduler', title: 'What happens at a scheduled time',
   summary: 'The fade, the amber songs in the queue, "Coming up", and what follows.',
-  words: 'amber orange yellow coming up next hour fade interrupted resume afterwards stop alongside other card network usb copied countdown glow',
+  words: 'amber orange yellow coming up next hour fade interrupted resume afterwards stop alongside other card network usb copied countdown glow until end time late youtube live not live waiting reconnect',
   see: ['scheduler', 'schedule-make'],
   body: `
 <img src="help/scheduled-queue.webp" alt="Coming up, and a scheduled song playing in amber">
@@ -345,6 +346,8 @@ window.HELP_TOPICS = [
 <li><b>On another card</b> — the songs play there, alongside the music; the music keeps playing.</li>
 <li>While a scheduled song plays, the clock button glows. <span class="ui">Next</span> skips to the next scheduled song; <span class="ui">Stop</span> (or Stop in the Scheduler) ends them; choosing another song ends them too.</li>
 <li>Two schedules at the same time: the second one’s songs follow the first.</li>
+<li><b>Until</b> — at the end time the scheduled songs stop (“Schedule … ended at 07:30”), then what you chose. With an end time, a schedule missed at its start (the app was closed or busy) still starts late, any time before its end. “Coming up” and the list show <i>06:00–07:30</i>. <span class="ui">▶</span> (try it) plays until the end of the time it is in, or as long as its first time lasts.</li>
+<li><b>YouTube live</b> — at the start time the player asks YouTube what the channel streams live now and plays that. Not live yet: it says so and tries again every 30 seconds until the end time, while the music goes on. If the stream drops before the end it reconnects by itself (also to the channel’s next broadcast). <span class="ui">Stop</span> in the Scheduler also ends the waiting.</li>
 </ul>
 <img src="help/settings-scheduler.webp" alt="Settings, Scheduler">
 <span class="cap">Settings › Scheduler: on / off, the next schedule, and the folder with the copied network / USB songs.</span>` },
@@ -371,6 +374,7 @@ window.HELP_TOPICS = [
 <li><b>Customize</b> (⚙ on the phone) — which parts and buttons show (<i>Simple</i> or <i>Everything</i>), the layout (player at the bottom or on top; on a tablet on the right or the left), icons only or names, dark or light, text size.</li>
 <li>The <b>remote key</b> keeps others out. <span class="ui">Type my own key</span> lets you type your own (4–20 letters or numbers); <span class="ui">New random key</span> makes one. Old links stop working — scan the new QR code.</li>
 <li>The phone remembers the key, so the page also opens later without it.</li>
+<li>The top of the phone shows the <b>player’s name</b> (Settings › Display › <span class="ui">Player name</span>; empty: the computer’s name), so with several players on one network you can see which one this phone controls. On a narrow phone only the name shows there.</li>
 </ul>
 <img src="help/tablet.webp" alt="The remote on a tablet">
 <span class="cap">On a tablet (or a phone held sideways): the section buttons on top, the queue and the player side by side.</span>` },
@@ -406,13 +410,14 @@ window.HELP_TOPICS = [
 
 { id: 'look', group: 'Look and comfort', title: 'Themes, sizes and what is shown',
   summary: 'Light or dark themes, bigger text, hiding parts you don’t use.',
-  words: 'theme themes dark light colour color look appearance size bigger smaller text font zoom interface hide show buttons panel library ctrl+b fold',
+  words: 'theme themes dark light colour color look appearance size bigger smaller text font zoom interface hide show buttons panel library ctrl+b fold player name rename computer name pill which player title',
   see: ['mini', 'keys'],
   body: `
 <img src="help/settings-theme.webp" alt="Settings, Theme">
 <ul>
 <li><b>Theme</b> — Midnight, Studio, Serene (light) or Serene Dark: in Settings › Theme or the picker in the top bar.</li>
 <li><b>Interface size</b> (Settings › Display) — makes everything bigger or smaller (<kbd>Ctrl</kbd> + plus / minus, <kbd>Ctrl</kbd>+<kbd>0</kbd> for automatic). <b>Text size</b> changes only the text (<kbd>Ctrl</kbd>+<kbd>Shift</kbd> + plus / minus).</li>
+<li><b>Player name</b> (Settings › Display) — a name for this player, up to 40 letters, for example <i>Hall PC</i>. It shows as a small pill beside “BK Audio Player” in the top bar, in the window title and on the phone remote — handy when several players run on one network. Type it and click <span class="ui">Save</span> (or press <kbd>Enter</kbd>); empty means the computer’s own name.</li>
 <li><b>Show / hide</b> — untick the parts and buttons you don’t use; <span class="ui">Show everything</span> brings them all back.</li>
 <li>Hide the whole library panel with the button in the top bar or <kbd>Ctrl</kbd>+<kbd>B</kbd>. Fold away <span class="ui">Library Folders</span> or the song list with their arrows. Drag the dividers to change the sizes (double-click a divider to reset it).</li>
 </ul>

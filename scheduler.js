@@ -9,6 +9,11 @@
 // pendrive is out at that time. A schedule song is then { path: the copy, from: where it came from }. A drive
 // that can't be reached: tried again every minute. Copies no schedule uses any more are removed (only copies
 // made here; other files in that folder are kept).
+//
+// End times ("until", e.g. a YouTube live 07:00 – 08:30): ends[start] = 'HH:MM'. At it the scheduled songs stop
+// (then what "after" says); the app opened between the start and the end still plays it (late). An end at or
+// before its start is the next day (23:00 – 01:00). A song may be a YouTube channel's live page (…/live): it plays
+// what the channel streams live at that time, and such a schedule needs an end for every time.
 const crypto = require('crypto');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -17,6 +22,8 @@ const { execFile } = require('child_process');
 
 const GRACE_MS = 2 * 60000;
 const YT_WATCH = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com\/watch\?(?:.*&)?v=|youtu\.be\/)([\w-]{11})/i;   // (as main.js)
+const YT_LIVE_PAGE = /^https?:\/\/(?:www\.|m\.)?youtube\.com\/((?:@[\w.-]+|channel\/[\w-]+|c\/[\w.-]+|user\/[\w.-]+))\/live\/?(?:[?#].*)?$/i;   // (as main.js)
+const isYtLink = (p) => YT_WATCH.test(p) || YT_LIVE_PAGE.test(p);
 const pad = (n) => String(n).padStart(2, '0');
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -53,7 +60,7 @@ function refreshDrives() {
   return drivesAsking;
 }
 function isRemote(p) {
-  if (!p || YT_WATCH.test(p) || !path.isAbsolute(p)) return false;
+  if (!p || isYtLink(p) || !path.isAbsolute(p)) return false;
   if (process.platform === 'win32') {
     if (/^\\\\/.test(p)) return true;                                   // \\server\share
     const t = driveTypes.get(p[0].toUpperCase());
@@ -80,6 +87,18 @@ class Scheduler {
     this.soon = []; this.soonSig = '';
   }
   items() { return this.cfg.get('schedules', []); }
+  // the end of the time t (a start) on day — or null: no end time (the songs play to their end)
+  endOf(it, t, day) {
+    const e = it.ends && it.ends[t];
+    if (!e || !TIME_RE.test(e)) return null;
+    const [h, m] = t.split(':').map(Number), [eh, em] = e.split(':').map(Number);
+    const start = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
+    const end = new Date(day.getFullYear(), day.getMonth(), day.getDate(), eh, em);
+    if (end <= start) end.setDate(end.getDate() + 1);
+    return end;
+  }
+  // how late a time may still start: 2 minutes, or with an end time until 30 s before its end
+  lateLimit(it, t, at) { const end = this.endOf(it, t, at); return end ? Math.max(GRACE_MS, end - at - 30000) : GRACE_MS; }
   on() { return this.cfg.get('schedulerOn', true) !== false; }
   start() {
     refreshDrives().then(() => this.syncCopies().catch(() => {}));
@@ -101,8 +120,9 @@ class Scheduler {
         for (const t of it.times || []) {
           const [h, m] = t.split(':').map(Number);
           const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
-          if (at - now > within || now - at >= GRACE_MS || (it.fired || []).includes(`${ymd(at)} ${t}`)) continue;
-          out.push({ id: it.id, name: it.name || '', time: t, date: ymd(at), at: at.getTime(), mins: Math.max(0, Math.ceil((at - now) / 60000)),
+          const end = this.endOf(it, t, day);
+          if (at - now > within || now - at >= this.lateLimit(it, t, at) || (it.fired || []).includes(`${ymd(at)} ${t}`)) continue;
+          out.push({ id: it.id, name: it.name || '', time: t, ...(end ? { until: hm(end) } : {}), date: ymd(at), at: at.getTime(), mins: Math.max(0, Math.ceil((at - now) / 60000)),
             songs: songs.slice(0, 20), count: songs.length, card: it.card || 'main', after: it.after || 'resume' });
         }
       }
@@ -141,19 +161,22 @@ class Scheduler {
         const [h, m] = t.split(':').map(Number);
         const due = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0, 0);
         const late = now - due;
-        if (late < 0 || late > GRACE_MS) continue;
+        // with an end time: still played late, until the end (the app opened during a live stream's time)
+        if (late < 0 || late > this.lateLimit(it, t, due)) continue;
         const key = `${ymd(now)} ${t}`;
         if ((it.fired || []).includes(key)) continue;
         this.markFired(it.id, key);
-        this.log(`scheduler: “${it.name || 'schedule'}” due at ${t}`);
-        this.fire(it, t);
+        const end = this.endOf(it, t, now);
+        this.log(`scheduler: “${it.name || 'schedule'}” due at ${t}${end ? ` until ${hm(end)}` : ''}${late > GRACE_MS ? ` (${Math.round(late / 60000)} min late)` : ''}`);
+        this.fire(it, t, end ? end.getTime() : 0);
       }
     }
   }
-  // the window plays it: songs copied from a network / USB drive play from the copy (a copy that is gone: from where it came from)
-  fire(it, label) {
+  // the window plays it: songs copied from a network / USB drive play from the copy (a copy that is gone: from where
+  // it came from). endAt (ms, optional): the scheduled songs stop then
+  fire(it, label, endAt = 0) {
     const paths = (it.songs || []).map(s => (s.from && !this.exists(s.path) ? s.from : s.path));
-    this.notify({ kind: 'fire', item: { id: it.id, name: it.name || '', card: it.card || 'main', after: it.after || 'resume', volume: it.volume ?? 80 }, paths, label });
+    this.notify({ kind: 'fire', item: { id: it.id, name: it.name || '', card: it.card || 'main', after: it.after || 'resume', volume: it.volume ?? 80 }, paths, label, endAt });
   }
   markFired(id, key) {
     const list = this.items().map(x => (x.id === id ? { ...x, fired: [...(x.fired || []), key].slice(-20) } : x));
@@ -169,7 +192,7 @@ class Scheduler {
       for (const t of times) {
         const [h, m] = t.split(':').map(Number);
         const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
-        if (at > from || (from - at < GRACE_MS && !(it.fired || []).includes(`${ymd(at)} ${t}`))) return at;
+        if (at > from || (from - at < this.lateLimit(it, t, at) && !(it.fired || []).includes(`${ymd(at)} ${t}`))) return at;
       }
     }
     return null;
@@ -177,7 +200,7 @@ class Scheduler {
   describe(it) {
     const when = it.repeat === 'daily' ? 'every day' : it.repeat === 'date' ? (it.date === ymd(this.now()) ? 'today only' : `on ${it.date}`)
       : (it.days || []).length === 7 ? 'every day' : (it.days || []).slice().sort().map(d => DAY_NAMES[d]).join(' ');
-    return `${(it.times || []).slice().sort().join(' · ')} — ${when}`;
+    return `${(it.times || []).slice().sort().map(t => (it.ends && it.ends[t] ? `${t}–${it.ends[t]}` : t)).join(' · ')} — ${when}`;
   }
   list() {
     const now = this.now();
@@ -194,12 +217,12 @@ class Scheduler {
   }
 
   // ---- songs from a network / USB drive: copied to this computer ----
-  needsCopy(p) { return !!this.folder && !!p && !YT_WATCH.test(p) && path.isAbsolute(p) && this.isRemote(p); }
+  needsCopy(p) { return !!this.folder && !!p && !isYtLink(p) && path.isAbsolute(p) && this.isRemote(p); }
   exists(p) { try { return fs.statSync(p).isFile(); } catch { return false; } }
   // where a schedule song plays from: 'here' (on this computer), 'wait' (to be copied here), 'yt' (YouTube:
   // needs the internet), 'gone' (not found)
   songWhere(s) {
-    if (YT_WATCH.test(s.path)) return 'yt';
+    if (isYtLink(s.path)) return 'yt';              // (a video, or a channel's live page)
     if (this.needsCopy(s.path)) return 'wait';
     if (this.exists(s.path)) return 'here';
     return s.from && this.needsCopy(s.from) ? 'wait' : 'gone';
@@ -207,7 +230,7 @@ class Scheduler {
   // for the editor: is each of these songs on a network / USB drive (copied when saved)?
   async whereOf(paths) {
     await refreshDrives();
-    return (paths || []).map(p => (YT_WATCH.test(p) ? 'yt' : this.needsCopy(p) ? 'remote' : 'here'));
+    return (paths || []).map(p => (isYtLink(p) ? 'yt' : this.needsCopy(p) ? 'remote' : 'here'));
   }
   // the song to copy for this schedule song, or null
   copySource(s) {
@@ -309,7 +332,17 @@ class Scheduler {
     const card = String(x.card || 'main').slice(0, 300);
     const after = ['resume', 'next', 'stop'].includes(x.after) ? x.after : 'resume';
     const volume = Math.max(0, Math.min(100, Math.round(+x.volume >= 0 ? +x.volume : 80)));
-    return { item: { name, songs, times, repeat, date, days, card, after, volume, enabled: x.enabled !== false } };
+    // end times, one for a start time (optional): never the same as its start; ends of times that are gone are dropped
+    const ends = {};
+    for (const [t, e] of Object.entries(x.ends && typeof x.ends === 'object' ? x.ends : {})) {
+      if (!times.includes(t) || !e) continue;
+      if (!TIME_RE.test(String(e))) return { error: `Choose the end time for ${t}` };
+      if (e === t) return { error: `The end time for ${t} is the same as its start` };
+      ends[t] = String(e);
+    }
+    // a channel's live page plays as long as it is live: it needs an end time
+    if (songs.some(s => YT_LIVE_PAGE.test(s.path)) && times.some(t => !ends[t])) return { error: 'A YouTube live needs an end time for every start time (“until”)' };
+    return { item: { name, songs, times, ...(Object.keys(ends).length ? { ends } : {}), repeat, date, days, card, after, volume, enabled: x.enabled !== false } };
   }
   async upsert(x) {
     await refreshDrives();
@@ -343,7 +376,24 @@ class Scheduler {
   runNow(id) {
     const it = this.items().find(s => s.id === id);
     if (!it) return { ok: false, error: 'That schedule was not found' };
-    this.fire(it, hm(this.now()));
+    // played now, to try it: until the end of the time it is in now (if it has one), else as long as its first time
+    // with an end lasts
+    const now = this.now();
+    let endAt = 0;
+    for (const t of it.times || []) {
+      for (const d of [0, -1]) {
+        const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
+        const [h, m] = t.split(':').map(Number);
+        const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m), end = this.endOf(it, t, day);
+        if (end && at <= now && now < end) endAt = end.getTime();
+      }
+    }
+    if (!endAt && it.ends) {
+      const t = (it.times || []).find(x => it.ends[x]);
+      const end = t && this.endOf(it, t, now);
+      if (end) { const [h, m] = t.split(':').map(Number); endAt = now.getTime() + (end - new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m)); }
+    }
+    this.fire(it, hm(now), endAt);
     return { ok: true };
   }
 }

@@ -43,6 +43,16 @@ function saveConfigSoon() {
 // ---------- tracks ----------
 // YouTube links are kept as tracks too (path = the watch address)
 const YT_WATCH = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com\/watch\?(?:.*&)?v=|youtu\.be\/)([\w-]{11})/i;
+// a channel's live page — whatever it streams live at that moment (the Scheduler: a YouTube live at set times):
+// youtube.com/channel/UC…/live · /@name/live · /c/name/live · /user/name/live → the page's address, or ''
+// (the same in scheduler.js and the window)
+const YT_LIVE_PAGE = /^https?:\/\/(?:www\.|m\.)?youtube\.com\/((?:@[\w.-]+|channel\/[\w-]+|c\/[\w.-]+|user\/[\w.-]+))\/live\/?(?:[?#].*)?$/i;
+function liveLinkOf(text) {
+  let t = String(text || '').trim();
+  if (t && !/^https?:/i.test(t)) t = 'https://' + t;
+  const m = YT_LIVE_PAGE.exec(t);
+  return m ? `https://www.youtube.com/${m[1]}/live` : '';
+}
 function ytTrack(id, title) {
   return { path: youtube.watchUrl(id), url: youtube.watchUrl(id), yt: id, name: title || '', ext: 'YT', root: 'YouTube', rootName: 'YouTube', rel: '' };
 }
@@ -408,6 +418,13 @@ const ytCall = async (fn) => { try { return await fn(); } catch (e) { return { e
 ipcMain.handle('yt:ensure', () => ytCall(async () => ({ ok: !!(await youtube.ensure()) })));
 ipcMain.handle('yt:video', (_e, id) => ytCall(() => youtube.resolveVideo(String(id))));
 ipcMain.handle('yt:playlist', (_e, id) => ytCall(() => youtube.resolvePlaylist(String(id))));
+// a channel's live page: what it streams live now ({ id, title, channel, live, upcoming } or { error })
+ipcMain.handle('yt:liveNow', (_e, url) => {
+  const link = liveLinkOf(url);
+  if (!link) return { error: 'That is not a YouTube channel’s live page (…/channel/…/live or …/@name/live)' };
+  return ytCall(async () => ({ link, ...(await youtube.liveNow(link)) }));
+});
+ipcMain.handle('app:hostname', () => os.hostname());
 ipcMain.handle('yt:prepare', (_e, id) => ytCall(async () => {
   const failed = youtube.lastFailure(String(id));          // why the last play of it stopped, if it did
   const st = await youtube.stream(String(id));

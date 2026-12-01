@@ -157,6 +157,8 @@
   function onState(s) {
     const prev = st;
     st = s || {}; stAt = performance.now();
+    // which player this phone controls: its own name (Settings › Display › Player name) in the top bar and the tab
+    if (st.name !== prev.name) { const pn = $('#pName'); if (pn) { pn.textContent = st.name || ''; pn.hidden = !st.name; } }
     // pre-listen turned on / off on the player: its tab, menu entry, bar and sound card row follow
     if ((st.cueOn === false) !== (prev.cueOn === false)) { document.body.classList.toggle('cue-off', st.cueOn === false); buildNav(); }
     renderNow();
@@ -199,7 +201,8 @@
     $('#next').textContent = st.next ? `Next: ${st.next}` : '';
     $('#cueMini').hidden = !st.cue;
     if (st.cue) $('#cueMiniName').textContent = 'Pre-listen: ' + st.cue.name;
-    document.title = st.title ? `${st.playing ? '▶' : '❚❚'} ${st.title}` : 'BK Audio Player — remote';
+    // the song, and which player (its own name)
+    document.title = st.title ? `${st.playing ? '▶' : '❚❚'} ${st.title}${st.name ? ` — ${st.name}` : ''}` : st.name ? `${st.name} — BK Audio Player remote` : 'BK Audio Player — remote';
     tick();
   }
   function tick() {
@@ -652,7 +655,7 @@
       <div class="cust-row"><div class="seg" style="flex:1;margin-top:0" data-pref="theme"><button data-v="dark"${prefs.theme !== 'light' ? ' class="on"' : ''}>Dark</button><button data-v="light"${prefs.theme === 'light' ? ' class="on"' : ''}>Light</button></div></div>
       <div class="cust-row" style="margin-top:8px"><div class="seg" style="flex:1;margin-top:0" data-pref="names"><button data-v="0"${!prefs.names ? ' class="on"' : ''}>Icons only</button><button data-v="1"${prefs.names ? ' class="on"' : ''}>Show button names</button></div></div>
       <div class="cust-row" style="margin-top:8px"><div class="seg" style="flex:1;margin-top:0" data-pref="text">${[[1, 'Normal text'], [1.15, 'Large'], [1.3, 'Extra large']].map(([v, l]) => `<button data-v="${v}"${+prefs.text === v ? ' class="on"' : ''}>${l}</button>`).join('')}</div></div>
-      ${st.version ? `<div class="note" style="margin-top:14px">BK Audio Player ${esc(st.version)}</div>` : ''}
+      ${st.version ? `<div class="note" style="margin-top:14px">BK Audio Player ${esc(st.version)}${st.name ? ` — ${esc(st.name)}` : ''}${st.hostname && st.hostname !== st.name ? ` (on ${esc(st.hostname)})` : ''}</div>` : ''}
       <button class="sheet-cancel" data-close>Done</button>`;
     $('#cust').hidden = false;
   }

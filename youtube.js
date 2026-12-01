@@ -125,6 +125,14 @@ async function resolve(links) {
   return { items, playlist, error: items.length ? '' : explain(r.err) };
 }
 const resolveVideo = (id) => resolve([watchUrl(id)]);
+// a channel's live page (…/channel/UC…/live, …/@name/live): what it streams live now →
+// { id, title, channel, live, upcoming } or { error } (not live now: "The channel is not live now")
+async function liveNow(url) {
+  const r = await resolve([url]);
+  const v = r.items[0];
+  if (!v) return { error: /not (currently )?live|is not live|no live|offline/i.test(r.error || '') ? 'The channel is not live now' : r.error || 'YouTube did not answer' };
+  return { id: v.id, title: v.title, channel: v.channel, live: !!v.live, upcoming: !!v.upcoming };
+}
 const resolvePlaylist = (id) => resolve([playlistUrl(id)]);
 
 // ---------- playing: where the sound is ----------
@@ -380,5 +388,5 @@ function autoUpdate() {
   setTimeout(() => { update().catch(() => {}); }, 30000);
 }
 
-module.exports = { init, ensure, resolve, resolveVideo, resolvePlaylist, stream, invalidate, streamFailed, lastFailure, save, saveFolder, defaultFolder, version, update, autoUpdate, watchUrl, toolPath, exists,
+module.exports = { init, ensure, resolve, resolveVideo, resolvePlaylist, liveNow, stream, invalidate, streamFailed, lastFailure, save, saveFolder, defaultFolder, version, update, autoUpdate, watchUrl, toolPath, exists,
   isInside, nasInfo, setNas, toNas, nasExisting, scheduleNas, movedTo };

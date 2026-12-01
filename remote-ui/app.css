@@ -21,7 +21,16 @@ svg { width: 1.3em; height: 1.3em; fill: none; stroke: currentColor; stroke-widt
 /* ---- top bar */
 .top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px; background: var(--bg); border-bottom: 1px solid var(--line); }
 .logo { width: 24px; height: 24px; border-radius: 6px; }
-.brand { font-weight: 700; font-size: .95rem; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brand { font-weight: 700; font-size: .95rem; flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the player's own name (Settings › Display › Player name): which player this phone controls */
+.pname { flex: 0 1 auto; min-width: 0; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent);
+  font-size: .72rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pname[hidden] { display: none; }
+/* a phone: the logo and the player's name (which player this is) — not "BK Audio Player" as well */
+@media (max-width: 480px) {
+  .top-left:has(.pname:not([hidden])) .brand { display: none; }
+  .pname { font-size: .85rem; padding: 2px 10px; flex: 0 1 auto; }
+}
 .top-left { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
 .top-right { display: flex; align-items: center; gap: 10px; }
 .conn { width: 10px; height: 10px; border-radius: 50%; background: #3ccf7a; box-shadow: 0 0 0 3px color-mix(in srgb, #3ccf7a 25%, transparent); }

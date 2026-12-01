@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('api', {
   setZoom: (z) => webFrame.setZoomFactor(z),
   displayInfo: () => ipcRenderer.invoke('display:info'),
   getConfig: () => ipcRenderer.invoke('config:get'),
+  hostname: () => ipcRenderer.invoke('app:hostname'),           // this computer's name (the player's name when none is chosen)
   setConfig: (partial) => ipcRenderer.send('config:set', partial),
   pickFolders: () => ipcRenderer.invoke('folders:pick'),
   scanFolder: (root) => ipcRenderer.invoke('library:scan', root),
@@ -61,6 +62,7 @@ contextBridge.exposeInMainWorld('api', {
     ensure: () => ipcRenderer.invoke('yt:ensure'),
     video: (id) => ipcRenderer.invoke('yt:video', id),
     playlist: (id) => ipcRenderer.invoke('yt:playlist', id),
+    liveNow: (url) => ipcRenderer.invoke('yt:liveNow', url),      // a channel's live page: what it streams live now
     prepare: (id) => ipcRenderer.invoke('yt:prepare', id),
     save: (id, quality) => ipcRenderer.invoke('yt:save', id, quality),
     folder: () => ipcRenderer.invoke('yt:folder'),

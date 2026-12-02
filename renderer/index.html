@@ -314,6 +314,10 @@
 
         <h4>YouTube</h4>
         <div class="set-note">Use the YouTube button above the queue, <span class="mod">Ctrl</span>+V or drag a link from your browser — the “Add from YouTube” window opens. Choose <b>Stream</b> or <b>Download</b> (MP3) for each link. Only the sound plays. Right-click a YouTube song → “Save sound” to keep it later.</div>
+        <div class="yt-ch-head">YouTube live channels</div>
+        <div class="set-note yt-ch-note">Kept by the channel’s live page — <b>youtube.com/channel/UC…/live</b> (the channel ID) or <b>youtube.com/@name/live</b> — so they always play what the channel streams live now. A live stream’s own link (watch?v=…) stops working when that broadcast ends (many channels start a new one every day). The same list is in the library (<b>YouTube live</b>), on the phone remote and in the Scheduler.</div>
+        <div id="ytChList" class="yt-ch-list"></div>
+        <div class="set-row inline yt-ch-add"><input id="ytChUrl" type="text" placeholder="Channel’s live page: youtube.com/channel/UC…/live" spellcheck="false" autocomplete="off"><input id="ytChName" type="text" placeholder="Name (optional)" maxlength="80" spellcheck="false" autocomplete="off"><button id="ytChAdd">Add</button></div>
         <div class="pl-folder">
           <i data-icon="folder"></i>
           <div class="t"><div>Save folder</div><div class="sub" id="ytFolderPath"></div></div>
@@ -556,6 +560,7 @@
           <div class="se-results" id="seResults" hidden></div>
           <div class="set-row inline se-add-btns">
             <select id="sePlaylist" title="Add every song of a saved playlist"><option value="">Add a playlist…</option></select>
+            <select id="seLiveCh" title="A YouTube live channel from Settings › YouTube: what it streams live at the scheduled time" hidden><option value="">Add a YouTube live channel…</option></select>
             <button id="sePlaying" title="Add the song that is playing now">Add the playing song</button>
             <button id="seFiles" title="Choose song files on this computer, a network drive (NAS) or a USB drive"><i data-icon="folder"></i> Add files…</button>
           </div>

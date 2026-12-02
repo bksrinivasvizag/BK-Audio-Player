@@ -169,6 +169,10 @@ textarea { resize: vertical; }
 .seg { display: flex; gap: 4px; background: var(--card2); border: 1px solid var(--line); border-radius: 12px; padding: 4px; margin-top: 12px; overflow-x: auto; }
 .seg button { flex: 1; padding: 9px 8px; border-radius: 9px; font-size: .82rem; font-weight: 600; color: var(--muted); white-space: nowrap; }
 .seg button.on { background: var(--accent); color: #fff; }
+/* the library's five lists (Folders … Live) on a narrow phone: smaller buttons, wrapping instead of scrolling sideways */
+#libSeg { flex-wrap: wrap; overflow-x: visible; }
+#libSeg button { flex: 1 0 auto; padding: 8px 7px; }
+@media (max-width: 420px) { #libSeg button { font-size: .78rem; padding: 8px 6px; } }
 .crumbs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; font-size: .82rem; }
 .crumbs button { color: var(--accent); font-weight: 600; padding: 4px 2px; }
 .crumbs span { color: var(--muted); padding: 4px 0; }

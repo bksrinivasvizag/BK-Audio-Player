@@ -136,6 +136,7 @@ const S = {
   cueDeviceId: 'default', cueDeviceName: '', cueVolume: 80, cueSpeed: 1,
   cueOn: true,           // pre-listen turned on (Settings › Sound output); off hides every pre-listen control
   playerName: '',        // the player's own name (Settings › Display); '' = this computer's name
+  ytChannels: [],        // YouTube live channels (Settings › YouTube): [{ url: the channel's live page, name }]
   layout: { leftPct: 38, leftPctStacked: 45, foldersPct: 45 },
   shuffleHistory: [],
   mediaFilter: 'all',    // song list: all | songs | videos
@@ -164,6 +165,38 @@ function liveLinkOf(text) {
   const m = LIVE_PAGE_RE.exec(t);
   return m ? `https://www.youtube.com/${m[1]}/live` : '';
 }
+// ---- YouTube live channels (Settings › YouTube; the library's "YouTube live"; the phone; the Scheduler): kept by
+// the channel's live page, so each plays what the channel streams live then — a broadcast's own link (watch?v=…)
+// stops working when it ends (many channels start a new broadcast every day). A channel in a list is an item with
+// liveCh; it becomes what the channel streams live now when it is played or added to the queue. ----
+function channelLabel(url) { const m = /youtube\.com\/(?:channel\/|c\/|user\/)?([^/?#]+)\/live/i.exec(String(url || '')); return m ? decodeURIComponent(m[1]) : 'YouTube live'; }
+const isChannel = (t) => !!(t && t.liveCh);
+function channelName(url) { const c = (S.ytChannels || []).find(x => x.url === url); return (c && c.name) || channelLabel(url); }
+function channelTrack(c) { return { path: c.url, url: c.url, liveCh: c.url, name: c.name || channelLabel(c.url), ext: 'LIVE', root: 'YouTube', rootName: 'YouTube', rel: 'live channel' }; }
+// a channel's live page → a queue item of what it streams live now (with its channel: followed to its next
+// broadcast), or null when it is not live now (it says so)
+async function channelNow(url) {
+  const link = liveLinkOf(url); if (!link) return null;
+  let v;
+  try { v = await api.yt.liveNow(link); } catch (e) { v = { error: String(e?.message || e) }; }
+  if (!v || !v.id || !(v.live || v.upcoming)) {
+    toast(`“${channelName(link)}” is not live now${v && v.error && !/not live/i.test(v.error) ? ` (${v.error})` : ''}`);
+    return null;
+  }
+  rememberYt({ id: v.id, title: v.title, channel: v.channel, live: true, ch: link });
+  return { ...ytTrackOf(v.id), ch: link };
+}
+// channels in a list → what they stream live now (the ones not live are left out and counted)
+async function resolveChannels(list) {
+  const out = []; let missed = 0;
+  for (const t of list) {
+    if (!isChannel(t)) { out.push(t); continue; }
+    const r = await channelNow(t.liveCh);
+    if (r) out.push(r); else missed++;
+  }
+  if (out.some(t => t.ch)) save();
+  return { list: out, missed };
+}
 const LIVE_TAG = '<span class="live-tag">LIVE</span>';
 const isVideo = (t) => !!t && !t.yt && (t.video === true || (t.video === undefined && VIDEO_EXTS.has(t.ext)));
 const viaConverter = new Set();   // songs the built-in player can't open: their sound goes through the converter too
@@ -191,6 +224,7 @@ function unloadConverted(el) {
   return true;
 }
 function mediaMark(t) {
+  if (isChannel(t)) return `<i class="mmark yt" title="YouTube live channel — plays what the channel streams live now">${svg('yt')}</i>`;
   if (isYt(t)) return `<i class="mmark yt" title="YouTube — only the sound plays">${svg('yt')}</i>`;
   if (isVideo(t)) return `<i class="mmark vid" title="Video file — only the sound plays">${svg('video')}</i>`;
   return '';
@@ -219,7 +253,7 @@ function saveNow() {
     loopMode: S.loopMode, shuffle: S.shuffle, volume: S.volume, muted: S.muted, theme: S.theme,
     outputDeviceId: S.outputDeviceId, outputDeviceName: S.outputDeviceName, fadeLen: S.fadeLen, expanded: [...S.expanded],
     favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed, timeMode: S.timeMode, textSize: S.textSize, stopEach: S.stopEach, transition: S.transition, leveling: S.leveling, miniMinimize: S.miniMinimize, miniBounds: S.miniBounds, show: S.show, uiZoom: S.uiZoom, settingsBounds: S.settingsBounds,
-    cueDeviceId: S.cueDeviceId, cueDeviceName: S.cueDeviceName, cueVolume: S.cueVolume, cueSpeed: S.cueSpeed, cueOn: S.cueOn, playerName: S.playerName, globalShortcuts: S.globalShortcuts, layout: S.layout,
+    cueDeviceId: S.cueDeviceId, cueDeviceName: S.cueDeviceName, cueVolume: S.cueVolume, cueSpeed: S.cueSpeed, cueOn: S.cueOn, playerName: S.playerName, ytChannels: S.ytChannels, globalShortcuts: S.globalShortcuts, layout: S.layout,
     mediaFilter: S.mediaFilter, ytInfo: S.ytInfo, ytAddLib: S.ytAddLib, ytMode: S.ytMode, ytWhere: S.ytWhere, ytQuality: S.ytQuality, ytBounds: S.ytBounds, clearEnd: S.clearEnd, removePlayed: S.removePlayed,
     resumeOnStart: S.resumeOnStart,                // "carry on playing" when the app opens again
     wasPlaying: inRun ? !!(schedRun && schedRun.wasPlaying) : !!(audio.getAttribute('src') && !audio.paused),
@@ -388,6 +422,7 @@ function renderFolders() {
     isShown('fav') && collRow('fav', 'heartFill', 'Favourites', S.favs.length),
     isShown('recent') && collRow('recent', 'clock', 'Recently played', S.recent.length),
     isShown('most') && collRow('most', 'chart', 'Most played', Object.keys(S.counts).length),
+    isShown('live') && collRow('live', 'yt', 'YouTube live', (S.ytChannels || []).length),
   ].filter(Boolean);
   const colls = parts.length ? parts.join('') + `<div class="coll-sep"></div>` : '';
   if (!S.folders.length) {
@@ -531,7 +566,7 @@ function renderResults() {
   const total = S.folders.filter(f => f.enabled).reduce((n, f) => n + f.tracks.length, 0);
   const scopeF = S.scope && S.folders.find(f => f.path === S.scope.root);
   const scopeName = scopeF ? [folderName(scopeF.path), ...S.scope.key.split('/').filter(Boolean)].join(' › ') : '';
-  const collName = { fav: 'Favourites', recent: 'Recently played', most: 'Most played' }[S.scope?.coll];
+  const collName = { fav: 'Favourites', recent: 'Recently played', most: 'Most played', live: 'YouTube live' }[S.scope?.coll];
   showMediaFilter();
   const noun = mediaFilterOn() && S.mediaFilter === 'videos' ? 'Videos' : 'Songs';
   $('#resultsTitle').innerHTML = (collName ? `${collName} (${results.length})` : q ? `Results (${results.length})` : `${noun} (${results.length})`) +
@@ -540,7 +575,7 @@ function renderResults() {
   $('#searchInput').placeholder = `Search ${total} song${total === 1 ? '' : 's'} in selected folders…`;
   const el = $('#resultsList');
   if (collName && !results.length) {
-    el.innerHTML = `<div class="empty">${q ? `No songs match <b>${esc(q)}</b>.` : { fav: 'No favourites yet.<br>Right-click a song or press ♡ on the player to add one.', recent: 'Nothing played yet.', most: 'Nothing played yet.' }[S.scope.coll]}</div>`; return;
+    el.innerHTML = `<div class="empty">${q ? `No songs match <b>${esc(q)}</b>.` : { fav: 'No favourites yet.<br>Right-click a song or press ♡ on the player to add one.', recent: 'Nothing played yet.', most: 'Nothing played yet.', live: 'No live channels yet.<br>Add them in Settings › YouTube (the channel’s …/live page).' }[S.scope.coll]}</div>`; return;
   }
   if (!S.folders.length && !collName) { el.innerHTML = `<div class="empty">Add a music folder to see songs here.</div>`; return; }
   if (!results.length) { el.innerHTML = `<div class="empty">${q ? `No songs match <b>${esc(q)}</b>.` : 'No songs in the selected folders.'}</div>`; return; }
@@ -772,6 +807,8 @@ function showInQueue(i) {                        // select a queue row and scrol
 const alreadyText = (already) => (already.length === 1 ? `“${already[0].name || 'YouTube video'}” is already in the queue` : `${already.length} songs are already in the queue`);
 function addToQueue(tracks, at) {
   if (!tracks.length) return { added: [], already: [] };
+  // a YouTube live channel: what it streams live now (asked first)
+  if (tracks.some(isChannel)) { resolveChannels(tracks).then(({ list }) => { if (list.length) addToQueue(list, at); }); return { added: [], already: [] }; }
   const { fresh, already } = splitNew(tracks);
   if (!fresh.length) {
     toast(tracks.length > 1 && already.length > 1 ? `All ${already.length} songs are already in the queue` : alreadyText(already));
@@ -790,6 +827,7 @@ function addToQueue(tracks, at) {
 // add (if needed) and play the first of them; a song already in the queue plays where it is
 function queueAndPlay(list, at) {
   if (!list.length) return;
+  if (list.some(isChannel)) { resolveChannels(list).then(({ list: l }) => { if (l.length) queueAndPlay(l, at); }); return; }
   const { fresh } = splitNew(list);
   if (fresh.length) {
     const added = fresh.map(t => ({ ...t }));
@@ -803,6 +841,7 @@ function queueAndPlay(list, at) {
 function playNow(t) { queueAndPlay([t], S.current >= 0 ? S.current + 1 : S.queue.length); }   // right after the playing song
 // "Play next": new songs go right after the playing one; songs already in the queue move up there
 function queueNext(list) {
+  if (list.some(isChannel)) { resolveChannels(list).then(({ list: l }) => { if (l.length) queueNext(l); }); return; }
   const curT = S.queue[S.current], focus = S.queue[S.selected];
   const items = [], seen = new Set();
   for (const t of list) {
@@ -1079,6 +1118,19 @@ function liveReconnect(t) {
 // reconnects instead of counting as finished
 function schedLiveOn(t) { const run = schedRun; return !!(t && isLive(t) && t.sched && run && run.endAt && Date.now() < run.endAt - 5000); }
 audio.addEventListener('timeupdate', () => { if (liveRetry && audio.currentTime > 30) liveRetry = 0; });
+// a live stream "playing" while its position stands still gives no sound (seen with a broadcast that had ended: the
+// feed waits for pieces that never come, with no error): after 20 s it is reconnected like a dropped stream — its
+// channel's broadcast now, when it came from a channel's live page. Looked at every 5 s.
+let liveStallMs = 20000, liveLastPos = null, liveMovedAt = 0, liveWatchAttempt = -1;
+setInterval(() => {
+  const t = S.queue[S.current];
+  if (!t || !isLive(t) || audio.paused || !audio.getAttribute('src') || playbackStopped) { liveLastPos = null; return; }
+  const now = Date.now(), c = audio.currentTime;
+  if (liveWatchAttempt !== playbackAttempt || c !== liveLastPos) { liveWatchAttempt = playbackAttempt; liveLastPos = c; liveMovedAt = now; return; }
+  if (now - liveMovedAt < liveStallMs) return;
+  liveLastPos = null;
+  liveReconnect(t);
+}, 5000);
 // the player itself asks again while a live feed is away (no error): say so when it has been waiting 5 s
 let liveWaitTimer = null;
 audio.addEventListener('waiting', () => {
@@ -1769,6 +1821,8 @@ async function savePlaylist() {
 $('#plSaveBtn').onclick = savePlaylist;
 $('#plName').addEventListener('keydown', (e) => { if (e.key === 'Enter') savePlaylist(); });
 function loadTracks(tracks, replace, missing, label) {
+  // YouTube live channels in the playlist: what they stream live now (not live now: counted as missing)
+  if (tracks.some(isChannel)) { resolveChannels(tracks).then(({ list, missed }) => loadTracks(list, replace, (missing || 0) + missed, label)); return; }
   tracks = tracks.map(ytFill);
   if (replace) { stop(true); S.queue = []; S.current = -1; S.selected = -1; showNowPlaying(); }
   // Load: the playlist exactly as saved. Append: songs already in the queue aren't added twice.
@@ -1967,6 +2021,7 @@ function collTracks(c) {
   if (c === 'fav') return S.favs;
   if (c === 'recent') return S.recent.map(r => r.track);
   if (c === 'most') return Object.values(S.counts).sort((a, b) => b.n - a.n || b.last - a.last).slice(0, 300).map(x => x.track);
+  if (c === 'live') return (S.ytChannels || []).map(channelTrack);
   return [];
 }
 function timeAgo(ts) {
@@ -2058,6 +2113,7 @@ const cueOffMsg = 'Pre-listen is turned off — turn it on in Settings › Sound
 function prelisten(t) {
   if (!t) return;
   if (!S.cueOn) { toast(cueOffMsg); return; }
+  if (isChannel(t)) { channelNow(t.liveCh).then(r => { if (r) prelisten(r); }); return; }
   cueTrack = t;
   setSource(cue, t);
   cueStart();
@@ -2197,6 +2253,7 @@ function moveInQueue(from, to) {
 function playNextTrack(t) { queueNext([t]); }
 function playAll(list) {
   if (!list.length) return;
+  if (list.some(isChannel)) { resolveChannels(list).then(({ list: l }) => { if (l.length) playAll(l); }); return; }
   stop(true);
   S.queue = list.slice(); S.current = -1; S.selected = -1; S.shuffleHistory = []; shuffleDone = new Set();
   renderQueue(); probeDurations();
@@ -2257,6 +2314,19 @@ $('#resultsList').addEventListener('contextmenu', (e) => {
   const t = results[+row.dataset.i];
   const c = S.scope?.coll;
   activeList = 'results';
+  // a YouTube live channel: play / add what it streams live now; the list is kept in Settings › YouTube
+  if (isChannel(t) && !(rSel.size > 1 && rSel.has(t.path))) {
+    if (!rSel.has(t.path)) { rSel.clear(); rSel.add(t.path); rAnchor = +row.dataset.i; markResSel(); }
+    showMenu(e, [
+      { label: 'Play now', icon: 'playSmall', action: () => playNow(t) },
+      { label: 'Play next', icon: 'playNext', action: () => playNextTrack(t) },
+      { label: 'Add to queue', icon: 'plus', action: () => addToQueue([t]) },
+      '-',
+      { label: 'Live channels in Settings…', icon: 'gear', action: () => openSettings('YouTube') },
+      { label: 'Remove this live channel', icon: 'x', danger: true, action: () => removeYtChannel(t.liveCh) },
+    ]);
+    return;
+  }
   if (rSel.size > 1 && rSel.has(t.path)) {
     const list = selectedResults(), n = list.length;
     showMenu(e, [
@@ -2298,7 +2368,8 @@ $('#folderList').addEventListener('contextmenu', (e) => {
       { label: 'Play all (replace queue)', icon: 'playSmall', disabled: !list.length, action: () => playAll(list) },
       { label: 'Add all to queue', icon: 'plus', disabled: !list.length, action: () => addToQueue(list) },
       '-',
-      { label: { fav: 'Clear favourites', recent: 'Clear history', most: 'Reset play counts' }[c], icon: 'trash', danger: true, disabled: !list.length, action: () => clearColl(c) },
+      c === 'live' ? { label: 'Add / remove live channels…', icon: 'gear', action: () => openSettings('YouTube') }
+        : { label: { fav: 'Clear favourites', recent: 'Clear history', most: 'Reset play counts' }[c], icon: 'trash', danger: true, disabled: !list.length, action: () => clearColl(c) },
       { label: 'Hide from this list', icon: 'x', action: () => hidePart(c) },
     ]);
     return;
@@ -2371,7 +2442,7 @@ $('#uiZoom').addEventListener('change', (e) => { S.uiZoom = e.target.value; appl
 
 // every part of the window that can be hidden
 const SHOW_ITEMS = [
-  ['Library list', [['fav', 'Favourites'], ['recent', 'Recently played'], ['most', 'Most played'], ['addAll', '“Add all” button'], ['rescan', 'Rescan button']]],
+  ['Library list', [['fav', 'Favourites'], ['recent', 'Recently played'], ['most', 'Most played'], ['live', 'YouTube live channels'], ['addAll', '“Add all” button'], ['rescan', 'Rescan button']]],
   ['Songs', [['mediaFilter', 'All / Songs / Videos filter'], ['sub', 'Folder name under each song'], ['fmt', 'Format tags (MP3, FLAC…)'], ['dur', 'Song lengths in the queue'], ['acts', 'Quick buttons on hover'], ['cueBtn', 'Pre-listen buttons']]],
   ['Queue', [['ytBtn', 'YouTube button'], ['queueTools', 'Save / playlists / clear buttons'], ['queueMore', 'Queue tools (⋯) button']]],
   ['Player', [['art', 'Album art'], ['favBtn', 'Favourite (♡) button'], ['times', 'Time counters'], ['shuffle', 'Shuffle'], ['loopAll', 'Loop all'], ['loopOne', 'Loop one'],
@@ -3097,7 +3168,7 @@ function announceRestore(j) {
 const rIds = new WeakMap(); let rIdN = 0;     // queue entries get a number the phone can refer to
 const entryId = (t) => { if (!rIds.has(t)) rIds.set(t, ++rIdN); return rIds.get(t); };
 const entryIndex = (id) => S.queue.findIndex(t => rIds.get(t) === +id);
-const plainSub = (t) => (t.yt ? 'YouTube' + (t.rel ? ' · ' + t.rel : '') : (t.rootName || '') + (t.rel ? ' › ' + relShow(t) : ''));
+const plainSub = (t) => (isChannel(t) ? 'YouTube · live channel' : t.yt ? 'YouTube' + (t.rel ? ' · ' + t.rel : '') : (t.rootName || '') + (t.rel ? ' › ' + relShow(t) : ''));
 const rTrack = (t, extra) => ({ path: t.path, name: t.name || (t.yt ? 'YouTube video' : folderName(t.path)), sub: plainSub(t),
   dur: durations.get(t.path) || 0, yt: !!t.yt, video: isVideo(t), fav: isFav(t), ...extra });
 function remoteState() {
@@ -3150,6 +3221,8 @@ async function tracksFor(paths) {
   const list = (Array.isArray(paths) ? paths : []).slice(0, 5000).map(String);
   const found = new Map(), missing = [];
   for (const p of list) {
+    // a YouTube live channel's page: what it streams live now (not live: left out — it says so)
+    if (LIVE_PAGE_RE.test(p)) { const r = await channelNow(p); if (r) found.set(p, r); continue; }
     const yt = /[?&]v=([\w-]{11})/.exec(p);
     const t = libTrack(p) || (yt ? ytTrackOf(yt[1]) : null);
     if (t) found.set(p, t); else missing.push(p);
@@ -3661,6 +3734,7 @@ const appReady = (async function init() {
   setCueSpeed(cfg.cueSpeed || 1);
   setCueOn(cfg.cueOn !== false, false);
   S.playerName = cleanName(cfg.playerName);
+  S.ytChannels = Array.isArray(cfg.ytChannels) ? cfg.ytChannels.filter(c => c && liveLinkOf(c.url)).map(c => ({ url: liveLinkOf(c.url), name: String(c.name || '').slice(0, 80) })) : [];
   hostName = await api.hostname().catch(() => '') || '';
   showPlayerName();
   S.globalShortcuts = cfg.globalShortcuts !== false; $('#globalKeys').checked = S.globalShortcuts;
@@ -3754,7 +3828,10 @@ function rememberYt(v) {
   const keys = Object.keys(S.ytInfo);
   for (let k = 0; k < keys.length - 1000; k++) delete S.ytInfo[keys[k]];   // keep the newest 1000
 }
-const plItems = (list) => list.map(t => (isYt(t) ? { path: t.path, name: t.name } : t.path));
+// (a live stream from a YouTube live channel is kept as the channel's live page — the broadcast's own link stops
+// working when it ends; loading the playlist plays what the channel streams live then)
+const plItems = (list) => list.map(t => (isChannel(t) ? { path: t.liveCh, name: t.name }
+  : isYt(t) ? (t.ch && isLive(t) ? { path: t.ch, name: channelName(t.ch) } : { path: t.path, name: t.name }) : t.path));
 
 // what the second line of a YouTube row says: channel, loading, saving %, problems
 const ytState = new Map();   // id -> { saving: pct } | { error: text }
@@ -4225,11 +4302,85 @@ async function refreshYtSettings() {
     $('#ytAddLibSet').checked = S.ytAddLib;
     $('#ytQualitySet').value = S.ytQuality;
     refreshYtNas();
+    renderYtChannels();
     const i = await api.yt.tool();
     $('#ytToolInfo').textContent = i.installed ? (i.version ? 'version ' + i.version : 'ready') : 'downloads the first time you add a YouTube link';
   } catch {}
 }
 $('#ytFolderChoose').onclick = async () => { const r = await api.yt.chooseFolder(); if (r && r.error) toast(r.error); else if (r) refreshYtSettings(); };
+// ---- Settings › YouTube › YouTube live channels: kept by the channel's live page (…/channel/UC…/live) — they play
+// what the channel streams live now. Also in the library ("YouTube live"), on the phone and in the Scheduler. ----
+let ytChEditing = '';                 // the channel being renamed (its live page)
+function renderYtChannels() {
+  const el = $('#ytChList'); if (!el) return;
+  const list = S.ytChannels || [];
+  el.innerHTML = list.length ? list.map((c, i) => `
+    <div class="yt-ch" data-url="${esc(c.url)}">
+      <i class="yt-ch-ic">${svg('yt')}</i>
+      ${ytChEditing === c.url
+        ? `<input class="yt-ch-rename" maxlength="80" value="${esc(c.name || '')}" spellcheck="false"><button data-act="save" class="primary">Save</button><button data-act="cancel">Cancel</button>`
+        : `<div class="t"><div>${esc(c.name || channelLabel(c.url))}</div><div class="sub">${esc(c.url)}</div></div>
+      <button class="icon-btn small" data-act="up" title="Move up" ${i ? '' : 'disabled'}>${icon('up')}</button>
+      <button class="icon-btn small" data-act="rename" title="Rename">${icon('edit')}</button>
+      <button class="icon-btn small" data-act="rm" title="Remove">${icon('x')}</button>`}
+    </div>`).join('') : '<div class="set-note yt-ch-note">No live channels yet — paste a channel’s live page below.</div>';
+  const inp = el.querySelector('.yt-ch-rename'); if (inp) { inp.focus(); inp.select(); }
+}
+function ytChannelsChanged() {
+  save(); renderYtChannels(); renderFolders(); fillSchedLiveChannels();
+  if (S.scope?.coll === 'live') renderResults();
+}
+// add a channel (or, with old, rename / change one); with no name the channel's own name comes from YouTube
+async function saveYtChannel(url, name, old) {
+  const link = liveLinkOf(url);
+  if (!link) return { ok: false, error: 'Paste a channel’s live page: youtube.com/channel/UC…/live or youtube.com/@name/live' };
+  const list = (S.ytChannels || []).filter(c => c.url !== old);
+  if (list.some(c => c.url === link)) return { ok: false, error: 'That channel is already in the list' };
+  name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  let live = null;
+  if (!name || !old) { try { live = await api.yt.liveNow(link); } catch (e) { live = { error: String(e?.message || e) }; } }
+  if (!name) name = (live && live.channel) || channelLabel(link);
+  const at = old ? (S.ytChannels || []).findIndex(c => c.url === old) : -1;
+  list.splice(at >= 0 ? at : list.length, 0, { url: link, name });
+  S.ytChannels = list; ytChannelsChanged();
+  const msg = old ? `Saved “${name}”` : `Added the live channel “${name}”` + (live && live.live ? ' — live now' : live && live.upcoming ? ' — a live stream is coming' : ' — not live now; it plays when the channel is live');
+  toast(msg);
+  return { ok: true, msg, item: { url: link, name }, live: !!(live && live.live) };
+}
+function removeYtChannel(url) {
+  const c = (S.ytChannels || []).find(x => x.url === url); if (!c) return false;
+  S.ytChannels = S.ytChannels.filter(x => x.url !== url); ytChannelsChanged();
+  toast(`Removed the live channel “${c.name || channelLabel(url)}”`);
+  return true;
+}
+$('#ytChAdd').onclick = async () => {
+  const url = $('#ytChUrl').value.trim(), name = $('#ytChName').value.trim();
+  if (!url) { toast('Paste the channel’s live page (youtube.com/channel/UC…/live)'); return; }
+  if (!liveLinkOf(url)) { toast('That is not a channel’s live page — it looks like youtube.com/channel/UC…/live or youtube.com/@name/live'); return; }
+  const b = $('#ytChAdd'); b.disabled = true; b.textContent = 'Reading…';
+  let r; try { r = await saveYtChannel(url, name); } finally { b.disabled = false; b.textContent = 'Add'; }
+  if (r && r.ok) { $('#ytChUrl').value = ''; $('#ytChName').value = ''; } else if (r) toast(r.error);
+};
+for (const id of ['#ytChUrl', '#ytChName']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#ytChAdd').click(); } });
+$('#ytChList').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-act]'), row = e.target.closest('.yt-ch'); if (!b || !row) return;
+  const url = row.dataset.url, list = S.ytChannels || [], i = list.findIndex(x => x.url === url); if (i < 0) return;
+  const c = list[i];
+  if (b.dataset.act === 'up' && i > 0) { [list[i - 1], list[i]] = [list[i], list[i - 1]]; ytChannelsChanged(); }
+  if (b.dataset.act === 'rename') { ytChEditing = url; renderYtChannels(); }
+  if (b.dataset.act === 'cancel') { ytChEditing = ''; renderYtChannels(); }
+  if (b.dataset.act === 'save') {
+    const name = row.querySelector('.yt-ch-rename').value.trim();
+    ytChEditing = '';
+    if (name && name !== c.name) await saveYtChannel(url, name, url); else renderYtChannels();
+  }
+  if (b.dataset.act === 'rm' && await api.confirm({ message: `Remove the live channel “${c.name || channelLabel(url)}”?`, detail: 'Schedules and playlists that play it keep it.', ok: 'Remove' })) removeYtChannel(url);
+});
+$('#ytChList').addEventListener('keydown', (e) => {
+  if (!e.target.classList.contains('yt-ch-rename')) return;
+  if (e.key === 'Enter') { e.preventDefault(); e.target.closest('.yt-ch').querySelector('[data-act="save"]').click(); }
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ytChEditing = ''; renderYtChannels(); }
+});
 // ---- Settings › YouTube › also on a NAS (or another folder): each download is copied / moved there ----
 let ytNas = { mode: 'off', folder: '', waiting: 0 };
 function showYtNas() {
@@ -4624,7 +4775,7 @@ function editSchedule(it) {
   $('#seSearch').value = ''; $('#seResults').hidden = true; $('#seYt').value = '';
   $('#seDate').value = seItem.date || '';
   $('#seVol').value = seItem.volume ?? 80; $('#seVolNum').textContent = String(seItem.volume ?? 80);
-  fillSchedPlaylists(); fillSchedCards(); renderEditor();
+  fillSchedPlaylists(); fillSchedLiveChannels(); fillSchedCards(); renderEditor();
   const d = $('#schedModal .dialog'); if (!d.dataset.moved) openModal('#schedModal');   // taller now: centred again
   setTimeout(() => $('#seName').focus(), 30);
 }
@@ -4667,6 +4818,20 @@ function fillSchedCards() {
   sel.innerHTML = html;
   sel.value = seItem.card || 'main';
 }
+// the YouTube live channels of Settings › YouTube (the list is hidden while there are none)
+function fillSchedLiveChannels() {
+  const sel = $('#seLiveCh'); if (!sel) return;
+  const list = S.ytChannels || [];
+  sel.hidden = !list.length;
+  sel.innerHTML = '<option value="">Add a YouTube live channel…</option>' + list.map(c => `<option value="${esc(c.url)}">${esc(c.name || channelLabel(c.url))}</option>`).join('');
+}
+$('#seLiveCh').addEventListener('change', (e) => {
+  const url = e.target.value; e.target.value = ''; if (!url) return;
+  const c = (S.ytChannels || []).find(x => x.url === url); if (!c) return;
+  const name = c.name || channelLabel(c.url);
+  seAdd([{ path: c.url, name: `${name} — live`, sub: 'YouTube live' }]).then(() =>
+    toast(`Added “${name}” — it plays what the channel streams live at the scheduled time. Give each time an end time (“until”)`));
+});
 async function fillSchedPlaylists() {
   const sel = $('#sePlaylist');
   const items = await api.playlists.list().catch(() => []);
@@ -4728,7 +4893,8 @@ $('#seResults').addEventListener('click', (e) => {
 $('#sePlaylist').addEventListener('change', async (e) => {
   const name = e.target.value; e.target.value = ''; if (!name) return;
   const r = await api.playlists.load(name).catch(() => null);
-  if (r && r.tracks) seAdd(r.tracks.map(t => ({ path: t.path, name: t.name || '' })));
+  // (a YouTube live channel stays its live page: the schedule plays what it streams live at that time)
+  if (r && r.tracks) seAdd(r.tracks.map(t => (isChannel(t) ? { path: t.liveCh, name: `${t.name} — live`, sub: 'YouTube live' } : { path: t.path, name: t.name || '' })));
 });
 $('#sePlaying').onclick = () => {
   const t = S.queue[S.current];

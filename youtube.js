@@ -162,7 +162,9 @@ async function stream(id) {
     const exp = +(/[?&]expire=(\d+)/.exec(j.url) || [])[1];
     return {
       src: j.url, headers, duration: live ? 0 : +j.duration || 0, live,
-      expires: exp ? Math.min(exp * 1000 - 10 * 60000, Date.now() + 5 * 3600000) : Date.now() + (live ? 1 : 3) * 3600000,
+      // a live stream's address only for a short while: its broadcast may end (YouTube then makes it private and the
+      // old address gives no sound, with no error) — a later Play asks YouTube again
+      expires: live ? Date.now() + 2 * 60000 : exp ? Math.min(exp * 1000 - 10 * 60000, Date.now() + 5 * 3600000) : Date.now() + 3 * 3600000,
     };
   })();
   streams.set(id, job);

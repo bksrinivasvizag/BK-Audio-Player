@@ -53,6 +53,16 @@ function liveLinkOf(text) {
   const m = YT_LIVE_PAGE.exec(t);
   return m ? `https://www.youtube.com/${m[1]}/live` : '';
 }
+// a YouTube video, or a channel's live page (both kept as links in playlists)
+const isYtLink = (p) => YT_WATCH.test(String(p || '')) || YT_LIVE_PAGE.test(String(p || ''));
+// a channel's live page → a short name until its own name is known: @handle, or the channel's ID
+function channelLabel(url) { const m = /youtube\.com\/(?:channel\/|c\/|user\/)?([^/?#]+)\/live/i.exec(String(url || '')); return m ? decodeURIComponent(m[1]) : 'YouTube live'; }
+// a YouTube live channel as a list item (a playlist entry, Settings › YouTube): the window turns it into what the
+// channel streams live when it is played (liveCh: the channel's live page)
+function channelTrack(url, name) {
+  const link = liveLinkOf(url);
+  return { path: link, url: link, liveCh: link, name: name || channelLabel(link), ext: 'LIVE', root: 'YouTube', rootName: 'YouTube', rel: 'live channel' };
+}
 function ytTrack(id, title) {
   return { path: youtube.watchUrl(id), url: youtube.watchUrl(id), yt: id, name: title || '', ext: 'YT', root: 'YouTube', rootName: 'YouTube', rel: '' };
 }
@@ -276,6 +286,7 @@ ipcMain.handle('tracks:fromPaths', async (_e, paths) => {
   for (const p of paths || []) {
     const yt = YT_WATCH.exec(String(p));
     if (yt) { out.push(ytTrack(yt[1])); continue; }
+    if (YT_LIVE_PAGE.test(String(p))) { out.push(channelTrack(String(p))); continue; }
     try { if ((await fsp.stat(p)).isFile() && isMedia(p)) { out.push(makeTrack(p)); continue; } } catch {}
     const to = youtube.movedTo(String(p));     // a YouTube song moved to the NAS folder since (Settings › YouTube)
     if (to) out.push(makeTrack(to));
@@ -586,7 +597,7 @@ const isM3U = (f) => /\.m3u8?$/i.test(f);
 function m3uEntries(items) {
   return items.map(it => {
     const p = typeof it === 'string' ? it : it.path;
-    const title = (typeof it === 'object' && it.name) || (YT_WATCH.test(p) ? 'YouTube' : path.basename(p, path.extname(p)));
+    const title = (typeof it === 'object' && it.name) || (isYtLink(p) ? 'YouTube' : path.basename(p, path.extname(p)));
     return `#EXTINF:-1,${String(title).replace(/[\r\n]+/g, ' ')}\n${p}`;
   }).join('\n');
 }
@@ -603,6 +614,8 @@ async function readM3U(file) {
     count++;
     const yt = YT_WATCH.exec(l);
     if (yt) { out.push(ytTrack(yt[1], title === 'YouTube' ? '' : title)); title = ''; continue; }
+    // a YouTube live channel (its live page): played as what the channel streams live then
+    if (YT_LIVE_PAGE.test(l)) { out.push(channelTrack(l, title === 'YouTube' ? '' : title)); title = ''; continue; }
     title = '';
     if (l.startsWith('file://')) { try { l = require('url').fileURLToPath(l); } catch { continue; } }
     const p = path.isAbsolute(l) ? l : path.resolve(base, l);
@@ -652,7 +665,7 @@ ipcMain.handle('playlists:list', async () => {
 });
 
 // add songs to a saved playlist (made if it doesn't exist yet); songs already in it are left out
-const pathKey = (p) => (YT_WATCH.test(p) ? p : process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
+const pathKey = (p) => (isYtLink(p) ? p : process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
 async function addToPlaylist(name, items) {
   name = String(name || '').trim();
   if (!name) throw new Error('the playlist has no name');
@@ -677,7 +690,7 @@ async function addToPlaylist(name, items) {
         l = l.trim();
         if (!l || l.startsWith('#')) continue;
         if (l.startsWith('file://')) { try { l = require('url').fileURLToPath(l); } catch { continue; } }
-        have.add(pathKey(YT_WATCH.test(l) || path.isAbsolute(l) ? l : path.resolve(base, l)));
+        have.add(pathKey(isYtLink(l) || path.isAbsolute(l) ? l : path.resolve(base, l)));
       }
       add = newOnes(have);
       if (add.length) await fsp.appendFile(f, (text && !text.endsWith('\n') ? '\n' : '') + m3uEntries(add) + '\n', 'utf8');
@@ -693,7 +706,7 @@ async function addToPlaylist(name, items) {
     for (const it of add) {
       const p = itemPath(it);
       d.paths.push(p);
-      if (typeof it === 'object' && it.name && YT_WATCH.test(p)) d.names[p] = it.name;
+      if (typeof it === 'object' && it.name && isYtLink(p)) d.names[p] = it.name;
     }
     d.saved = Date.now();
     await fsp.mkdir(playlistDir, { recursive: true });
@@ -711,7 +724,7 @@ ipcMain.handle('playlists:save', async (_e, name, paths) => {
   } else {
     await fsp.mkdir(playlistDir, { recursive: true });
     const names = {};
-    for (const it of paths) if (typeof it === 'object' && it && YT_WATCH.test(it.path) && it.name) names[it.path] = it.name;
+    for (const it of paths) if (typeof it === 'object' && it && isYtLink(it.path) && it.name) names[it.path] = it.name;
     const list = paths.map(it => (typeof it === 'string' ? it : it.path));
     await fsp.writeFile(path.join(playlistDir, safeName(name) + '.json'), JSON.stringify({ name, saved: Date.now(), paths: list, names }, null, 2));
   }
@@ -732,6 +745,7 @@ ipcMain.handle('playlists:load', async (_e, name) => {
   for (const p of d.paths || []) {
     const yt = YT_WATCH.exec(p);
     if (yt) { out.push(ytTrack(yt[1], names[p])); continue; }
+    if (YT_LIVE_PAGE.test(p)) { out.push(channelTrack(p, names[p])); continue; }      // a YouTube live channel
     try { await fsp.access(p); out.push(makeTrack(p)); } catch {}
   }
   await media.markVideos(out);
@@ -947,7 +961,17 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler(() => true);
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, cb) => cb(true));
 
-  media.handleProtocol(youtube);
+  // a live broadcast whose channel is known (Settings › YouTube, a channel's live page) that is over — YouTube then
+  // gives its recording, or makes it private — is not played as a recording: the window follows the channel to
+  // what it streams live now (renderer: liveReconnect)
+  const ytForMedia = Object.create(youtube);
+  ytForMedia.stream = async (id) => {
+    const s = await youtube.stream(id);
+    const i = config.ytInfo && config.ytInfo[id];
+    if (!s.live && i && i.l && i.h) { youtube.invalidate(id); throw new Error('This live broadcast has ended'); }
+    return s;
+  };
+  media.handleProtocol(ytForMedia);
   makeScheduler();
   createWindow();
   applyGlobalShortcuts(config.globalShortcuts !== false);

@@ -475,7 +475,7 @@
     if (!r.ok) return;
     lib.items = r.items;
     $('#libActions').innerHTML = r.items.length ? `<button class="btn small" data-la="add">Add all ${r.items.length}</button>` : '';
-    libList.innerHTML = r.items.length ? r.items.map((t, i) => songRow({ ...t, num: '' }, i)).join('') : `<div class="empty">${{ fav: 'No favourites yet.', recent: 'Nothing played yet.', most: 'No play counts yet.' }[lib.mode]}</div>`;
+    libList.innerHTML = r.items.length ? r.items.map((t, i) => songRow({ ...t, num: '' }, i)).join('') : `<div class="empty">${{ fav: 'No favourites yet.', recent: 'Nothing played yet.', most: 'No play counts yet.', live: 'No YouTube live channels yet — add them on the computer: Settings › YouTube.' }[lib.mode]}</div>`;
   }
   const libSearch = debounce(() => { lib.q = $('#libQ').value.trim(); libRender(); }, 300);
   $('#libQ').addEventListener('input', libSearch);

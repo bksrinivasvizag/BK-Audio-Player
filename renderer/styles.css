@@ -837,6 +837,7 @@ body.cue-off [data-act="cue"], body.cue-off #cueRow, body.cue-off .cue-only,   /
 .se-res .plus svg { width: 16px; height: 16px; }
 .se-more { padding: 6px 10px; }
 .se-add-btns select { flex: 1; min-width: 160px; }
+.se-add-btns #seLiveCh { min-width: 220px; }      /* its whole label, the buttons go to the next line */
 .se-times { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .se-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 14px; background: var(--chip); color: var(--text);
   font-variant-numeric: tabular-nums; font-size: calc(13px * var(--fs)); }
@@ -912,3 +913,20 @@ body.cue-off [data-act="cue"], body.cue-off #cueRow, body.cue-off .cue-only,   /
 .soon-time small { font-size: calc(11px * var(--fs)); color: var(--muted); white-space: nowrap; }
 .row.soon-row .t { min-width: 0; flex: 1; }
 .row.soon-row .t > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Settings › YouTube: YouTube live channels (kept by the channel's live page) */
+.yt-ch-head { font-weight: 600; margin: 4px 0 2px; }
+.set-note.yt-ch-note { margin-left: 0; }
+.yt-ch-list { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 8px; }
+.yt-ch { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--input); border: 1px solid var(--border); }
+.yt-ch-ic { color: #e5484d; width: 18px; height: 18px; flex: none; display: inline-flex; }
+.yt-ch-ic svg { width: 18px; height: 18px; }
+.yt-ch .t { min-width: 0; flex: 1; }
+.yt-ch .t > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.yt-ch .sub { font-size: calc(11.5px * var(--fs)); color: var(--muted); }
+.yt-ch .icon-btn[disabled] { opacity: .3; pointer-events: none; }
+.yt-ch input.yt-ch-rename { flex: 1; min-width: 0; padding: 4px 7px; border-radius: 6px; border: 1px solid var(--accent); background: var(--bg); color: var(--text); font: inherit; outline: none; }
+.yt-ch-add { flex-wrap: wrap; }
+.yt-ch-add #ytChUrl { flex: 1 1 240px; min-width: 0; }
+.yt-ch-add #ytChName { flex: 0 1 160px; min-width: 110px; }
+.yt-ch-add input { padding: 7px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--input); color: var(--text); outline: none; font: inherit; }

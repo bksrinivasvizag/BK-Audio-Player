@@ -68,13 +68,14 @@ window.HELP_TOPICS = [
 
 { id: 'favourites', group: 'Getting started', title: 'Favourites, Recently played, Most played',
   summary: 'Lists the player keeps for you — mark favourites with the heart.',
-  words: 'favourite favourites favorite heart like love recent recently history played most popular count top list',
+  words: 'favourite favourites favorite heart like love recent recently history played most popular count top list youtube live channels',
   see: ['search', 'playlists'],
   body: `
 <ul>
 <li><b>Favourites</b> — click the <b>♡</b> beside the playing song (or press <kbd>F</kbd>), or right-click any song → <span class="ui">Add to favourites</span>.</li>
 <li><b>Recently played</b> — the songs you played, newest first.</li>
 <li><b>Most played</b> — the songs you play most often, with how many times.</li>
+<li><b>YouTube live</b> — your <a data-topic="live">YouTube live channels</a> (Settings › YouTube). Play or add one and it plays what the channel streams live now; “… is not live now” when nothing is on air. Right-click the list → <span class="ui">Add / remove live channels…</span>; right-click a channel → <span class="ui">Remove this live channel</span>.</li>
 </ul>
 <p>Click a list at the top of <span class="ui">Library Folders</span> to show its songs in the song list. Right-click the list for <span class="ui">Play all (replace queue)</span>, <span class="ui">Add all to queue</span>, <span class="ui">Clear favourites</span> / <span class="ui">Clear history</span> / <span class="ui">Reset play counts</span>, or <span class="ui">Hide from this list</span>.</p>
 <p>Right-click a song in Recently played → <span class="ui">Remove from history</span>; in Most played → <span class="ui">Reset play count</span>.</p>
@@ -98,7 +99,7 @@ window.HELP_TOPICS = [
 <li><b>Sound output</b> — the sound card, and pre-listen on / off with its card. See <a data-topic="cards">Sound cards</a>.</li>
 <li><b>Playback</b> — starting with Windows, carrying on playing, global shortcuts, the File Explorer menu, fade-out length, long tracks, times around the progress bar.</li>
 <li><b>Extra features</b> — between songs, even loudness, the mini player.</li>
-<li><b>YouTube</b>, <b>Scheduler</b>, <b>Remote control</b> (phone and Stream Deck), <b>Updates</b> and <b>Keyboard shortcuts</b>.</li>
+<li><b>YouTube</b> (the save folder, the quality and your YouTube live channels), <b>Scheduler</b>, <b>Remote control</b> (phone and Stream Deck), <b>Updates</b> and <b>Keyboard shortcuts</b>.</li>
 <li><b>Backup</b> — every setting in one file, and putting it back after a reinstall. See <a data-topic="backup">Backup</a>.</li>
 </ul>` },
 
@@ -239,6 +240,7 @@ window.HELP_TOPICS = [
 <li><b>Saved playlists</b> — <span class="ui">Load</span> replaces the queue with it, <span class="ui">Append</span> adds it to the end. The save icon keeps a copy as a file in another folder; the bin deletes it.</li>
 <li><span class="ui">Save queue to a file…</span> and <span class="ui">Open playlist file…</span> work with .m3u / .m3u8 files.</li>
 <li><b>Playlists folder</b> — “Inside the app”, or choose a folder: the playlists are then .m3u8 files you can copy or open in other players.</li>
+<li>A live stream from a <a data-topic="live">YouTube live channel</a> is saved as the channel (its <i>…/live</i> page), not as that day’s broadcast: loading the playlist plays what the channel streams live then (not live then: counted as missing).</li>
 </ul>
 <h5>Add songs to a playlist</h5>
 <p>Right-click a song (or several selected) in the queue or the song list → <span class="ui">Add to playlist…</span>, then choose a saved playlist or type a new name. Songs already in it are left out.</p>
@@ -272,7 +274,7 @@ window.HELP_TOPICS = [
 
 { id: 'live', group: 'YouTube', title: 'YouTube live streams',
   summary: 'Live broadcasts play too — they show LIVE instead of a length.',
-  words: 'live stream streams broadcast radio 24/7 on air reconnect interrupted lofi premiere channel live page @name channel link',
+  words: 'live stream streams broadcast radio 24/7 on air reconnect interrupted lofi premiere channel live page @name channel link live channels list private ended',
   see: ['youtube'],
   body: `
 <p>A YouTube <b>live stream</b> that is on air plays like any YouTube link (Stream only):</p>
@@ -282,6 +284,16 @@ window.HELP_TOPICS = [
 <li>If the internet drops for a moment, it carries on by itself. After a longer gap it says “interrupted — reconnecting…” and plays again when the connection is back.</li>
 <li>A live stream that has not started yet can’t be added; try again when it is on air.</li>
 <li><b>A channel’s live page</b> works too — <i>youtube.com/@name/live</i> or <i>youtube.com/channel/…/live</i>: it plays what the channel streams live now (“The channel is not live now” when nothing is on air). When that broadcast ends and the channel starts a new one, the player follows it as it reconnects. The <a data-topic="schedule-make">Scheduler</a> can play such a page at set times, from a start until an end time.</li>
+</ul>
+<h5>YouTube live channels (Settings › YouTube)</h5>
+<p>A live stream’s own link (<i>watch?v=…</i>) stops working when that broadcast ends — many channels start a new one every day, and the old one becomes private. So keep the channels you listen to by their <b>live page</b>:</p>
+<img src="help/settings-youtube.webp" alt="Settings, YouTube, with YouTube live channels">
+<ul>
+<li>Paste the channel’s live page — <i>youtube.com/channel/UC…/live</i> (the channel ID) or <i>youtube.com/@name/live</i> — type a name if you like (empty: the channel’s own name) and click <span class="ui">Add</span>. The message says whether it is live now.</li>
+<li>Each channel can be moved up, renamed or removed.</li>
+<li>The same list is in the library (<span class="ui">YouTube live</span>, under Most played), on the phone remote (<span class="ui">Live</span> in the library) and in the Scheduler (<span class="ui">Add a YouTube live channel…</span>).</li>
+<li>A live stream that came from a channel follows it: when its broadcast has ended or became private, Play (or a reconnect) plays what the channel streams live now.</li>
+<li>A live stream that shows “playing” but gives no sound for 20 seconds is reconnected by itself.</li>
 </ul>` },
 
 { id: 'youtube-nas', group: 'YouTube', title: 'Keep YouTube downloads on a NAS (or another folder)',
@@ -324,7 +336,7 @@ window.HELP_TOPICS = [
 <img src="help/schedule-edit.webp" alt="Editing a schedule">
 <ol>
 <li><b>Name</b> — for example “Traffic control”.</li>
-<li><b>Songs</b> — they play one after another. Add them by searching the library, choosing a saved playlist, <span class="ui">Add the playing song</span>, <span class="ui">Add files…</span>, or a YouTube link (streamed) — a video, or a <b>channel’s live page</b> (<i>youtube.com/@name/live</i>, <i>…/channel/…/live</i>): it plays what the channel streams live at that time, and it need not be live when you add it. The arrows change the order; × takes a song out.</li>
+<li><b>Songs</b> — they play one after another. Add them by searching the library, choosing a saved playlist, <span class="ui">Add the playing song</span>, <span class="ui">Add files…</span>, <span class="ui">Add a YouTube live channel…</span> (your channels from Settings › YouTube), or a YouTube link (streamed) — a video, or a <b>channel’s live page</b> (<i>youtube.com/@name/live</i>, <i>…/channel/…/live</i>): it plays what the channel streams live at that time, and it need not be live when you add it. The arrows change the order; × takes a song out.</li>
 <li><b>Times</b> — choose a time and click <span class="ui">Add this time</span>. Add as many times a day as you like. <span class="ui">until</span> (optional) is when the scheduled songs stop — the time shows as <i>06:00 – 07:30</i>. An end at or before the start is the next day (23:00 – 01:00). A YouTube live needs an end for every time (a live stream never ends by itself); a time without one is outlined in amber.</li>
 <li><b>Play on</b> — <i>Every day</i>, <i>Today only</i>, <i>A date</i>, or <i>Selected days</i> (then click the days).</li>
 <li><b>Sound card</b> — the player’s own card (the music fades out for it), or another card (it plays alongside the music, with its own volume).</li>
@@ -365,7 +377,7 @@ window.HELP_TOPICS = [
 <li>If the computer is on several networks, choose the one the phone uses under <span class="ui">Network</span>.</li>
 </ol>
 <img src="help/settings-remote.webp" alt="Settings, Remote control, with the QR code">
-<p>The phone opens the remote: the playing song and its buttons, the queue, the library (search, folders, favourites), playlists, YouTube links, pre-listen, the computer’s sound cards and the sleep timer. Messages from the player show on the phone too.</p>
+<p>The phone opens the remote: the playing song and its buttons, the queue, the library (search, folders, favourites, YouTube live channels), playlists, YouTube links, pre-listen, the computer’s sound cards and the sleep timer. Messages from the player show on the phone too.</p>
 <img src="help/phone-now.webp" alt="The remote on a phone">
 <span class="cap">On a phone held upright: the queue with the player at the bottom.</span>
 <img src="help/phone-library.webp" alt="The library on a phone">

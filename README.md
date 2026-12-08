@@ -1,6 +1,14 @@
 # BK Audio Player (Windows + macOS)
 
-**Download:** the Windows installer, the portable .exe and the Mac (Apple Silicon) .dmg are on the [Releases page](https://github.com/bksrinivasvizag/BK-Audio-Player-Releases/releases/latest). This repository holds the source code, under the MIT license.
+## Download BK Audio Player 1.5.17
+
+| Computer | Download |
+|---|---|
+| **Windows** (installer, updates itself) | [BK-Audio-Player-Setup-1.5.17.exe](https://github.com/bksrinivasvizag/BK-Audio-Player/releases/download/v1.5.17/BK-Audio-Player-Setup-1.5.17.exe) |
+| **Windows** (portable, no install) | [BK-Audio-Player-Portable-1.5.17.exe](https://github.com/bksrinivasvizag/BK-Audio-Player/releases/download/v1.5.17/BK-Audio-Player-Portable-1.5.17.exe) |
+| **Mac with Apple chip** (M1 and newer) | [BK-Audio-Player-1.5.17-arm64.dmg](https://github.com/bksrinivasvizag/BK-Audio-Player/releases/download/v1.5.17/BK-Audio-Player-1.5.17-arm64.dmg) |
+
+The newest version is always on the [Releases page](https://github.com/bksrinivasvizag/BK-Audio-Player-Releases/releases/latest). This repository holds the source code, under the MIT license.
 
 ## Run it
 1. Install Node.js 20 or newer from https://nodejs.org

@@ -1,5 +1,7 @@
 # BK Audio Player (Windows + macOS)
 
+**Download:** the Windows installer, the portable .exe and the Mac (Apple Silicon) .dmg are on the [Releases page](https://github.com/bksrinivasvizag/BK-Audio-Player-Releases/releases/latest). This repository holds the source code, under the MIT license.
+
 ## Run it
 1. Install Node.js 20 or newer from https://nodejs.org
 2. Open a terminal in this folder and run:
@@ -14,7 +16,7 @@
 
 ## Releases and updates
 - Pushing a tag (e.g. `v1.5.7`) builds Windows and Mac (Apple chip) on GitHub and puts the files on the public repository
-  [BK-Audio-Player-Releases](https://github.com/bksrinivasvizag/BK-Audio-Player-Releases/releases). The code here stays private.
+  [BK-Audio-Player-Releases](https://github.com/bksrinivasvizag/BK-Audio-Player-Releases/releases). The code here is open source (MIT license).
   The build needs the secret `RELEASES_TOKEN`: a fine-grained token with *Contents: Read and write* on that repository only.
 - The installed Windows app downloads new versions by itself and installs them when it closes (or at once with "Restart and update").
   The portable .exe and the Mac app only say that a new version is out and open the download page. Settings → Updates can switch the checks off.

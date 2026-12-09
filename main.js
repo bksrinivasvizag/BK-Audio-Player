@@ -215,6 +215,20 @@ app.on('web-contents-created', (_e, wc) => {
 });
 
 // ---------- window ----------
+// The Recorder is a window of its own (it stays when the player is minimized), so the player coming forward — or
+// Settings, which belongs to the player — would cover it. It is put back right above the player: in front of the
+// player, behind Settings.
+let recWindow = null;
+function recKeepAbove() {
+  setTimeout(() => {
+    try {
+      if (!recWindow || recWindow.isDestroyed() || !win || win.isDestroyed()) return;
+      if (!recWindow.isVisible() || recWindow.isMinimized() || recWindow.isFocused() || !win.isVisible() || win.isMinimized()) return;
+      recWindow.moveAbove(win.getMediaSourceId());
+    } catch {}
+  }, 40);
+}
+
 function createWindow() {
   const b = config.bounds || {};
   let bounds = { width: b.width || 1200, height: b.height || 760, x: b.x, y: b.y };
@@ -318,6 +332,8 @@ function createWindow() {
   win.webContents.on('did-create-window', (child, details) => {
     child.setMenu(null);
     if (details.frameName === 'apMini') child.setAlwaysOnTop(true, 'floating');
+    if (details.frameName === 'apRecorder') { recWindow = child; child.on('closed', () => { if (recWindow === child) recWindow = null; }); }
+    else if (details.frameName !== 'apMini') { child.on('focus', recKeepAbove); child.on('closed', recKeepAbove); }
     if (details.frameName === 'apYouTube') {
       // right-click anywhere in the YouTube window (outside the text box) → "Paste YouTube links"
       child.webContents.on('context-menu', async (_ev, p) => {
@@ -375,6 +391,8 @@ function createWindow() {
     e.preventDefault();
     recConfirmQuit().then((ok) => { if (ok && win && !win.isDestroyed()) win.close(); });
   });
+  win.on('focus', recKeepAbove);
+  win.on('restore', recKeepAbove);
   win.on('closed', () => { win = null; });
 }
 
@@ -485,7 +503,7 @@ ipcMain.handle('display:info', () => {
   const d = win ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay();
   return { width: d.workAreaSize.width, height: d.workAreaSize.height, scale: d.scaleFactor };
 });
-ipcMain.handle('main:show', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+ipcMain.handle('main:show', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); recKeepAbove(); } });
 // mini player opened: on macOS the main window is hidden, not minimized (a minimized window gets its own
 // Dock icon beside the Trash unless "Minimize windows into application icon" is on); the Dock icon brings it back
 ipcMain.handle('main:minimize', () => { if (win) { if (process.platform === 'darwin') win.hide(); else win.minimize(); } });

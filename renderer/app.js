@@ -7426,7 +7426,7 @@ async function openRecorder() {
   if (recWin && !recWin.closed) { recWin.focus(); return; }
   const b = recBounds || {};
   const w = b.w || 380, h = b.h || 440;
-  const x = b.x ?? (window.screenX + Math.max(0, window.outerWidth - w - 60)), y = b.y ?? (window.screenY + 70);
+  const x = b.x ?? (window.screenX + 40), y = b.y ?? (window.screenY + 90);       // (at the left: Settings opens at the right, so the two are seen side by side)
   const win = window.open('', 'apRecorder', `width=${w},height=${h},left=${x},top=${y}`);
   if (!win) return toast('Could not open the Recorder');
   recWin = win;

@@ -179,6 +179,19 @@ function createWindow() {
         },
       };
     }
+    if (frameName === 'apTimeline') {
+      // the Timeline: its own window (what plays when), can be moved anywhere
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          ...onPlayerScreen(features),
+          parent: win, title: 'Timeline — BK Audio Player', minWidth: 320, minHeight: 260,
+          autoHideMenuBar: true, backgroundColor: '#171a23', icon: path.join(__dirname, 'renderer', 'icon.png'),
+          fullscreenable: false,
+          webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+        },
+      };
+    }
     if (frameName === 'apYouTube') {
       // "Add from YouTube": its own window, can be moved anywhere on the screen
       return {
@@ -284,6 +297,7 @@ ipcMain.handle('library:scan', async (_e, root) => {
 ipcMain.handle('tracks:fromPaths', async (_e, paths) => {
   const out = [];
   for (const p of paths || []) {
+    if (fq.isFolderLine(p)) { const t = fq.folderTrack(p); if (t) out.push(t); continue; }     // a folder entry
     const yt = YT_WATCH.exec(String(p));
     if (yt) { out.push(ytTrack(yt[1])); continue; }
     if (YT_LIVE_PAGE.test(String(p))) { out.push(channelTrack(String(p))); continue; }
@@ -371,32 +385,50 @@ function remoteAsk(name, params) {
   });
 }
 ipcMain.on('remote:res', (_e, id, r) => { const done = remoteWaiting.get(id); if (done) { remoteWaiting.delete(id); done(r); } });
+// A random key: 10 letters and numbers (no look-alikes such as 0/o, 1/l/i), from the system's secure random source.
+// Older versions made 4-digit keys; one of those is replaced as soon as phones on the Wi-Fi may connect
+// (4 digits can be found by trying them all). Programs on this PC alone (Stream Deck) may keep a short key.
+const KEY_CHARS = '23456789abcdefghjkmnpqrstuvwxyz';
+const KEY_RE = /^[A-Za-z0-9]{8,40}$/;
+function randomKey() {
+  const crypto = require('crypto');
+  let k = '';
+  while (k.length < 10) { const b = crypto.randomBytes(1)[0]; if (b < 248) k += KEY_CHARS[b % KEY_CHARS.length]; }
+  return k;
+}
+let remoteKeyMadeLonger = false;   // said once in Settings: phones and Stream Deck buttons need the new key
 function remoteConfig() {
   const r = config.remote || {};
-  if (!r.key) r.key = String(Math.floor(1000 + Math.random() * 9000));
+  if (!r.key || (r.lan && !KEY_RE.test(r.key))) { if (r.key) remoteKeyMadeLonger = true; r.key = randomKey(); }
   if (!r.port) r.port = 8765;
   config.remote = r; saveConfigSoon();
   return r;
 }
-ipcMain.handle('remote:get', () => ({ ...remoteConfig(), ...remote.status() }));
+function remoteReply(r, st) {
+  const out = { ...r, ...st };
+  if (remoteKeyMadeLonger) { out.keyMadeLonger = true; remoteKeyMadeLonger = false; }
+  return out;
+}
+ipcMain.handle('remote:get', () => remoteReply(remoteConfig(), remote.status()));
 ipcMain.handle('remote:set', async (_e, opts = {}) => {
   const r = remoteConfig();
-  if (opts.key !== undefined) {                 // a key the user typed: 4 to 20 letters or numbers (safe in a link)
+  if (opts.key !== undefined) {                 // a key the user typed: 8 to 40 letters or numbers (safe in a link)
     const k = String(opts.key).trim();
-    if (!/^[A-Za-z0-9]{4,20}$/.test(k)) return { ...r, ...remote.status(), keyError: 'Use 4 to 20 letters or numbers (no spaces or other signs).' };
+    if (!KEY_RE.test(k)) return { ...r, ...remote.status(), keyError: 'Use 8 to 40 letters or numbers (no spaces or other signs).' };
     r.key = k;
   }
-  if (opts.newKey) r.key = String(Math.floor(1000 + Math.random() * 9000));
+  if (opts.newKey) r.key = randomKey();
   if (opts.on !== undefined) r.on = !!opts.on;
   if (opts.lan !== undefined) r.lan = !!opts.lan;
+  if (r.lan && !KEY_RE.test(r.key)) { r.key = randomKey(); remoteKeyMadeLonger = true; }   // a short key from an older version
   if (opts.port !== undefined && Number(opts.port) > 0) r.port = Number(opts.port);
   if (opts.net !== undefined) r.net = String(opts.net);   // the network picked for the phone link / QR code
   config.remote = r; saveConfigSoon();
   if (Object.keys(opts).length === 1 && opts.net !== undefined) return { ...r, ...remote.status() };   // only the network: no restart
-  if (!r.on) { await remote.stop(); return { ...r, on: false }; }
+  if (!r.on) { await remote.stop(); return remoteReply(r, { on: false }); }
   const st = await remote.start({ port: r.port, lan: !!r.lan, key: r.key }, remoteSend, remoteAsk);
   if (!st.on) { r.on = false; config.remote = r; saveConfigSoon(); }
-  return { ...r, ...st };
+  return remoteReply(r, st);
 });
 ipcMain.on('remote:state', (_e, s) => remote.setState(s));
 ipcMain.on('remote:toast', (_e, msg) => remote.toast(msg));   // the player's messages, also shown on the phones
@@ -405,7 +437,16 @@ ipcMain.handle('remote:qr', (_e, text) => require('qrcode').toString(String(text
   { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } }));
 ipcMain.handle('clipboard:write', (_e, text) => { clipboard.writeText(String(text || '')); return true; });
 
-ipcMain.handle('shell:openFolder', (_e, p) => shell.openPath(p));
+// only folders are opened (a file is shown in its folder, never started)
+ipcMain.handle('shell:openFolder', async (_e, p) => {
+  if (typeof p !== 'string' || !path.isAbsolute(p)) return 'not a folder';
+  try {
+    const st = await fsp.stat(p);
+    if (st.isDirectory()) return shell.openPath(p);
+    if (st.isFile()) { shell.showItemInFolder(p); return ''; }
+  } catch {}
+  return 'not found';
+});
 
 // ---------- video files ----------
 // the window says which sounds it still uses: decoders (ffmpeg) for anything else are stopped
@@ -468,9 +509,17 @@ ipcMain.handle('yt:nasNow', () => youtube.nasExisting());
 
 // ---------- Scheduler: songs at set times (scheduler.js decides when; the window plays them) ----------
 const { Scheduler } = require('./scheduler');
-let scheduler = null;          // made when the app is ready (it needs the Music folder)
+const { ScheduleLog } = require('./schedule-log');
+let schedLog = null;             // the schedule log: what each schedule played, when, and what was skipped
+let scheduler = null;
+// a folder in the queue / a playlist: its songs, picked when its turn comes (folder-queue.js)
+const fq = require('./folder-queue');
+let folderQueue = null;          // made when the app is ready (it needs the Music folder)
 function makeScheduler() {
+  schedLog = new ScheduleLog(path.join(app.getPath('userData'), 'Schedule log'));
+  schedLog.prune();
   scheduler = new Scheduler({
+    history: schedLog,
     cfg: {
       get: (k, d) => (config[k] === undefined ? d : config[k]),
       set: (o) => { if (restoring) return; Object.assign(config, o); saveConfigSoon(); },
@@ -478,20 +527,75 @@ function makeScheduler() {
     },
     notify: (ev) => { if (win && !win.isDestroyed()) win.webContents.send('sched:event', ev); },
     folder: path.join(app.getPath('music'), 'BK Audio Player Scheduled'),
+    exts: media.MEDIA_EXTS,
+    measure: async (f) => { const i = await media.mediaInfo(f); return (i && i.audio && i.duration) || 0; },     // (a folder schedule with a time)
+  });
+  folderQueue = new fq.FolderQueue({
+    cfg: { get: (k, d) => (config[k] === undefined ? d : config[k]), set: (o) => { if (restoring) return; Object.assign(config, o); saveConfigSoon(); } },
+    exts: media.MEDIA_EXTS,
+    measure: async (f) => { const i = await media.mediaInfo(f); return (i && i.audio && i.duration) || 0; },
   });
 }
 ipcMain.handle('sched:list', () => scheduler.list());
 ipcMain.handle('sched:soon', () => { scheduler.refreshSoon(); return scheduler.soon; });
+ipcMain.handle('sched:upcoming', (_e, hours) => scheduler.upcoming(Math.max(1, Math.min(24, +hours || 6)) * 3600000));
 ipcMain.handle('sched:save', (_e, item) => scheduler.upsert(item));
 ipcMain.handle('sched:delete', (_e, id) => scheduler.remove(String(id)));
 ipcMain.handle('sched:enable', (_e, id, on) => scheduler.setEnabled(String(id), !!on));
 ipcMain.handle('sched:on', (_e, on) => scheduler.setOn(!!on));
 ipcMain.handle('sched:runNow', (_e, id) => scheduler.runNow(String(id)));
+ipcMain.handle('sched:skip', (_e, id, date, time, wholeDay) => scheduler.skip(String(id), String(date), String(time), !!wholeDay));
+ipcMain.handle('sched:unskip', (_e, id, date, time) => scheduler.unskip(String(id), String(date), String(time)));
+ipcMain.handle('sched:another', (_e, id) => scheduler.anotherSong(String(id)));
+ipcMain.handle('sched:skipSong', (_e, id, date, time, song, on) => scheduler.skipSong(String(id), String(date), String(time), String(song), on !== false));
+ipcMain.handle('sched:swapSong', (_e, id, song) => scheduler.swapSong(String(id), String(song)));
+ipcMain.handle('sched:newRound', (_e, id) => scheduler.restartRound(String(id)));
+ipcMain.handle('sched:pickFolder', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'The folder whose songs play in turn', properties: ['openDirectory'] });
+  return r.canceled || !r.filePaths[0] ? '' : r.filePaths[0];
+});
+ipcMain.handle('folder:pick', async (_e, folder, o) => {
+  folder = String(folder || '');
+  if (!path.isAbsolute(folder)) return { ok: false, error: 'That folder was not found' };
+  const r = await folderQueue.pick(folder, o);
+  if (r.ok) r.tracks = await media.markVideos(r.paths.map(p => makeTrack(p, folder)));
+  return r;
+});
+ipcMain.handle('folder:info', (_e, folder, o) => (path.isAbsolute(String(folder || '')) ? folderQueue.info(String(folder), o) : { ok: false }));
+ipcMain.handle('folder:reset', (_e, folder, o) => (path.isAbsolute(String(folder || '')) ? folderQueue.reset(String(folder), o) : { ok: false }));
+ipcMain.handle('folder:line', (_e, folder, o) => fq.line(String(folder), o ? fq.cleanOpts(o) : null));
+ipcMain.handle('folder:defaults', () => folderQueue.defaults());
+ipcMain.handle('folder:setDefaults', (_e, o) => { config.folderDefaults = fq.cleanOpts(o); saveConfigSoon(); return config.folderDefaults; });
+ipcMain.handle('folder:choose', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'A folder for the queue — its songs play in turn', properties: ['openDirectory'] });
+  return r.canceled || !r.filePaths[0] ? '' : r.filePaths[0];
+});
 ipcMain.handle('sched:whereOf', (_e, paths) => scheduler.whereOf(Array.isArray(paths) ? paths.map(String) : []));
 ipcMain.handle('sched:pickFiles', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Add songs to the schedule', properties: ['openFile', 'multiSelections'],
     filters: [{ name: 'Songs and videos', extensions: media.MEDIA_EXTS.map(e => e.slice(1)) }, { name: 'All files', extensions: ['*'] }] });
   return r.canceled ? [] : r.filePaths;
+});
+// the schedule log: the window reports what really played; Scheduler › History reads it; the file and its folder open
+ipcMain.handle('sched:report', (_e, ev) => scheduler.report(ev));
+// the Play log: every song the player played (the same kind of file, in "Play log")
+let playLog = null;
+app.whenReady().then(() => { playLog = new ScheduleLog(path.join(app.getPath('userData'), 'Play log')); playLog.prune(); });
+ipcMain.on('playlog:write', (_e, lines) => { if (playLog) playLog.write(lines); });
+ipcMain.handle('playlog:recent', async () => playLog ? ({ lines: await playLog.recent(3000), file: playLog.file(), folder: playLog.dir }) : null);
+ipcMain.handle('playlog:open', async (_e, which) => {
+  if (!playLog) return '';
+  await fsp.mkdir(playLog.dir, { recursive: true }).catch(() => {});
+  const f = playLog.file();
+  if (which === 'file') { await playLog.chain; if (!fs.existsSync(f)) await fsp.writeFile(f, '', 'utf8').catch(() => {}); return shell.openPath(f); }
+  return shell.openPath(playLog.dir);
+});
+ipcMain.handle('sched:logRecent', async () => ({ lines: await schedLog.recent(), file: schedLog.file(), folder: schedLog.dir }));
+ipcMain.handle('sched:logOpen', async (_e, which) => {
+  await fsp.mkdir(schedLog.dir, { recursive: true }).catch(() => {});
+  const f = schedLog.file();
+  if (which === 'file') { await schedLog.chain; if (!fs.existsSync(f)) await fsp.writeFile(f, '', 'utf8').catch(() => {}); return shell.openPath(f); }
+  return shell.openPath(schedLog.dir);
 });
 ipcMain.handle('sched:openFolder', async () => { const f = scheduler.folder; await fsp.mkdir(f, { recursive: true }).catch(() => {}); return shell.openPath(f); });
 ipcMain.on('yt:toNas', (_e, files) => { youtube.toNas(Array.isArray(files) ? files.map(String) : []).catch(() => {}); });
@@ -589,7 +693,7 @@ ipcMain.handle('shortcuts:state', () => shortcutState);
 // By default playlists live inside the app's data folder (JSON).
 // If the user picks a playlists folder, they are saved there as standard .m3u8 files
 // (other players can open them, and any .m3u/.m3u8 put in that folder shows up in the app).
-const safeName = (n) => String(n).replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 100) || 'Playlist';
+const safeName = (n) => String(n).replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '_').trim().slice(0, 100) || 'Playlist';
 const userPlFolder = () => (config.playlistFolder && fs.existsSync(config.playlistFolder) ? config.playlistFolder : null);
 const isM3U = (f) => /\.m3u8?$/i.test(f);
 
@@ -597,32 +701,51 @@ const isM3U = (f) => /\.m3u8?$/i.test(f);
 function m3uEntries(items) {
   return items.map(it => {
     const p = typeof it === 'string' ? it : it.path;
-    const title = (typeof it === 'object' && it.name) || (isYtLink(p) ? 'YouTube' : path.basename(p, path.extname(p)));
-    return `#EXTINF:-1,${String(title).replace(/[\r\n]+/g, ' ')}\n${p}`;
+    const title = (typeof it === 'object' && it.name) || (fq.isFolderLine(p) ? path.basename((fq.parse(p) || {}).folder || '') || 'Folder'
+      : isYtLink(p) ? 'YouTube' : path.basename(p, path.extname(p)));
+    const tm = typeof it === 'object' && it && (it.cut || it.wait || it.stop || it.pf || it.pu) ? `#BKTIMING:cut=${Math.round(+it.cut || 0)},wait=${Math.round(+it.wait || 0)},stop=${it.stop ? 1 : 0},pf=${Math.round(+it.pf || 0)}${/^\d\d:\d\d$/.test(it.pu || '') ? `,pu=${it.pu.replace(':', '')}` : ''}\n` : '';
+    return `#EXTINF:-1,${String(title).replace(/[\r\n]+/g, ' ')}\n${tm}${p}`;
   }).join('\n');
 }
 function m3uText(name, items) {
   return '#EXTM3U\n#PLAYLIST:' + name + '\n' + m3uEntries(items) + '\n';
 }
+// a song's own timing kept in a playlist: { cut, wait } seconds (cut -1: always the whole song)
+function withTiming(t, tm) {
+  if (!t || !tm) return t;
+  const c = Math.round(+tm.cut), w = Math.round(+tm.wait);
+  if (c === -1 || (c >= 5 && c <= 36000)) t.cut = c;
+  if (w >= 1 && w <= 36000) t.waitAfter = w;
+  else if (+tm.stop) t.stopAfter = true;
+  const pf = Math.round(+tm.pf); if (t.kind === 'folder' && pf >= 5 && pf <= 36000) t.playFor = pf;
+  // until a time of day: 'HH:MM' (in a playlist file: pu=HHMM)
+  let pu = tm.pu; if (typeof pu === 'number' && pu > 0) pu = String(pu).padStart(4, '0').replace(/^(\d\d)(\d\d)$/, '$1:$2');
+  if (t.kind === 'folder' && /^\d\d:\d\d$/.test(pu || '')) { t.playUntil = pu; delete t.playFor; }
+  return t;
+}
 async function readM3U(file) {
   const base = path.dirname(file);
   const all = (await fsp.readFile(file, 'utf8')).replace(/^﻿/, '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  const out = [];
-  let title = '', count = 0;
+  const tracks = [];
+  let title = '', count = 0, timing = null;
   for (let l of all) {
+    if (l.startsWith('#BKTIMING:')) { timing = {}; for (const [k, v] of l.slice(10).split(',').map(x => x.split('='))) timing[k.trim()] = +v; continue; }   // (BK Audio Player: the song's own timing)
     if (l.startsWith('#')) { const m = /^#EXTINF:[^,]*,(.*)$/.exec(l); if (m) title = m[1].trim(); continue; }
     count++;
+    const tm = timing; timing = null;
+    const out = { push: (t) => tracks.push(withTiming(t, tm)) };
     const yt = YT_WATCH.exec(l);
     if (yt) { out.push(ytTrack(yt[1], title === 'YouTube' ? '' : title)); title = ''; continue; }
     // a YouTube live channel (its live page): played as what the channel streams live then
     if (YT_LIVE_PAGE.test(l)) { out.push(channelTrack(l, title === 'YouTube' ? '' : title)); title = ''; continue; }
+    if (fq.isFolderLine(l)) { const t = fq.folderTrack(l, title); if (t) out.push(t); title = ''; continue; }      // a folder entry
     title = '';
     if (l.startsWith('file://')) { try { l = require('url').fileURLToPath(l); } catch { continue; } }
     const p = path.isAbsolute(l) ? l : path.resolve(base, l);
     try { await fsp.access(p); if (isMedia(p)) out.push(makeTrack(p)); } catch {}
   }
-  await media.markVideos(out);
-  return { tracks: out, missing: count - out.length, count };
+  await media.markVideos(tracks);
+  return { tracks, missing: count - tracks.length, count };
 }
 async function m3uFileFor(folder, name) {
   for (const ext of ['.m3u8', '.m3u']) {
@@ -665,7 +788,7 @@ ipcMain.handle('playlists:list', async () => {
 });
 
 // add songs to a saved playlist (made if it doesn't exist yet); songs already in it are left out
-const pathKey = (p) => (isYtLink(p) ? p : process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
+const pathKey = (p) => (isYtLink(p) || fq.isFolderLine(p) ? p : process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
 async function addToPlaylist(name, items) {
   name = String(name || '').trim();
   if (!name) throw new Error('the playlist has no name');
@@ -690,7 +813,7 @@ async function addToPlaylist(name, items) {
         l = l.trim();
         if (!l || l.startsWith('#')) continue;
         if (l.startsWith('file://')) { try { l = require('url').fileURLToPath(l); } catch { continue; } }
-        have.add(pathKey(isYtLink(l) || path.isAbsolute(l) ? l : path.resolve(base, l)));
+        have.add(pathKey(isYtLink(l) || fq.isFolderLine(l) || path.isAbsolute(l) ? l : path.resolve(base, l)));
       }
       add = newOnes(have);
       if (add.length) await fsp.appendFile(f, (text && !text.endsWith('\n') ? '\n' : '') + m3uEntries(add) + '\n', 'utf8');
@@ -707,6 +830,10 @@ async function addToPlaylist(name, items) {
       const p = itemPath(it);
       d.paths.push(p);
       if (typeof it === 'object' && it.name && isYtLink(p)) d.names[p] = it.name;
+      if (typeof it === 'object' && it && (it.cut || it.wait || it.stop || it.pf || it.pu)) {   // (its timing, as playlists:save keeps it)
+        d.timing = d.timing || {};
+        d.timing[d.paths.length - 1] = { ...(it.cut ? { cut: it.cut } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.stop ? { stop: 1 } : {}), ...(it.pf ? { pf: it.pf } : {}), ...(it.pu ? { pu: it.pu } : {}) };
+      }
     }
     d.saved = Date.now();
     await fsp.mkdir(playlistDir, { recursive: true });
@@ -726,7 +853,9 @@ ipcMain.handle('playlists:save', async (_e, name, paths) => {
     const names = {};
     for (const it of paths) if (typeof it === 'object' && it && isYtLink(it.path) && it.name) names[it.path] = it.name;
     const list = paths.map(it => (typeof it === 'string' ? it : it.path));
-    await fsp.writeFile(path.join(playlistDir, safeName(name) + '.json'), JSON.stringify({ name, saved: Date.now(), paths: list, names }, null, 2));
+    const timing = {};
+    paths.forEach((it, k) => { if (typeof it === 'object' && it && (it.cut || it.wait || it.stop || it.pf || it.pu)) timing[k] = { ...(it.cut ? { cut: it.cut } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.stop ? { stop: 1 } : {}), ...(it.pf ? { pf: it.pf } : {}), ...(it.pu ? { pu: it.pu } : {}) }; });
+    await fsp.writeFile(path.join(playlistDir, safeName(name) + '.json'), JSON.stringify({ name, saved: Date.now(), paths: list, names, ...(Object.keys(timing).length ? { timing } : {}) }, null, 2));
   }
   syncShellPlaylists();
   return true;
@@ -740,16 +869,57 @@ ipcMain.handle('playlists:load', async (_e, name) => {
     return { tracks: r.tracks, missing: r.missing };
   }
   const d = JSON.parse(await fsp.readFile(path.join(playlistDir, safeName(name) + '.json'), 'utf8'));
-  const out = [];
-  const names = d.names || {};
-  for (const p of d.paths || []) {
+  const tracks = [];
+  const names = d.names || {}, timing = d.timing || {};
+  for (const [k, p] of (d.paths || []).entries()) {
+    const out = { push: (t) => tracks.push(withTiming(t, timing[k])) };
     const yt = YT_WATCH.exec(p);
     if (yt) { out.push(ytTrack(yt[1], names[p])); continue; }
     if (YT_LIVE_PAGE.test(p)) { out.push(channelTrack(p, names[p])); continue; }      // a YouTube live channel
+    if (fq.isFolderLine(p)) { const t = fq.folderTrack(p, names[p]); if (t) out.push(t); continue; }      // a folder entry
     try { await fsp.access(p); out.push(makeTrack(p)); } catch {}
   }
-  await media.markVideos(out);
-  return { tracks: out, missing: (d.paths || []).length - out.length };
+  await media.markVideos(tracks);
+  return { tracks, missing: (d.paths || []).length - tracks.length };
+});
+// ---------- the clock: checked with internet time (NTP) ----------
+// One NTP question to a time server: how far this computer's clock is off (ms; + means the clock is behind).
+function ntpOffset(host, timeout = 3000) {
+  const dgram = require('dgram');
+  return new Promise((resolve, reject) => {
+    const sock = dgram.createSocket('udp4');
+    const msg = Buffer.alloc(48); msg[0] = 0x1B;            // (client, version 3)
+    let t1 = 0, done = false;
+    const end = (fn) => { if (done) return; done = true; clearTimeout(timer); try { sock.close(); } catch {} fn(); };
+    const timer = setTimeout(() => end(() => reject(new Error('no answer'))), timeout);
+    sock.on('error', (e) => end(() => reject(e)));
+    sock.on('message', (m) => {
+      const t4 = Date.now();
+      if (m.length < 48) return end(() => reject(new Error('bad answer')));
+      const ts = (o) => (m.readUInt32BE(o) - 2208988800) * 1000 + m.readUInt32BE(o + 4) * 1000 / 0x100000000;
+      const t2 = ts(32), t3 = ts(40);
+      if (!(t3 > 0)) return end(() => reject(new Error('bad answer')));
+      end(() => resolve({ offset: ((t2 - t1) + (t3 - t4)) / 2, delay: (t4 - t1) - (t3 - t2), host }));
+    });
+    t1 = Date.now();
+    sock.send(msg, 0, 48, 123, host, (e) => { if (e) end(() => reject(e)); });
+  });
+}
+ipcMain.handle('clock:check', async () => {
+  for (const h of ['time.windows.com', 'time.google.com', 'pool.ntp.org']) {
+    try { return { ok: true, ...(await ntpOffset(h)) }; } catch {}
+  }
+  return { ok: false, error: 'No internet time server answered — is the computer online?' };
+});
+// set Windows' clock right: moved by the difference (Windows asks for permission first)
+ipcMain.handle('clock:fix', async (_e, offsetMs) => {
+  if (process.platform !== 'win32') return { ok: false, error: 'Set the clock in the system settings' };
+  const ms = Math.round(+offsetMs);
+  if (!Number.isFinite(ms) || Math.abs(ms) > 400 * 86400000) return { ok: false, error: 'The difference is not right' };
+  const inner = `Set-Date -Adjust ([TimeSpan]::FromMilliseconds(${ms}))`;
+  const cmd = `try { Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-Command','${inner}' -ErrorAction Stop } catch { exit 1 }`;
+  return new Promise((res) => require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { windowsHide: true },
+    (err) => res(err ? { ok: false, error: 'The clock was not changed (Windows’ permission was not given)' } : { ok: true })));
 });
 // a yes / no question in the system's own dialog (e.g. before deleting a playlist)
 ipcMain.handle('dialog:confirm', async (e, o = {}) => {
@@ -788,7 +958,8 @@ ipcMain.handle('playlists:chooseFolder', async () => {
       const d = JSON.parse(await fsp.readFile(path.join(playlistDir, f), 'utf8'));
       const name = d.name || f.slice(0, -5);
       const target = path.join(folder, safeName(name) + '.m3u8');
-      if (!fs.existsSync(target)) { await fsp.writeFile(target, m3uText(name, d.paths || []), 'utf8'); copied++; }
+      const items = (d.paths || []).map((p, k) => ({ path: p, ...(d.names && d.names[p] ? { name: d.names[p] } : {}), ...((d.timing && d.timing[k]) || {}) }));   // (names and timing go along)
+      if (!fs.existsSync(target)) { await fsp.writeFile(target, m3uText(name, items), 'utf8'); copied++; }
     } catch {}
   }
   config.playlistFolder = folder; saveConfigSoon();
@@ -923,13 +1094,21 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
   return;
 }
+// macOS: the app keeps running with its window closed — opening a file then brings the window back
+function ensureWindow() {
+  if (!app.isReady()) return;          // the window is made at start-up
+  if (win && !win.isDestroyed()) return;
+  if (BrowserWindow.getAllWindows().length === 0) createWindow();
+}
 app.on('second-instance', (_e, argv) => {
-  if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+  ensureWindow();
+  if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
   queueActions(parseArgs(argv.slice(1)));
 });
 app.on('open-file', (e, p) => {   // macOS: "Open with", files dropped on the Dock icon
   e.preventDefault();
   try { queueActions(fs.statSync(p).isDirectory() ? { folders: [p] } : { play: [p] }); } catch {}
+  ensureWindow();
 });
 queueActions(parseArgs(process.argv.slice(1)));
 
@@ -957,9 +1136,13 @@ app.whenReady().then(() => {
   // no menu bar on Windows/Linux (keeps Ctrl +/- free for the app's own interface size)
   if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
 
-  // allow the page to see audio output device names and switch sound cards
-  session.defaultSession.setPermissionCheckHandler(() => true);
-  session.defaultSession.setPermissionRequestHandler((_wc, _permission, cb) => cb(true));
+  // allow the page to see audio output device names and switch sound cards (and paste links); what an audio
+  // player never needs is refused
+  const DENIED = new Set(['openExternal', 'geolocation', 'notifications', 'midi', 'midiSysex', 'hid', 'serial', 'usb',
+    'display-capture', 'idle-detection', 'pointerLock', 'keyboardLock', 'fileSystem', 'mediaKeySystem', 'storage-access',
+    'top-level-storage-access', 'bluetooth']);
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => !DENIED.has(permission));
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(!DENIED.has(permission)));
 
   // a live broadcast whose channel is known (Settings › YouTube, a channel's live page) that is over — YouTube then
   // gives its recording, or makes it private — is not played as a recording: the window follows the channel to

@@ -32,9 +32,13 @@ let fetching = null;
 async function download() {
   await fsp.mkdir(toolDir(), { recursive: true });
   notify({ kind: 'tool', pct: 0 });
-  const sums = await (await net.fetch(RELEASES + 'SHA2-256SUMS')).text();
+  // the checksum list must come first: without it (GitHub busy, an error page) nothing is downloaded or run
+  const sumsRes = await net.fetch(RELEASES + 'SHA2-256SUMS');
+  if (!sumsRes.ok) throw new Error(`could not get the checksum list (${sumsRes.status})`);
+  const sums = await sumsRes.text();
   const line = sums.split(/\r?\n/).find(l => l.trim().split(/\s+/).pop() === ASSET);
   const want = line && line.trim().split(/\s+/)[0].toLowerCase();
+  if (!want || !/^[0-9a-f]{64}$/.test(want)) throw new Error('the checksum list has no entry for ' + ASSET);
   const res = await net.fetch(RELEASES + ASSET);
   if (!res.ok) throw new Error(`download failed (${res.status})`);
   const total = +res.headers.get('content-length') || 0;
@@ -49,7 +53,7 @@ async function download() {
   }
   const buf = Buffer.concat(chunks);
   const have = crypto.createHash('sha256').update(buf).digest('hex');
-  if (want && have !== want) throw new Error('the download was damaged (checksum mismatch)');
+  if (have !== want) throw new Error('the download was damaged (checksum mismatch)');
   const tmp = toolPath() + '.part';
   await fsp.writeFile(tmp, buf, { mode: 0o755 });
   await fsp.rename(tmp, toolPath());

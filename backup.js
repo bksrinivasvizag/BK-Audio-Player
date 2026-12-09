@@ -32,29 +32,52 @@ const CRC_TABLE = (() => {
   for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c; }
   return t;
 })();
-const crc32 = typeof zlib.crc32 === 'function' ? (b) => zlib.crc32(b) >>> 0
-  : (b) => { let c = -1; for (let i = 0; i < b.length; i++) c = CRC_TABLE[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ -1) >>> 0; };
+// crc32(buf, previous): also for a file read in pieces
+const crc32 = typeof zlib.crc32 === 'function' ? (b, prev = 0) => zlib.crc32(b, prev) >>> 0
+  : (b, prev = 0) => { let c = ~prev; for (let i = 0; i < b.length; i++) c = CRC_TABLE[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ -1) >>> 0; };
+const CHUNK = 1 << 20;
 function dosTime(d) {
   const y = Math.max(1980, d.getFullYear());
   return { time: (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), date: ((y - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate() };
 }
-// entries: [{ name, data: Buffer, mtime? }] — written to file.part, then renamed (a half-written backup never
-// takes the place of a good one)
+// entries: [{ name, data: Buffer | file: path, mtime? }] — a file is copied in pieces (never all of it in memory),
+// written to file.part, then renamed (a half-written backup never takes the place of a good one)
 async function writeZip(file, entries) {
   const tmp = file + '.part';
   const fh = await fsp.open(tmp, 'w');
   let off = 0; const central = [];
+  const put = async (buf, at) => { let done = 0; while (done < buf.length) done += (await fh.write(buf, done, buf.length - done, at + done)).bytesWritten; };
   try {
     for (const e of entries) {
-      const name = Buffer.from(e.name, 'utf8'), data = e.data, crc = crc32(data), { time, date } = dosTime(e.mtime || new Date());
-      if (off + 30 + name.length + data.length > MAX_ZIP) throw new Error('the backup would be bigger than 4 GB');
+      const name = Buffer.from(e.name, 'utf8'), { time, date } = dosTime(e.mtime || new Date());
+      const dataAt = off + 30 + name.length;
+      let crc = 0, size = 0;
+      if (e.data) {
+        if (dataAt + e.data.length > MAX_ZIP) throw new Error('the backup would be bigger than 4 GB');
+        crc = crc32(e.data); size = e.data.length;
+        if (size) await put(e.data, dataAt);
+      } else {
+        const src = await fsp.open(e.file, 'r');
+        try {
+          const buf = Buffer.alloc(CHUNK);
+          for (;;) {
+            const { bytesRead } = await src.read(buf, 0, CHUNK, size);
+            if (!bytesRead) break;
+            if (dataAt + size + bytesRead > MAX_ZIP) throw new Error('the backup would be bigger than 4 GB');
+            const piece = buf.subarray(0, bytesRead);
+            crc = crc32(piece, crc);
+            await put(piece, dataAt + size);
+            size += bytesRead;
+          }
+        } finally { await src.close().catch(() => {}); }
+      }
       const h = Buffer.alloc(30);
       h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0x0800, 6); h.writeUInt16LE(0, 8);   // UTF-8 names, stored
       h.writeUInt16LE(time, 10); h.writeUInt16LE(date, 12); h.writeUInt32LE(crc, 14);
-      h.writeUInt32LE(data.length, 18); h.writeUInt32LE(data.length, 22); h.writeUInt16LE(name.length, 26); h.writeUInt16LE(0, 28);
-      await fh.write(h); await fh.write(name); if (data.length) await fh.write(data);
-      central.push({ name, crc, size: data.length, time, date, off });
-      off += 30 + name.length + data.length;
+      h.writeUInt32LE(size, 18); h.writeUInt32LE(size, 22); h.writeUInt16LE(name.length, 26); h.writeUInt16LE(0, 28);
+      await put(h, off); await put(name, off + 30);
+      central.push({ name, crc, size, time, date, off });
+      off = dataAt + size;
     }
     const cdStart = off;
     for (const c of central) {
@@ -62,13 +85,14 @@ async function writeZip(file, entries) {
       h.writeUInt32LE(0x02014b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(20, 6); h.writeUInt16LE(0x0800, 8); h.writeUInt16LE(0, 10);
       h.writeUInt16LE(c.time, 12); h.writeUInt16LE(c.date, 14); h.writeUInt32LE(c.crc, 16); h.writeUInt32LE(c.size, 20); h.writeUInt32LE(c.size, 24);
       h.writeUInt16LE(c.name.length, 28); h.writeUInt32LE(c.off, 42);
-      await fh.write(h); await fh.write(c.name);
+      await put(h, off); await put(c.name, off + 46);
       off += 46 + c.name.length;
     }
+    if (off + 22 > MAX_ZIP) throw new Error('the backup would be bigger than 4 GB');
     const end = Buffer.alloc(22);
     end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(central.length, 8); end.writeUInt16LE(central.length, 10);
     end.writeUInt32LE(off - cdStart, 12); end.writeUInt32LE(cdStart, 16);
-    await fh.write(end);
+    await put(end, off);
     await fh.sync().catch(() => {});
   } catch (e) { await fh.close().catch(() => {}); await fsp.unlink(tmp).catch(() => {}); throw e; }
   await fh.close();
@@ -81,7 +105,9 @@ async function readFully(fh, len, pos) {
   while (got < len) { const { bytesRead } = await fh.read(buf, got, len - got, pos + got); if (!bytesRead) throw new Error('the file ends too early'); got += bytesRead; }
   return buf;
 }
-// a ZIP's table of contents; get(name) reads one entry (stored or deflated) and checks it
+const MAX_IN_MEMORY = 64 * 1024 * 1024;   // settings and playlists are read whole (a song is copied in pieces instead)
+// a ZIP's table of contents; get(name) reads one entry (stored or deflated) and checks it; copyTo(name, file)
+// copies an entry in pieces and checks it on the way. Sizes written in the file are checked against the file itself.
 async function readZip(file) {
   const fh = await fsp.open(file, 'r');
   try {
@@ -93,27 +119,57 @@ async function readZip(file) {
     while (i >= 0 && tail.readUInt32LE(i) !== 0x06054b50) i--;
     if (i < 0) throw new Error('this is not a BK Audio Player backup file');
     const count = tail.readUInt16LE(i + 10), cdSize = tail.readUInt32LE(i + 12), cdOff = tail.readUInt32LE(i + 16);
+    if (cdOff + cdSize > size || cdSize > MAX_IN_MEMORY) throw new Error('the backup file is damaged');
     const cd = await readFully(fh, cdSize, cdOff);
     const entries = new Map(); let p = 0;
     for (let k = 0; k < count; k++) {
-      if (cd.readUInt32LE(p) !== 0x02014b50) throw new Error('the backup file is damaged');
-      const flags = cd.readUInt16LE(p + 8), method = cd.readUInt16LE(p + 10), crc = cd.readUInt32LE(p + 16), csize = cd.readUInt32LE(p + 20);
+      if (p + 46 > cd.length || cd.readUInt32LE(p) !== 0x02014b50) throw new Error('the backup file is damaged');
+      const flags = cd.readUInt16LE(p + 8), method = cd.readUInt16LE(p + 10), crc = cd.readUInt32LE(p + 16), csize = cd.readUInt32LE(p + 20), usize = cd.readUInt32LE(p + 24);
       const nl = cd.readUInt16LE(p + 28), xl = cd.readUInt16LE(p + 30), cl = cd.readUInt16LE(p + 32), loff = cd.readUInt32LE(p + 42);
+      if (p + 46 + nl > cd.length || loff + 30 + csize > size) throw new Error('the backup file is damaged');
       const name = cd.toString(flags & 0x800 ? 'utf8' : 'latin1', p + 46, p + 46 + nl).replace(/\\/g, '/');
-      entries.set(name, { method, crc, csize, loff });
+      entries.set(name, { method, crc, csize, usize, loff });
       p += 46 + nl + xl + cl;
     }
-    const get = async (name) => {
-      const e = entries.get(name); if (!e) return null;
+    const dataStart = async (name, e) => {
       const lh = await readFully(fh, 30, e.loff);
       if (lh.readUInt32LE(0) !== 0x04034b50) throw new Error('the backup file is damaged');
-      const raw = await readFully(fh, e.csize, e.loff + 30 + lh.readUInt16LE(26) + lh.readUInt16LE(28));
-      const data = e.method === 0 ? raw : e.method === 8 ? zlib.inflateRawSync(raw) : null;
+      const at = e.loff + 30 + lh.readUInt16LE(26) + lh.readUInt16LE(28);
+      if (at + e.csize > size) throw new Error(`“${name}” in the backup is damaged`);
+      return at;
+    };
+    const get = async (name) => {
+      const e = entries.get(name); if (!e) return null;
+      if (e.csize > MAX_IN_MEMORY || e.usize > MAX_IN_MEMORY) throw new Error(`“${name}” in the backup is too big`);
+      const raw = await readFully(fh, e.csize, await dataStart(name, e));
+      let data = null;
+      if (e.method === 0) data = raw;
+      else if (e.method === 8) {
+        // never unpacks to more than the size the entry says it has (a tiny entry can't fill the memory)
+        try { data = zlib.inflateRawSync(raw, { maxOutputLength: Math.max(1, e.usize) }); } catch { throw new Error(`“${name}” in the backup is damaged`); }
+      }
       if (!data) throw new Error(`“${name}” in the backup is packed in a way this app can't read`);
-      if (crc32(data) !== e.crc) throw new Error(`“${name}” in the backup is damaged`);
+      if (data.length !== e.usize || crc32(data) !== e.crc) throw new Error(`“${name}” in the backup is damaged`);
       return data;
     };
-    return { names: [...entries.keys()], get, close: () => fh.close() };
+    const copyTo = async (name, target) => {
+      const e = entries.get(name); if (!e) throw new Error(`“${name}” is missing from the backup`);
+      if (e.method !== 0) { await fsp.writeFile(target, await get(name)); return; }
+      const from = await dataStart(name, e);
+      const out = await fsp.open(target, 'w');
+      try {
+        let crc = 0, done = 0;
+        while (done < e.csize) {
+          const n = Math.min(CHUNK, e.csize - done);
+          const piece = await readFully(fh, n, from + done);
+          crc = crc32(piece, crc);
+          let w = 0; while (w < n) w += (await out.write(piece, w, n - w)).bytesWritten;
+          done += n;
+        }
+        if (crc !== e.crc) throw new Error(`“${name}” in the backup is damaged`);
+      } finally { await out.close().catch(() => {}); }
+    };
+    return { names: [...entries.keys()], get, copyTo, close: () => fh.close() };
   } catch (e) { await fh.close().catch(() => {}); throw e; }
 }
 
@@ -163,11 +219,11 @@ async function save(file, config, ctx) {
   const counts = { folders: (config.folders || []).length, favs: (config.favs || []).length, schedules: (config.schedules || []).length,
     queue: (config.queue || []).length, playlists: 0, scheduled: 0, scheduledLeftOut: 0 };
   for (const f of (await listFiles(ctx.playlistDir, false)).filter(f => /\.json$/i.test(f))) {
-    entries.push({ name: 'playlists/app/' + path.basename(f), data: await fsp.readFile(f), mtime: (await fsp.stat(f)).mtime }); counts.playlists++;
+    entries.push({ name: 'playlists/app/' + path.basename(f), file: f, mtime: (await fsp.stat(f)).mtime }); counts.playlists++;
   }
   if (ctx.playlistFolder) {
     for (const f of (await listFiles(ctx.playlistFolder, false)).filter(f => /\.m3u8?$/i.test(f))) {
-      entries.push({ name: 'playlists/folder/' + path.basename(f), data: await fsp.readFile(f), mtime: (await fsp.stat(f)).mtime }); counts.playlists++;
+      entries.push({ name: 'playlists/folder/' + path.basename(f), file: f, mtime: (await fsp.stat(f)).mtime }); counts.playlists++;
     }
   }
   let schedBytes = 0;
@@ -175,7 +231,7 @@ async function save(file, config, ctx) {
     const st = await fsp.stat(f).catch(() => null); if (!st) continue;
     if (schedBytes + st.size > MAX_SCHEDULED) { counts.scheduledLeftOut++; continue; }
     schedBytes += st.size;
-    entries.push({ name: 'scheduled/' + path.relative(ctx.schedFolder, f).split(path.sep).join('/'), data: await fsp.readFile(f), mtime: st.mtime });
+    entries.push({ name: 'scheduled/' + path.relative(ctx.schedFolder, f).split(path.sep).join('/'), file: f, mtime: st.mtime });
     counts.scheduled++;
   }
   const meta = {
@@ -233,6 +289,15 @@ async function restore(file, current, ctx) {
   const { meta } = await inspect(file);
   const z = await readZip(file);
   const notes = [];
+  // every file is first written next to its place (name.restoring) and checked; only when all of them are good are
+  // they put in place — a damaged backup changes nothing
+  const staged = [];   // { tmp, target, keepOld }
+  const stage = async (target, write) => {
+    const tmp = target + '.restoring';
+    staged.push({ tmp, target });
+    await write(tmp);
+  };
+  let committed = false;
   try {
     let cfg = JSON.parse((await z.get('config.json')).toString('utf8'));
     const old = meta.places || {};
@@ -251,7 +316,7 @@ async function restore(file, current, ctx) {
       const buf = await z.get(n);
       let out = buf;
       try { out = Buffer.from(JSON.stringify(deepMap(JSON.parse(buf.toString('utf8')), remap)), 'utf8'); } catch {}
-      await fsp.writeFile(target, out);
+      await stage(target, (tmp) => fsp.writeFile(tmp, out));
     }
     // playlists in the chosen playlists folder: put back there (a file already there is left alone); when that
     // folder can't be reached, into Music › BK Audio Player Playlists
@@ -270,7 +335,7 @@ async function restore(file, current, ctx) {
         const target = path.join(folder, path.basename(n));
         if (fs.existsSync(target)) continue;
         const text = (await z.get(n)).toString('utf8').split(/(\r?\n)/).map(l => (l.trim() && !l.startsWith('#') && !/^\r?\n$/.test(l) ? remap(l) : l)).join('');
-        await fsp.writeFile(target, text, 'utf8');
+        await stage(target, (tmp) => fsp.writeFile(tmp, text, 'utf8'));
       }
     }
     // the Scheduler's copied songs
@@ -280,12 +345,18 @@ async function restore(file, current, ctx) {
       const target = path.join(ctx.schedFolder, ...rel);
       if (!rel.length || rel.some(p => p === '..') || !isInside(target, ctx.schedFolder)) continue;   // never outside its folder
       await fsp.mkdir(path.dirname(target), { recursive: true });
-      await fsp.writeFile(target, await z.get(n));
+      await stage(target, (tmp) => z.copyTo(n, tmp));
     }
+    // all read and checked: now put in place
+    for (const s of staged) await fsp.rename(s.tmp, s.target);
+    committed = true;
     if (!same && meta.platform) notes.push(`made on ${osName(meta.platform)}: library folders may have to be added again`);
     cfg.justRestored = { made: meta.made, computer: meta.computer || '', version: meta.version || '', at: Date.now(), notes };
     return { config: cfg, openAtLogin: typeof meta.openAtLogin === 'boolean' ? meta.openAtLogin : null, notes };
-  } finally { await z.close(); }
+  } finally {
+    await z.close();
+    if (!committed) for (const s of staged) await fsp.rm(s.tmp, { force: true }).catch(() => {});
+  }
 }
 
 module.exports = { save, inspect, describe, restore, makeRemap, deepMap, writeZip, readZip, when };

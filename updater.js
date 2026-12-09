@@ -12,6 +12,9 @@
 //     or started straight from the .dmg / Downloads): the app only says that a new version is out and opens its
 //     download page.
 // Checks run 15 s after the start and then every 6 hours, unless switched off in Settings.
+// A new version is only installed by itself when latest.yml / latest-mac.yml carries the project's signature
+// (update-key.js) and the downloaded installer matches the checksum in it; otherwise it is only offered as a
+// download page.
 
 const { app, net, shell } = require('electron');
 const fs = require('fs');
@@ -19,6 +22,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile, spawn } = require('child_process');
+const updateKey = require('./update-key');
 
 const OWNER = 'bksrinivasvizag', REPO = 'BK-Audio-Player-Releases';
 const BASE = `https://github.com/${OWNER}/${REPO}`;
@@ -52,21 +56,63 @@ function shortError(e) {
   return m.split('\n')[0].slice(0, 160) || 'unknown problem';
 }
 
-// Windows installed copy: electron-updater (reads app-update.yml written by the build)
+// the update file of the latest release (latest.yml / latest-mac.yml), only when it carries the project's signature:
+// { version, files } — or null when the release has no signature, or one that doesn't match
+async function signedYml(name) {
+  const text = await getText(`${BASE}/releases/latest/download/${name}`);
+  let sig = '';
+  try { sig = await getText(`${BASE}/releases/latest/download/${name}.sig`); } catch (e) { if (!/HTTP 404/.test(e.message)) throw e; }
+  if (!sig || !updateKey.verify(text, sig)) return { yml: parseMacYml(text), signed: false };
+  return { yml: parseMacYml(text), signed: true };
+}
+function sha512File(file) {
+  return new Promise((resolve, reject) => {
+    const h = crypto.createHash('sha512');
+    fs.createReadStream(file).on('data', d => h.update(d)).on('end', () => resolve(h.digest('base64'))).on('error', reject);
+  });
+}
+
+// Windows installed copy: electron-updater (reads app-update.yml written by the build). It downloads by itself;
+// the installer is only run (on quit, or "Restart and update") after it was checked against the signed latest.yml.
 let updater = null;
+let verified = false;
 function nsisUpdater() {
   if (updater) return updater;
   updater = require('electron-updater').autoUpdater;
   updater.autoDownload = true;
-  updater.autoInstallOnAppQuit = true;
+  updater.autoInstallOnAppQuit = false;       // switched on below, once the download is checked
   updater.logger = null;
   updater.on('checking-for-update', () => set({ status: 'checking', error: null, failed: null }));
   updater.on('update-not-available', () => set({ status: 'none' }));
-  updater.on('update-available', (i) => set({ status: 'downloading', version: i.version, percent: 0 }));
+  updater.on('update-available', (i) => { verified = false; set({ status: 'downloading', version: i.version, percent: 0 }); });
   updater.on('download-progress', (p) => set({ status: 'downloading', percent: Math.round(p.percent || 0) }));
-  updater.on('update-downloaded', (i) => set({ status: 'ready', version: i.version, percent: 100 }));
+  updater.on('update-downloaded', (i) => {
+    verified = false;
+    checkDownload(i).then((ok) => {
+      if (ok === true) {
+        verified = true;
+        updater.autoInstallOnAppQuit = true;
+        if (typeof updater.addQuitHandler === 'function') updater.addQuitHandler();
+        set({ status: 'ready', version: i.version, percent: 100 });
+      } else {
+        // not signed (or not matching): only offered as a download page
+        set({ status: 'available', version: i.version, percent: 0, error: ok, failed: null });
+      }
+    }, (e) => set({ status: 'error', error: shortError(e), failed: 'download' }));
+  });
   updater.on('error', (e) => { if (state.status !== 'ready') set({ status: 'error', error: shortError(e), failed: state.status === 'downloading' ? 'download' : 'check' }); });
   return updater;
+}
+// true, or why the downloaded installer is not installed by itself
+async function checkDownload(i) {
+  const { yml, signed } = await signedYml('latest.yml');
+  if (!signed) return 'this version is not signed: download it from the releases page';
+  if (yml.version !== i.version) return 'the signed version is not the one downloaded';
+  const file = i.downloadedFile;
+  if (!file || !fs.existsSync(file)) return 'the download is missing';
+  const have = await sha512File(file);
+  if (!yml.files.some(f => f.sha512 === have)) return 'the download does not match the signed checksum';
+  return true;
 }
 
 // portable copy (and a Mac release without latest-mac.yml): …/releases/latest redirects to …/releases/tag/vX.Y.Z
@@ -252,8 +298,8 @@ async function macPrepare(v, file) {
 async function macCheck() {
   set({ status: 'checking', error: null, failed: null });
   const cur = app.getVersion();
-  let yml = null;
-  try { yml = parseMacYml(await getText(`${BASE}/releases/latest/download/latest-mac.yml`)); }
+  let yml = null, signed = false;
+  try { ({ yml, signed } = await signedYml('latest-mac.yml')); }
   catch (e) { if (!/HTTP 404/.test(e.message)) throw e; }
   if (!yml || !yml.version) {
     // a release without latest-mac.yml (made before 1.5.14, or its Mac build is not finished): only say it is out
@@ -261,6 +307,8 @@ async function macCheck() {
     return set(newer(v, cur) ? { status: 'available', version: v } : { status: 'none', version: v });
   }
   if (!newer(yml.version, cur)) return set({ status: 'none', version: yml.version });
+  // without the project's signature it is not installed by itself: only offered as a download page
+  if (!signed) return set({ status: 'available', version: yml.version });
   const file = pickDmg(yml.files);
   if (!file) return set({ status: 'available', version: yml.version });
   set({ status: 'downloading', version: yml.version, percent: 0 });
@@ -373,7 +421,7 @@ function start(sender, on) {
 
 // "Restart and update" (downloaded) or "Download" (opens the release page)
 function install() {
-  if (state.status === 'ready' && canInstall() && updater) {
+  if (state.status === 'ready' && canInstall() && updater && verified) {
     setImmediate(() => updater.quitAndInstall(true, true));   // quiet install, then start the new version
     return true;
   }

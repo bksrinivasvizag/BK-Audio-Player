@@ -25,13 +25,14 @@ const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { window
 
 // ---------------- Windows ----------------
 const HK = 'HKEY_CURRENT_USER\\Software\\Classes';
-const regStr = (s) => '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+// control characters (line breaks…) become spaces: a name can never add lines of its own to the .reg file
+const regStr = (s) => '"' + String(s).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
 // the playlist submenu is written once and shared by every file type (ExtendedSubCommandsKey)
 const PL_MENU = 'BKAudioPlayer.Playlists';
 const MAX_MENU_PLAYLISTS = 40;
 // which playlists the submenu shows: the most recently saved ones (list comes newest first), A to Z
 function playlistMenuItems(names) {
-  const list = [...new Set((names || []).map(n => String(n).trim()).filter(Boolean))];
+  const list = [...new Set((names || []).map(n => String(n).replace(/[\u0000-\u001f\u007f]/g, ' ').trim()).filter(Boolean))];
   const shown = list.slice(0, MAX_MENU_PLAYLISTS).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
   return { shown, more: list.length > shown.length };
 }

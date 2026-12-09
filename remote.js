@@ -9,6 +9,7 @@
 //   /api/q/NAME  requests answered by the player (queue, search, folders, playlists, sound cards, actions…)
 const http = require('http');
 const os = require('os');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
@@ -24,6 +25,42 @@ let state = {};
 let current = null;   // { port, lan, key }
 let ask = async () => ({ ok: false, error: 'the player is not ready' });
 const clients = new Set();   // open live-update connections
+
+// Wrong keys: after MAX_FAILS wrong tries a device (an IP address) has to wait, longer each time, so a key
+// can't be found by trying them all. Programs on this PC (Stream Deck) are never locked out.
+const MAX_FAILS = 10, LOCK_MS = 10 * 60000;
+const fails = new Map();   // ip → { n, locks, until }
+const isLoopback = (ip) => /^(127\.|::1$|::ffff:127\.)/.test(ip || '');
+function lockedFor(ip) {
+  const f = fails.get(ip);
+  return f && f.until > Date.now() ? f.until - Date.now() : 0;
+}
+function wrongKey(ip) {
+  if (isLoopback(ip)) return;
+  const f = fails.get(ip) || { n: 0, locks: 0, until: 0 };
+  f.n++;
+  if (f.n >= MAX_FAILS) { f.n = 0; f.locks++; f.until = Date.now() + LOCK_MS * Math.min(2 ** (f.locks - 1), 144); }
+  fails.set(ip, f);
+  if (fails.size > 5000) fails.delete(fails.keys().next().value);
+}
+// the keys compared in constant time (no hint from how long a wrong key takes)
+const digest = (k) => crypto.createHash('sha256').update(String(k == null ? '' : k)).digest();
+const sameKey = (a, b) => crypto.timingSafeEqual(digest(a), digest(b));
+// Web pages in a browser must not reach the player: a page on another site (Sec-Fetch-Site / Origin) or one
+// reached through a name that points at this PC from outside (DNS rebinding: Host is not an address or a
+// local name) is refused. The phone page itself, Stream Deck and Companion send none of these.
+function fromWebPage(req) {
+  const site = req.headers['sec-fetch-site'];
+  if (site && site !== 'same-origin' && site !== 'none') return true;
+  const host = String(req.headers.host || '').toLowerCase();
+  const name = host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  const localName = !name || /^[\d.]+$/.test(name) || name.includes(':') || name === 'localhost' || !name.includes('.') ||
+    /\.(local|lan|home|internal|home\.arpa)$/.test(name);
+  if (!localName) return true;
+  const origin = req.headers.origin;
+  if (origin && origin !== 'null') { try { if (new URL(origin).host.toLowerCase() !== host) return true; } catch { return true; } }
+  return false;
+}
 
 // The PC's networks with their names, the one a phone most likely shares first (Wi-Fi / cable / VLAN before
 // VPNs, ZeroTier, audio networks like Dante and virtual adapters). The user can pick another in Settings.
@@ -51,7 +88,11 @@ function urls(opts) {
 }
 const info = (opts) => ({ on: true, urls: urls(opts), nets: opts.lan ? lanNets(opts) : [] });
 
-function stop() {
+// start and stop one at a time (two quick changes in Settings must not overlap)
+let chain = Promise.resolve();
+const serial = (fn) => { const p = chain.then(fn, fn); chain = p.catch(() => {}); return p; };
+function stop() { return serial(stopNow); }
+function stopNow() {
   return new Promise((resolve) => {
     if (!server) return resolve();
     const s = server; server = null; current = null;
@@ -63,8 +104,9 @@ function stop() {
   });
 }
 // sendCommand(cmd, arg): simple commands; askPlayer(name, params) → Promise of the player's answer
-async function start(opts, sendCommand, askPlayer) {
-  await stop();
+function start(opts, sendCommand, askPlayer) { return serial(() => startNow(opts, sendCommand, askPlayer)); }
+async function startNow(opts, sendCommand, askPlayer) {
+  await stopNow();
   if (askPlayer) ask = askPlayer;
   return new Promise((resolve) => {
     const s = http.createServer((req, res) => handle(req, res, opts, sendCommand));
@@ -97,9 +139,10 @@ function send(res, code, body, type = 'application/json; charset=utf-8') {
 function readBody(req, limit = 200000) {
   return new Promise((resolve) => {
     let size = 0; const parts = [];
-    req.on('data', (d) => { size += d.length; if (size > limit) { req.destroy(); resolve(''); } else parts.push(d); });
+    // too big: the rest is not kept, and the answer is "too large" (the connection is closed after it)
+    req.on('data', (d) => { size += d.length; if (size > limit) { parts.length = 0; resolve(null); } else parts.push(d); });
     req.on('end', () => resolve(Buffer.concat(parts).toString('utf8')));
-    req.on('error', () => resolve(''));
+    req.on('error', () => resolve(null));
   });
 }
 function handle(req, res, opts, sendCommand) {
@@ -113,8 +156,20 @@ function handle(req, res, opts, sendCommand) {
   if (url.pathname === '/' || url.pathname === '/remote' || url.pathname === '/phone' || url.pathname === '/phone/') {
     try { return send(res, 200, fs.readFileSync(path.join(UI, 'index.html')), 'text/html; charset=utf-8'); } catch { return send(res, 500, 'remote page missing', 'text/plain'); }
   }
-  const key = url.searchParams.get('k') || req.headers['x-key'];
-  if (String(key) !== String(opts.key)) return send(res, 403, url.pathname.startsWith('/api') ? { ok: false, error: 'wrong key' } : forbiddenPage(), url.pathname.startsWith('/api') ? undefined : 'text/html; charset=utf-8');
+  const isApi = url.pathname.startsWith('/api');
+  if (fromWebPage(req)) return send(res, 403, { ok: false, error: 'not allowed from a web page' });
+  const ip = req.socket.remoteAddress;
+  const wait = lockedFor(ip);
+  if (wait) {
+    res.setHeader('Retry-After', String(Math.ceil(wait / 1000)));
+    return send(res, 429, { ok: false, error: `too many wrong keys — try again in ${Math.ceil(wait / 60000)} min` });
+  }
+  const key = req.headers['x-key'] || url.searchParams.get('k');
+  if (!opts.key || !sameKey(key, opts.key)) {
+    wrongKey(ip);
+    return send(res, 403, isApi ? { ok: false, error: 'wrong key' } : forbiddenPage(), isApi ? undefined : 'text/html; charset=utf-8');
+  }
+  fails.delete(ip);
   if (url.pathname === '/api/status') return send(res, 200, { ok: true, ...state });
   if (url.pathname === '/api/events') {          // live updates for the phone / tablet page
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
@@ -131,6 +186,7 @@ function handle(req, res, opts, sendCommand) {
       let params = {};
       try {
         const body = req.method === 'POST' ? await readBody(req) : '';
+        if (body === null) { res.setHeader('Connection', 'close'); res.on('finish', () => req.destroy()); return send(res, 413, { ok: false, error: 'request too large' }); }
         params = body ? JSON.parse(body) : JSON.parse(url.searchParams.get('p') || '{}');
       } catch { return send(res, 400, { ok: false, error: 'bad request' }); }
       let r;
@@ -141,7 +197,13 @@ function handle(req, res, opts, sendCommand) {
   }
   const m = url.pathname.match(/^\/api\/([a-z]+)$/);
   if (m && COMMANDS.includes(m[1])) {
-    const arg = m[1] === 'volume' ? Number(url.searchParams.get('v')) : m[1] === 'seek' || m[1] === 'jump' ? Number(url.searchParams.get('s')) : undefined;
+    const need = m[1] === 'volume' ? 'v' : m[1] === 'seek' || m[1] === 'jump' ? 's' : null;
+    let arg;
+    if (need) {
+      const raw = url.searchParams.get(need);
+      arg = raw === null || raw.trim() === '' ? NaN : Number(raw);
+      if (!isFinite(arg)) return send(res, 400, { ok: false, error: `${m[1]} needs ?${need}=a number` });
+    }
     sendCommand(m[1], arg);
     return send(res, 200, { ok: true, command: m[1] });
   }

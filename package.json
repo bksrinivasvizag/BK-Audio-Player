@@ -26,8 +26,11 @@
       "media.js",
       "youtube.js",
       "scheduler.js",
+      "folder-queue.js",
+      "schedule-log.js",
       "updater.js",
       "backup.js",
+      "update-key.js",
       "remote-ui/**/*",
       "renderer/**/*"
     ],

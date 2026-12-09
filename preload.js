@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('api', {
   setGlobalShortcuts: (on) => ipcRenderer.invoke('shortcuts:set', on),
   globalShortcutState: () => ipcRenderer.invoke('shortcuts:state'),
   confirm: (o) => ipcRenderer.invoke('dialog:confirm', o),
+  clock: { check: () => ipcRenderer.invoke('clock:check'), fix: (ms) => ipcRenderer.invoke('clock:fix', ms) },
+  playlog: { write: (lines) => ipcRenderer.send('playlog:write', lines), recent: () => ipcRenderer.invoke('playlog:recent'), open: (which) => ipcRenderer.invoke('playlog:open', which) },
   playlists: {
     list: () => ipcRenderer.invoke('playlists:list'),
     save: (name, paths) => ipcRenderer.invoke('playlists:save', name, paths),
@@ -45,6 +47,16 @@ contextBridge.exposeInMainWorld('api', {
   decoderCount: () => ipcRenderer.invoke('media:decoders'),
   openVideo: (p) => ipcRenderer.invoke('media:openVideo', p),
   // Scheduler: songs at set times (scheduler.js decides when; this window plays them)
+  // a folder in the queue / a playlist (folder-queue.js): its songs, picked when its turn comes
+  folder: {
+    pick: (folder, o) => ipcRenderer.invoke('folder:pick', folder, o),
+    info: (folder, o) => ipcRenderer.invoke('folder:info', folder, o),
+    reset: (folder, o) => ipcRenderer.invoke('folder:reset', folder, o),
+    line: (folder, o) => ipcRenderer.invoke('folder:line', folder, o),
+    defaults: () => ipcRenderer.invoke('folder:defaults'),
+    setDefaults: (o) => ipcRenderer.invoke('folder:setDefaults', o),
+    choose: () => ipcRenderer.invoke('folder:choose'),
+  },
   sched: {
     list: () => ipcRenderer.invoke('sched:list'),
     soon: () => ipcRenderer.invoke('sched:soon'),
@@ -54,6 +66,17 @@ contextBridge.exposeInMainWorld('api', {
     setOn: (on) => ipcRenderer.invoke('sched:on', on),
     runNow: (id) => ipcRenderer.invoke('sched:runNow', id),
     whereOf: (paths) => ipcRenderer.invoke('sched:whereOf', paths),
+    skip: (id, date, time, wholeDay) => ipcRenderer.invoke('sched:skip', id, date, time, wholeDay),
+    unskip: (id, date, time) => ipcRenderer.invoke('sched:unskip', id, date, time),
+    another: (id) => ipcRenderer.invoke('sched:another', id),
+    report: (ev) => ipcRenderer.invoke('sched:report', ev),
+    upcoming: (hours) => ipcRenderer.invoke('sched:upcoming', hours),
+    logRecent: () => ipcRenderer.invoke('sched:logRecent'),
+    logOpen: (which) => ipcRenderer.invoke('sched:logOpen', which),
+    skipSong: (id, date, time, song, on) => ipcRenderer.invoke('sched:skipSong', id, date, time, song, on),
+    swapSong: (id, song) => ipcRenderer.invoke('sched:swapSong', id, song),
+    newRound: (id) => ipcRenderer.invoke('sched:newRound', id),
+    pickFolder: () => ipcRenderer.invoke('sched:pickFolder'),
     pickFiles: () => ipcRenderer.invoke('sched:pickFiles'),
     openFolder: () => ipcRenderer.invoke('sched:openFolder'),
     onEvent: (cb) => ipcRenderer.on('sched:event', (_e, ev) => cb(ev)),

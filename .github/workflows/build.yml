@@ -9,8 +9,12 @@
 #                                                 (+ latest-mac.yml: the Mac app updates itself from the .dmg, updater.js)
 #   The installed apps look there for new versions (updater.js, build.publish in package.json).
 #
-# Needs the secret RELEASES_TOKEN (Settings → Secrets and variables → Actions): a fine-grained token
-# with "Contents: Read and write" on BK-Audio-Player-Releases only.
+# Needs two secrets (Settings → Secrets and variables → Actions):
+#   RELEASES_TOKEN      a fine-grained token with "Contents: Read and write" on BK-Audio-Player-Releases only
+#   UPDATE_SIGNING_KEY  the private key that signs latest.yml / latest-mac.yml (the whole .pem text); the apps
+#                       only install a new version by themselves when it is signed (update-key.js, build/sign-update.js)
+# The actions are pinned to exact commits (a moved tag can't change what runs with these secrets), and the
+# packages come from package-lock.json (npm ci): a build only uses versions that were checked in.
 # Files on a Releases page don't count against the Actions storage quota (build "artifacts" do).
 # Only a run with "Publish on the Releases page" turned off keeps its files as artifacts, for 3 days.
 name: Build BK Audio Player
@@ -39,14 +43,19 @@ jobs:
     outputs:
       tag: ${{ steps.v.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Check the token for the public downloads repository
+      - name: Check the token for the public downloads repository, and the update signing key
         env:
           RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           if [ -z "$RELEASES_TOKEN" ]; then
             echo "::error::Missing secret RELEASES_TOKEN: a fine-grained token with 'Contents: Read and write' on $DOWNLOADS_REPO (Settings > Secrets and variables > Actions)"
+            exit 1
+          fi
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::error::Missing secret UPDATE_SIGNING_KEY: the private key that signs the update files (Settings > Secrets and variables > Actions)"
             exit 1
           fi
 
@@ -56,7 +65,7 @@ jobs:
           echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
           echo "tag=v$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           repository: ${{ env.DOWNLOADS_REPO }}
           token: ${{ secrets.RELEASES_TOKEN }}
@@ -76,7 +85,7 @@ jobs:
 
             **Mac:** open the .dmg and drag BK Audio Player to Applications. The first time, macOS may say it can't check the app for malicious software: open *System Settings → Privacy & Security* and click *Open Anyway* (once). If it ever says the app is damaged, run in Terminal: `xattr -cr "/Applications/BK Audio Player.app"`. From version 1.5.14 on, new versions download by themselves and are installed when you quit the app.
 
-            (`latest.yml`, `latest-mac.yml` and the `.blockmap` file are for the automatic updates; you don't need to download them.)
+            (`latest.yml`, `latest-mac.yml`, their `.sig` signatures and the `.blockmap` file are for the automatic updates; you don't need to download them.)
 
   # 2. build on Windows and on a Mac with Apple chip, then add the files to the release.
   #    Windows builds on the self-hosted runner on the developer's PC (D:\actions-runner, starts hidden at
@@ -92,26 +101,30 @@ jobs:
           - os: [self-hosted, Windows, X64]
             target: windows-x64
             args: --win --x64
+            sign: dist/latest.yml
             files: |
               dist/*.exe
               dist/*.exe.blockmap
               dist/latest.yml
+              dist/latest.yml.sig
           - os: macos-latest
             target: macos-arm64
             args: --mac --arm64
+            sign: dist/latest-mac.yml
             files: |
               dist/*.dmg
               dist/latest-mac.yml
+              dist/latest-mac.yml.sig
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
       - name: Install
-        run: npm install
+        run: npm ci
 
       - name: Build
         run: npx electron-builder ${{ matrix.args }} --publish never
@@ -128,9 +141,15 @@ jobs:
           codesign -dv "$APP" 2>&1 | grep -E 'Signature=|flags='
           codesign --verify --strict "$APP/Contents/Resources/ffmpeg/ffmpeg" && echo "ffmpeg signed too"
 
+      # latest.yml / latest-mac.yml signed with the project's key: the installed apps check it before they update
+      - name: Sign the update file
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: node build/sign-update.js ${{ matrix.sign }}
+
       - name: Add the files to the release
         if: needs.release.result == 'success'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           repository: ${{ env.DOWNLOADS_REPO }}
           token: ${{ secrets.RELEASES_TOKEN }}
@@ -141,7 +160,7 @@ jobs:
       - name: Keep the files for 3 days (run not published)
         if: needs.release.result != 'success'
         continue-on-error: true   # the account's artifact storage may be full: the build itself still counts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: audio-player-${{ matrix.target }}
           path: ${{ matrix.files }}

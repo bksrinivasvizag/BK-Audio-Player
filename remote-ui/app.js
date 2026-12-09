@@ -115,8 +115,10 @@
   }
   async function q(name, params = {}, quiet = false) {
     try {
-      const r = await fetch(`/api/q/${name}?k=${encodeURIComponent(K)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(params) });
+      // the key goes in a header (not in the address, where it would be kept in logs)
+      const r = await fetch(`/api/q/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Key': K }, body: JSON.stringify(params) });
       if (r.status === 403) { keyGone(); return { ok: false }; }
+      if (r.status === 429) { toast('Too many wrong keys from this phone — wait a few minutes', true); return { ok: false }; }
       const j = await r.json();
       if (!quiet) { if (j.msg) toast(j.msg, j.ok === false); else if (j.ok === false && j.error) toast(j.error, true); }
       return j;
@@ -126,7 +128,8 @@
     }
   }
   const cmd = (name, arg) => q('cmd', { name, arg }, true);
-  function keyGone() { $('#gone').hidden = false; try { es && es.close(); } catch {} }
+  let pollTimer = null;
+  function keyGone() { $('#gone').hidden = false; clearInterval(pollTimer); pollTimer = null; try { es && es.close(); } catch {} }
 
   // ---------------- live state ----------------
   let st = {}, stAt = 0, es = null, connected = false;
@@ -138,7 +141,7 @@
     $('#banner').hidden = ok;
   }
   function connect() {
-    if (!window.EventSource) { poll(); setInterval(poll, 1000); return; }
+    if (!window.EventSource) { poll(); pollTimer = setInterval(poll, 1000); return; }
     es = new EventSource(`/api/events?k=${encodeURIComponent(K)}`);
     es.addEventListener('state', (e) => { try { onState(JSON.parse(e.data)); } catch {} setConn(true); });
     // the player's messages ("Loop all: on", "Added 3 songs…"), also for what is done on the PC
@@ -147,12 +150,12 @@
     es.onerror = () => {
       setConn(false);
       if (es.readyState === 2) {               // closed for good (e.g. the player restarted): check the key, try again
-        fetch(`/api/status?k=${encodeURIComponent(K)}`).then((r) => { if (r.status === 403) keyGone(); else setTimeout(connect, 2000); }, () => setTimeout(connect, 3000));
+        fetch('/api/status', { headers: { 'X-Key': K } }).then((r) => { if (r.status === 403) keyGone(); else setTimeout(connect, 2000); }, () => setTimeout(connect, 3000));
       }
     };
   }
   async function poll() {   // old browsers without live updates
-    try { const r = await fetch(`/api/status?k=${encodeURIComponent(K)}`); if (r.status === 403) return keyGone(); onState(await r.json()); setConn(true); } catch { setConn(false); }
+    try { const r = await fetch('/api/status', { headers: { 'X-Key': K } }); if (r.status === 403) return keyGone(); if (!r.ok) return setConn(false); onState(await r.json()); setConn(true); } catch { setConn(false); }
   }
   function onState(s) {
     const prev = st;
@@ -406,12 +409,19 @@
   }
 
   // ---------------- queue ----------------
-  let queue = { items: [] }, qShow = 300;
+  let queue = { items: [] }, qShow = 300, qLoading = false, qAgain = false;
+  // one queue request at a time (the player pushes its state every second; a big queue on slow Wi-Fi takes
+  // longer): asked again meanwhile, it asks once more when the answer is back, so answers never arrive out of order
   async function loadQueue() {
-    const r = await q('queue', {}, true);
-    if (!r.ok) return;
-    queue = r; seen.qv = r.version;
-    renderQueue();
+    if (qLoading) { qAgain = true; return; }
+    qLoading = true;
+    try {
+      const r = await q('queue', {}, true);
+      if (r.ok) { queue = r; seen.qv = r.version; renderQueue(); }
+    } finally {
+      qLoading = false;
+      if (qAgain) { qAgain = false; if (queueShown() && st.qv !== seen.qv) loadQueue(); }
+    }
   }
   function renderQueue() {
     const items = queue.items || [];

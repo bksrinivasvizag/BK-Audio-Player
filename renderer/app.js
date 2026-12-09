@@ -43,6 +43,9 @@ const ICONS = {
   speed: '<path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/>',
+  hourglass: '<path d="M6 2h12M6 22h12"/><path d="M7 2v4c0 2 5 4 5 6s-5 4-5 6v4M17 2v4c0 2-5 4-5 6s5 4 5 6v4"/>',
+  timeline: '<path d="M3 12h18"/><circle cx="7" cy="12" r="2" fill="currentColor"/><path d="M7 5h6M15 19h5M7 5v5M17 14v5"/><circle cx="17" cy="12" r="2"/>',
   chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   folderOpen: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H7l-4 9z"/><path d="M3 19l3-8h16l-3 8z"/>',
   dot: '',
@@ -96,8 +99,8 @@ function modKeys(s) {
   if (!isMac) return String(s);
   return String(s).replace(/Ctrl\/⌘/g, '⌘').replace(/Ctrl ?\+ ?/g, '⌘').replace(/Alt ?\+ ?/g, '⌥').replace(/Shift ?\+ ?/g, '⇧').replace(/\bCtrl\b/g, '⌘');
 }
-function toast(msg) {
-  lastToast = String(msg || ''); const t = $('#toast'); t.textContent = modKeys(msg); t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+function toast(msg, ms = 2600) {
+  lastToast = String(msg || ''); const t = $('#toast'); t.textContent = modKeys(msg); t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
   if (remoteOn && lastToast) api.remote.toast?.(lastToast);   // phones / tablets show the player's messages too
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -242,17 +245,22 @@ let initDone = false;   // never save before the saved settings/queue have been 
 function saveNow() {
   if (!initDone) return;
   pushRemoteState(true);                         // a setting changed: phones / tablets see it at once
+  if (typeof tlTick === 'function') tlTick(true);   // (and the timeline follows it)
   // scheduled songs are not saved in the queue (they only play at their time); while they play, the song
   // they interrupted is saved as the current one
-  const keepQ = S.queue.filter(t => !t.sched), curT = S.queue[S.current], inRun = !!(curT && curT.sched);
+  // (a folder's songs are not saved either: the folder entry is; with one of them playing, the folder is the current)
+  const keepQ = S.queue.filter(t => !t.sched && !t.ff), curT0 = S.queue[S.current], inRun = !!(curT0 && curT0.sched);
+  const curT = curT0 && curT0.ff ? curT0.ff.entry : curT0;
   api.setConfig({
     folders: S.folders.map(f => ({ path: f.path, enabled: f.enabled })),
     queue: keepQ.map(t => t.path),
+    // each song's own timing (play only part of it, wait after it), by its place in the queue
+    queueTiming: keepQ.map((t, k) => (t.cut || t.waitAfter > 0 || t.stopAfter || t.playAt || t.playFor || t.playUntil ? { k, p: t.path, ...(t.cut ? { cut: t.cut } : {}), ...(t.waitAfter > 0 ? { wait: t.waitAfter } : {}), ...(t.stopAfter ? { stop: 1 } : {}), ...(t.playAt ? { at: t.playAt } : {}), ...(t.playFor ? { pf: t.playFor } : {}), ...(t.playUntil ? { pu: t.playUntil } : {}) } : null)).filter(Boolean),
     current: inRun ? (schedRun && schedRun.interrupted ? keepQ.indexOf(schedRun.interrupted) : -1) : keepQ.indexOf(curT),
-    position: inRun ? (schedRun ? schedRun.position : 0) : (audio.currentTime || 0),
+    position: inRun ? (schedRun ? schedRun.position : 0) : curT0 && curT0.ff ? 0 : (audio.currentTime || 0),
     loopMode: S.loopMode, shuffle: S.shuffle, volume: S.volume, muted: S.muted, theme: S.theme,
     outputDeviceId: S.outputDeviceId, outputDeviceName: S.outputDeviceName, fadeLen: S.fadeLen, expanded: [...S.expanded],
-    favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed, timeMode: S.timeMode, textSize: S.textSize, stopEach: S.stopEach, transition: S.transition, leveling: S.leveling, miniMinimize: S.miniMinimize, miniBounds: S.miniBounds, show: S.show, uiZoom: S.uiZoom, settingsBounds: S.settingsBounds,
+    favs: S.favs, recent: S.recent, counts: S.counts, resume: S.resume, resumeLong: S.resumeLong, speed: S.speed, timeMode: S.timeMode, textSize: S.textSize, stopEach: S.stopEach, transition: S.transition, leveling: S.leveling, miniMinimize: S.miniMinimize, miniBounds: S.miniBounds, tlBounds: S.tlBounds, longCut: S.longCut, clock12: !!S.clock12, show: S.show, uiZoom: S.uiZoom, settingsBounds: S.settingsBounds,
     cueDeviceId: S.cueDeviceId, cueDeviceName: S.cueDeviceName, cueVolume: S.cueVolume, cueSpeed: S.cueSpeed, cueOn: S.cueOn, playerName: S.playerName, ytChannels: S.ytChannels, globalShortcuts: S.globalShortcuts, layout: S.layout,
     mediaFilter: S.mediaFilter, ytInfo: S.ytInfo, ytAddLib: S.ytAddLib, ytMode: S.ytMode, ytWhere: S.ytWhere, ytQuality: S.ytQuality, ytBounds: S.ytBounds, clearEnd: S.clearEnd, removePlayed: S.removePlayed,
     resumeOnStart: S.resumeOnStart,                // "carry on playing" when the app opens again
@@ -269,7 +277,7 @@ function applyTheme(t) {
   app.classList.add('theme-' + t);
   $('#themeSelect').value = t;
   $('#themeCards').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.theme === t));
-  syncSettingsTheme(); syncMiniTheme(); syncYtTheme();
+  syncSettingsTheme(); syncMiniTheme(); syncYtTheme(); if (typeof syncTlTheme === 'function') syncTlTheme();
   renderQueue(); // studio shows numbers differently
   showNowPlaying();
   save();
@@ -285,6 +293,8 @@ function viewSize() {
   return { w: innerWidth + (L.leftAxis === 'y' ? 0 : extra), h: innerHeight + (L.leftAxis === 'y' ? extra : 0) };
 }
 // window-size classes (used by styles.css instead of @media, so the folded library still counts)
+// a window's place and size: true when it differs from the one kept (then it is saved; unchanged: nothing written)
+const sameBounds = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 function setViewClasses(box, w, h) {
   if (!box) return;
   box.classList.toggle('vw1000', w <= 1000);
@@ -300,6 +310,7 @@ function applyLayout() {
   split.classList.toggle('stacked', stacked);
   leftBox.style.flexBasis = (stacked ? S.layout.leftPctStacked : S.layout.leftPct) + '%';
   foldersPane.style.flexBasis = S.layout.foldersPct + '%';
+  if (typeof applyTlSide === 'function') applyTlSide();
 }
 function dragSplitter(el, onMove, cursorClass) {
   el.addEventListener('pointerdown', (e) => {
@@ -401,7 +412,7 @@ function renderSubfolders(f, i, node, depth) {
     const has = n.children.size > 0;
     const open = has && S.expanded.has(expKey(f.path, n.key));
     return `
-    <div class="row subf ${f.enabled ? '' : 'off'} ${isScoped(f.path, n.key) ? 'scoped' : ''}" data-i="${i}" data-key="${esc(n.key)}"
+    <div class="row subf ${f.enabled ? '' : 'off'} ${isScoped(f.path, n.key) ? 'scoped' : ''}" draggable="true" data-i="${i}" data-key="${esc(n.key)}"
          style="padding-left:${6 + depth * 18}px" title="${esc(n.key.replace(/\//g, ' › '))}\nClick to see the songs in this folder">
       <span class="tw ${has ? '' : 'none'} ${open ? 'open' : ''}" data-act="expand" title="${has ? 'Show subfolders' : ''}">${has ? icon('chev') : ''}</span>
       <span class="ficon">${icon('folder')}</span>
@@ -433,7 +444,7 @@ function renderFolders() {
     const has = !!f.tree && f.tree.children.size > 0;
     const open = has && S.expanded.has(expKey(f.path, ''));
     return `
-    <div class="row folder ${f.enabled ? '' : 'off'} ${f.missing ? 'missing' : ''} ${isScoped(f.path, '') ? 'scoped' : ''}" data-i="${i}" data-key="" title="${esc(f.path)}\nClick to see only this folder's songs">
+    <div class="row folder ${f.enabled ? '' : 'off'} ${f.missing ? 'missing' : ''} ${isScoped(f.path, '') ? 'scoped' : ''}" draggable="true" data-i="${i}" data-key="" title="${esc(f.path)}\nClick to see only this folder's songs · drag it to the queue">
       <span class="tw ${has ? '' : 'none'} ${open ? 'open' : ''}" data-act="expand" title="${has ? 'Show subfolders' : ''}">${has ? icon('chev') : ''}</span>
       <span class="chk ${f.enabled ? 'on' : ''}" data-act="toggle" title="Include in search">${f.enabled ? icon('check') : ''}</span>
       <span class="ficon">${icon('folder')}</span>
@@ -598,7 +609,7 @@ $('#searchInput').addEventListener('input', markSearchActive);
 $('#searchInput').addEventListener('input', debounce(renderResults, 120));
 $('#searchClear').onclick = () => { $('#searchInput').value = ''; renderResults(); $('#searchInput').focus(); };
 $('#searchInput').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && results[0]) { e.shiftKey ? addToQueue(results) : playNow(results[0]); }
+  if (e.key === 'Enter') { renderResults(); if (results[0]) e.shiftKey ? addToQueue(results) : playNow(results[0]); }
   if (e.key === 'Escape') { e.target.value = ''; renderResults(); }
 });
 $('#resultsTitle').addEventListener('click', (e) => { if (e.target.closest('#scopeChip')) { S.scope = null; renderFolders(); renderResults(); } });
@@ -805,6 +816,197 @@ function showInQueue(i) {                        // select a queue row and scrol
   markQueueSel();
 }
 const alreadyText = (already) => (already.length === 1 ? `“${already[0].name || 'YouTube video'}” is already in the queue` : `${already.length} songs are already in the queue`);
+// ================= A FOLDER IN THE QUEUE =================
+// One entry stands for a folder: when its turn comes, some of its songs (folder-queue.js picks them: a number, a
+// time, or all; at random or by name; songs already played wait for the rest) go in right under it and play; then
+// the queue goes on. Its songs (t.ff: { g: the group, entry: the folder entry }) leave the queue when the music
+// moves on from them, and are not saved. Options: right-click › Folder options…, defaults in Settings.
+const isFolderEntry = (t) => !!t && t.kind === 'folder';
+const FO_DEFAULTS = { how: 'count', n: 4, min: 10, cut: 'whole', cutMin: 3, order: 'random', rep: 'round', newSongs: 'join', done: 'again', then: 'next', sub: true };
+let folderGroupN = 0, folderAttempt = 0;
+const foOf = (t) => ({ ...FO_DEFAULTS, ...(S.folderDefaults || {}), ...(t.fo || {}) });
+function foWords(o) {
+  const how = o.how === 'all' ? 'all songs' : o.how === 'time' ? `${o.min} min of songs` : `${o.n} song${o.n === 1 ? '' : 's'}`;
+  return `${how} ${o.order === 'name' ? 'by name' : 'at random'}${o.cut === 'cut' ? `, each at most ${o.cutMin} min` : ''}${o.rep === 'fresh' ? ', may repeat' : ''}${!o.sub ? ', no subfolders' : ''}`;
+}
+// ---- the options form (Folder options…, and the defaults in Settings) ----
+const FO_FIELDS = [
+  ['how', 'Each time', [['all', 'all songs'], ['count', 'songs'], ['time', 'minutes']]],
+  ['cut', 'Each song', [['whole', 'plays to its end'], ['cut', 'plays at most (min)']]],
+  ['order', 'Order', [['random', 'At random'], ['name', 'By name (1, 2, 3…)']]],
+  ['rep', 'Songs already played', [['round', 'Not again until every song has played'], ['fresh', 'Any song, chosen afresh each time']]],
+  ['newSongs', 'Songs added to the folder later', [['join', 'Join in'], ['first', 'Play first']]],
+  ['done', 'When every song has played', [['again', 'Start a new round'], ['skip', 'Pass the folder over']]],
+  ['then', 'After the folder’s songs', [['next', 'Go on with the queue'], ['again', 'Play this folder again'], ['stop', 'Stop']]],
+];
+function foFormMake(box, onChange) {
+  // (the number box and its buttons stay on one row)
+  box.innerHTML = FO_FIELDS.map(([k, label, opts]) => `<div class="fo-row" data-row="${k}"><span class="fo-lbl">${esc(label)}</span><span class="fo-ctl">`
+    + (k === 'how' ? '<input type="number" class="fo-num" data-n="how" min="1" step="1" title="How many songs, or how many minutes">' : '')
+    + `<span class="seg se-seg" data-f="${k}">${opts.map(([v, t]) => `<button type="button" data-v="${v}">${esc(t)}</button>`).join('')}</span>`
+    + (k === 'cut' ? '<input type="number" class="fo-num" data-n="cutMin" min="1" max="600" step="1" title="How many minutes each song plays at most">' : '') + '</span></div>').join('')
+    + '<label class="set-row check fo-sub"><input type="checkbox" data-f="sub"> With its subfolders</label><div class="set-note fo-note"></div>';
+  box._change = onChange;
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-v]'); if (!b || !box._o) return;
+    box._o[b.closest('[data-f]').dataset.f] = b.dataset.v; foFormShow(box); box._change?.();
+  });
+  const num = box.querySelector('.fo-num[data-n="how"]');
+  const take = (n) => { if (box._o.how === 'time') box._o.min = n; else box._o.n = n; };
+  num.addEventListener('input', () => { const n = Math.round(+num.value); if (n >= 1 && box._o) { take(Math.min(box._o.how === 'time' ? 600 : 200, n)); foFormShow(box); box._change?.(); } });
+  num.addEventListener('change', () => { if (!box._o) return; const n = Math.round(+num.value); if (n >= 1) take(Math.min(box._o.how === 'time' ? 600 : 200, n)); num.value = ''; foFormShow(box); box._change?.(); });
+  const cn = box.querySelector('.fo-num[data-n="cutMin"]');
+  cn.addEventListener('input', () => { const n = Math.round(+cn.value); if (n >= 1 && box._o) { box._o.cutMin = Math.min(600, n); foFormShow(box); box._change?.(); } });
+  cn.addEventListener('change', () => { if (box._o) { cn.value = ''; foFormShow(box); } });
+  box.querySelector('[data-f="sub"]').addEventListener('change', (e) => { if (box._o) { box._o.sub = e.target.checked; foFormShow(box); box._change?.(); } });
+}
+function foFormSet(box, o) { box._o = { ...FO_DEFAULTS, ...o }; foFormShow(box); }
+function foFormShow(box) {
+  const o = box._o; if (!o) return;
+  box.querySelectorAll('[data-f] [data-v]').forEach(b => b.classList.toggle('on', o[b.closest('[data-f]').dataset.f] === b.dataset.v));
+  const num = box.querySelector('.fo-num[data-n="how"]');
+  num.hidden = o.how === 'all'; num.max = o.how === 'time' ? '600' : '200';
+  if (num.ownerDocument.activeElement !== num) num.value = String(o.how === 'time' ? o.min : o.n);
+  box.querySelector('[data-f="sub"]').checked = o.sub !== false;
+  const cn = box.querySelector('.fo-num[data-n="cutMin"]');
+  cn.hidden = o.cut !== 'cut';
+  if (cn.ownerDocument.activeElement !== cn) cn.value = String(o.cutMin || 3);
+  box.querySelector('[data-row="newSongs"]').hidden = box.querySelector('[data-row="done"]').hidden = o.rep === 'fresh';
+  const how = o.how === 'all' ? (o.rep === 'round' ? 'all its songs not played yet in this round play' : 'all its songs play')
+    : o.how === 'time' ? (o.cut === 'cut' ? `as many songs as fit in ${o.min} min play (each counts as at most ${o.cutMin} min${o.order === 'name' ? '; by name it stops before a song that would go over' : ''})`
+      : `as many whole songs as fit in ${o.min} min play (none is cut off; songs longer than ${o.min} min are left out${o.order === 'name' ? '; by name it stops before a song that would go over, so it is often a little less' : ''})`)
+    : `${o.n === 1 ? '1 song plays' : o.n + ' songs play'}`;
+  box.querySelector('.fo-note').textContent = `When its turn comes, ${how}, ${o.order === 'name' ? 'in name order (going on from where it stopped last time)' : 'chosen at random'}. `
+    + (o.rep === 'round' ? `A song plays again only once every song of the folder has played (remembered, also after a restart)${o.newSongs === 'first' ? '; songs added to the folder play first' : ''}. When every song has played: ${o.done === 'skip' ? 'the folder is passed over until you start its round again' : 'a new round starts'}. ` : 'Any song may come again. ')
+    + (o.cut === 'cut' ? `Each song plays at most ${o.cutMin} min, then fades out to the next (a shorter one plays to its end). ` : '')
+    + { next: 'Then the queue goes on.', again: 'Then this folder plays again (it never moves on by itself).', stop: 'Then the music stops.' }[o.then];
+}
+let foEntry = null;
+function openFolderOptions(e) {
+  if (!isFolderEntry(e)) return;
+  foEntry = e;
+  $('#foTitle').textContent = `Folder options — ${e.name}`;
+  $('#foPath').textContent = e.folder;
+  $('#foUseDef').checked = !e.fo;
+  foFormSet($('#foForm'), foOf(e));
+  $('#foForm').classList.toggle('off', !e.fo);
+  const f = e.finfo;
+  $('#foRoundRow').hidden = !(f && f.total) || foOf(e).rep !== 'round';
+  if (f && f.total) $('#foRound').textContent = f.done ? `Every song (${f.total}) has played` : `Round ${f.round || 1}: ${f.played} of ${f.total} played`;
+  openModal('#folderModal');
+}
+$('#foUseDef').addEventListener('change', (e) => {
+  $('#foForm').classList.toggle('off', e.target.checked);
+  if (e.target.checked && foEntry) foFormSet($('#foForm'), foOf({}));        // (shows the defaults)
+});
+$('#foCancel').onclick = () => closeModals();
+$('#foSave').onclick = async () => {
+  const e = foEntry; if (!e) return;
+  const o = $('#foUseDef').checked ? null : { ...$('#foForm')._o };
+  e.fo = o;
+  e.path = await api.folder.line(e.folder, o);
+  e.finfo = null; folderInfoAsked.delete(e);
+  closeModals(); renderQueue(); save();
+  toast(`“${e.name}”: ${foWords(foOf(e))}${o ? '' : ' (the default)'}`);
+};
+$('#foNewRound').onclick = () => { if (foEntry) folderNewRound(foEntry).then(() => openFolderOptions(foEntry)); };
+async function folderNewRound(e) {
+  if (!(await api.confirm({ message: `Start the round of “${e.name}” again?`, detail: 'Every song of the folder can play again — also the ones that played in this round.', ok: 'Start again' }))) return;
+  await api.folder.reset(e.folder, e.fo).catch(() => {});
+  for (const x of S.queue) if (isFolderEntry(x) && x.folder === e.folder) { x.finfo = null; folderInfoAsked.delete(x); }
+  renderQueue(); toast(`“${e.name}”: a new round — every song can play again`);
+}
+// Settings › Folders in the queue: the defaults (every folder without options of its own follows them)
+foFormMake($('#foForm'));
+foFormMake($('#foDefForm'), () => {
+  S.folderDefaults = { ...$('#foDefForm')._o };
+  api.folder.setDefaults(S.folderDefaults).catch(() => {});
+  for (const x of S.queue) if (isFolderEntry(x) && !x.fo) { x.finfo = null; folderInfoAsked.delete(x); }
+  renderQueue();
+});
+async function addFolderEntry(folder, at) {
+  if (!folder) return;
+  const line = await api.folder.line(folder, null);
+  addToQueue([{ path: line, kind: 'folder', folder, fo: null, name: folderName(folder) || folder, ext: 'FOLDER' }], at);
+}
+// the songs a folder entry put in the queue (all of them, or one group)
+const folderSongsOf = (e) => S.queue.filter(t => t.ff && t.ff.entry === e);
+// the last song of a folder that says "stop" after its songs has ended: stop there (its songs leave the queue)
+function folderThenStop(was) {
+  const fe = S.queue[was];
+  if (!(fe && fe.ff && foOf(fe.ff.entry).then === 'stop' && !pfLeft(fe.ff.entry) && !S.queue.some((t, k) => k > was && t.ff && t.ff.g === fe.ff.g))) return false;
+  stop(); dropFolderGroup(fe.ff.g); S.current = -1; showNowPlaying(); renderQueue(); save();
+  toast(`“${fe.ff.entry.name}” has played — stopped`);
+  return true;
+}
+function dropFolderGroup(g) {
+  const cur = S.queue[S.current], sel = S.queue[S.selected];
+  const gone = S.queue.filter(t => t.ff && t.ff.g === g);
+  if (!gone.length) return;
+  for (const t of gone) qSel.delete(t);
+  S.queue = S.queue.filter(t => !(t.ff && t.ff.g === g));
+  S.current = cur ? S.queue.indexOf(cur) : -1;
+  S.selected = sel ? S.queue.indexOf(sel) : -1;
+}
+// the music moves to entry i: the songs of the folder that was playing leave the queue (→ i's new place)
+function folderLeave(i) {
+  const cur = S.queue[S.current], target = S.queue[i];
+  if (!cur || !cur.ff || (target && target.ff && target.ff.g === cur.ff.g)) return i;
+  dropFolderGroup(cur.ff.g);
+  return S.queue.indexOf(target);
+}
+// a folder entry's turn: its songs go in under it and the first plays. Nothing to play (the folder can't be read,
+// every song played with “pass over”): the queue goes on after it
+async function playFolderEntry(i, { autoplay = true, auto = false } = {}, tries = 0) {
+  const e = S.queue[i]; if (!isFolderEntry(e)) return;
+  const attempt = ++folderAttempt;
+  // its songs from before leave (the music isn't on them: playIndex took care of that)
+  for (const g of new Set(folderSongsOf(e).map(t => t.ff.g))) { if (!(S.queue[S.current]?.ff?.g === g)) dropFolderGroup(g); }
+  const pa = playbackAttempt;
+  const r = await api.folder.pick(e.folder, e.fo).catch(err => ({ ok: false, error: String(err?.message || err) }));
+  if (attempt !== folderAttempt || pa !== playbackAttempt) return;   // (stopped, or something else played, meanwhile)
+  i = S.queue.indexOf(e); if (i < 0) return;
+  shuffleDone.add(e);
+  if (!r || !r.ok || !r.tracks || !r.tracks.length) {
+    e.pfOn = false;
+    toast((r && r.error) || `Nothing to play in “${e.name}”`, 4000);
+    if (r && r.done) e.finfo = { ...(e.finfo || {}), done: true };
+    renderQueue();
+    if (!auto || tries >= S.queue.length) return;
+    const was = S.current; S.current = i;
+    const j = nextIndex(true); S.current = was;
+    if (j < 0 || j === i) { stop(); toast('End of queue'); return; }
+    if (isFolderEntry(S.queue[j])) return playFolderEntry(j, { autoplay, auto }, tries + 1);
+    return playIndex(j, { autoplay, auto });
+  }
+  e.finfo = { played: r.played, total: r.total, round: r.round, long: r.long };
+  if (pfTimed(e) && !e.pfOn) {                                         // (a length of time / until a time: its turn starts)
+    e.pfEnd = e.playUntil ? puEnd(e.playUntil) : 0;
+    if (!e.playUntil || e.pfEnd) { e.pfOn = true; e.pfUsed = 0; }
+    else toast(`“${e.name}”: it is past ${hmShow(e.playUntil)} — its usual songs play`, 4000);
+  }
+  const g = ++folderGroupN;
+  const kids = r.tracks.map(t => ({ ...t, ff: { g, entry: e } }));
+  S.queue.splice(i + 1, 0, ...kids);
+  if (S.current > i) S.current += kids.length;
+  if (S.selected > i) S.selected += kids.length;
+  renderQueue(); probeDurations();
+  plog(`📁 Folder “${e.name}” — ${kids.length === 1 ? '1 song' : kids.length + ' songs'} picked${r.secs ? ` (${fmtTime(r.secs)})` : ''}${e.pfOn ? `, plays ${pfWords(e)}` : ''} · ${r.played} of ${r.total} played${foOf(e).rep === 'fresh' ? '' : ' this round'}`);
+  toast(`“${e.name}”: ${kids.length === 1 ? '1 song' : kids.length + ' songs'}${r.secs ? ` (${fmtTime(r.secs)})` : ''} · ${r.played} of ${r.total} played${foOf(e).rep === 'fresh' ? '' : ' this round'}`);
+  return playIndex(i + 1, { autoplay, auto });
+}
+// how far a folder entry's round is (shown on its row; asked once, then after each turn)
+const folderInfoAsked = new WeakSet();
+function folderInfo(e) {
+  if (e.finfo || folderInfoAsked.has(e)) return;
+  folderInfoAsked.add(e);
+  api.folder.info(e.folder, e.fo).then(r => { if (r && r.ok) { e.finfo = r; if (S.queue.includes(e)) renderQueueRows(); } else if (r) { e.finfo = { error: r.error || 'can’t be read now' }; renderQueueRows(); } }).catch(() => {});
+}
+function folderRowSub(e) {
+  const o = foOf(e), f = e.finfo || {};
+  const where = f.error ? ` · <span class="yt-err">${esc(f.error)}</span>` : f.done ? ' · every song has played' : f.total ? ` · ${f.played} of ${f.total} played` : '';
+  return `${icon('folder')} Folder · ${esc(foWords(o))}${e.fo ? '' : ' (default)'}${where}`;
+}
 function addToQueue(tracks, at) {
   if (!tracks.length) return { added: [], already: [] };
   // a YouTube live channel: what it streams live now (asked first)
@@ -819,6 +1021,7 @@ function addToQueue(tracks, at) {
   const pos = at === undefined ? S.queue.length : Math.min(at, S.queue.length);
   S.queue.splice(pos, 0, ...added);
   if (S.current >= pos && S.current !== -1 && at !== undefined) S.current += added.length;
+  if (S.selected >= pos && S.selected !== -1 && at !== undefined) S.selected += added.length;
   renderQueue(); probeDurations(); save();
   toast((added.length === 1 ? `Added “${added[0].name}”` : `Added ${added.length} songs to the queue`) +
     (already.length ? ` (${already.length === 1 ? '1 was' : already.length + ' were'} already in it)` : ''));
@@ -834,6 +1037,7 @@ function queueAndPlay(list, at) {
     const pos = Math.min(at, S.queue.length);
     S.queue.splice(pos, 0, ...added);
     if (S.current >= pos && S.current !== -1) S.current += added.length;
+    if (S.selected >= pos && S.selected !== -1) S.selected += added.length;
     renderQueue(); probeDurations(); save();
   }
   playIndex(queueIndexOf(list[0]));
@@ -863,10 +1067,12 @@ function queueNext(list) {
 }
 function removeFromQueue(i) {
   if (i < 0 || i >= S.queue.length) return;
+  if (S.queue[i].sched && i !== S.current) schedSongLeft(S.queue[i], 'removed from the queue', 'takenOut');
   qSel.delete(S.queue[i]);
   S.queue.splice(i, 1);
   if (i === S.current) { stop(true); S.current = -1; showNowPlaying(); }
   else if (i < S.current) S.current--;
+  if (i < S.selected) S.selected--;              // the selected song stays selected
   if (S.selected >= S.queue.length) S.selected = S.queue.length - 1;
   renderQueue(); save();
 }
@@ -877,11 +1083,30 @@ function queueLead(i, studio) {
   return `<span class="num">${studio ? String(i + 1).padStart(2, '0') : i + 1}</span>`;
 }
 function queueRowHtml(t, i, studio) {
+  if (isFolderEntry(t)) {
+    folderInfo(t);
+    const on = S.queue[S.current]?.ff?.entry === t;
+    // this turn's songs: folded under it; the small dropdown shows them (with the one playing now)
+    const kids = folderSongsOf(t), nowK = on ? kids.indexOf(S.queue[S.current]) : -1;
+    const sub = on && nowK >= 0 ? `${icon('playSmall')} Now: ${esc(S.queue[S.current].name)} (${nowK + 1} of ${kids.length})` : folderRowSub(t);
+    const chev = kids.length ? `<button class="fo-drop ${t.open ? 'open' : ''}" data-act="fopen" title="${t.open ? 'Hide' : 'Show'} the songs it plays now">${kids.length} song${kids.length === 1 ? '' : 's'}${icon('chev')}</button>` : '';
+    return `
+    <div class="row q qfolder ${on ? 'fon' : ''} ${qSel.has(t) ? 'sel' : ''}" data-i="${i}" draggable="true" title="${esc(t.folder)}">
+      <span class="grip">${icon('grip')}</span>${on ? `<span class="num">${audio.paused ? icon('pause') : EQ_HTML}</span>` : `<span class="num">${studio ? String(i + 1).padStart(2, '0') : i + 1}</span>`}
+      ${tlRowTime(t)}<div class="t"><div>${icon('folderOpen')}${esc(t.name)}${chev}</div><div class="sub">${sub}${atTag(t)}${timingTags(t)}${tlRowCut(t)}</div></div>
+      <span class="acts">
+        <button class="icon-btn" data-act="fopts" title="Folder options">${icon('gear')}</button>
+        <button class="icon-btn" data-act="reveal" title="Open the folder">${icon('reveal')}</button>
+        <button class="icon-btn" data-act="remove" title="Remove from queue">${icon('x')}</button>
+      </span>
+      <span class="dur"></span>
+    </div>`;
+  }
   const d = durations.get(t.path);
   return `
-    <div class="row q ${i === S.current ? 'cur' : ''} ${qSel.has(t) ? 'sel' : ''} ${S.current > i && !S.shuffle && !t.sched ? 'played' : ''} ${t.sched ? 'sched' : ''}" data-i="${i}" draggable="true" title="${esc(t.path)}">
+    <div class="row q ${i === S.current ? 'cur' : ''} ${qSel.has(t) ? 'sel' : ''} ${S.current > i && !S.shuffle && !t.sched ? 'played' : ''} ${t.sched ? 'sched' : ''} ${t.ff ? 'qchild' : ''} ${t.ff && !t.ff.entry.open && !queueIsVirtual() ? 'qhide' : ''}" data-i="${i}" draggable="true" title="${esc(t.path)}">
       <span class="grip">${icon('grip')}</span>${queueLead(i, studio)}
-      <div class="t"><div>${mediaMark(t)}${esc(t.name || 'YouTube video')}${favMark(t)}</div><div class="sub">${queueSub(t)}</div></div>
+      ${tlRowTime(t)}<div class="t"><div>${mediaMark(t)}${esc(t.name || 'YouTube video')}${favMark(t)}</div><div class="sub">${queueSub(t)}${atTag(t)}${timingTags(t)}${tlRowCut(t)}</div></div>
       ${studio ? `<span class="fmt">${esc(t.ext)}</span>` : ''}
       <span class="acts">
         <button class="icon-btn" data-act="cue" title="Pre-listen (headphones)">${icon('headphones')}</button>
@@ -898,7 +1123,9 @@ function queueRowHtml(t, i, studio) {
 const VIRT_MIN = 250, VIRT_EXTRA = 15;
 let qRowH = 0;   // height of one queue row (measured)
 const queueIsVirtual = () => S.queue.length > VIRT_MIN;
+const tlRefreshSoon = debounce(() => tlRefreshSched(), 400);
 function renderQueue() {
+  if (typeof tlSoon === 'function') tlSoon();
   remoteVer.queue++; pushRemoteState(true);      // phones / tablets showing the queue fetch it again
   syncQueueUndo();
   updateQueueTitle();
@@ -927,7 +1154,17 @@ function renderQueueRows() {
     to = Math.min(n, Math.ceil((top + view) / qRowH) + VIRT_EXTRA);
     html += `<div class="qv-pad" style="height:${from * qRowH}px"></div>`;
   }
-  for (let i = from; i < to; i++) html += queueRowHtml(S.queue[i], i, studio);
+  const strips = !queueIsVirtual(), lost = strips && gapUntil && gapAfter && !S.queue.includes(gapAfter);
+  for (let i = from; i < to; i++) {
+    if (lost && i === S.current) html += waitStripHtml(gapAfter, -1);       // (the song that waits was removed after playing)
+    const x = S.queue[i], nx = S.queue[i + 1];
+    html += queueRowHtml(x, i, studio);
+    if (strips) {
+      if (isFolderEntry(x) && nx && nx.ff && nx.ff.entry === x) {}                    // (a folder's strip: after its songs)
+      else if (x.ff) { if (!(nx && nx.ff && nx.ff.g === x.ff.g)) html += waitStripHtml(x.ff.entry, S.queue.indexOf(x.ff.entry)); }
+      else html += waitStripHtml(x, i);
+    }
+  }
   if (to < n) html += `<div class="qv-pad" style="height:${(n - to) * qRowH}px"></div>`;
   const keep = el.scrollTop;
   el.innerHTML = html;
@@ -952,15 +1189,17 @@ $('#queueList').addEventListener('scroll', () => {
 }, { passive: true });
 // play / pause only changes the playing row's icon: no need to draw the list again
 function updateCurrentRowIcon() {
-  const num = $('#queueList').querySelector('.row.q.cur .num');
-  if (num) num.innerHTML = audio.paused ? icon('pause') : EQ_HTML;
+  for (const num of $('#queueList').querySelectorAll('.row.q.cur .num, .row.q.fon .num')) num.innerHTML = audio.paused ? icon('pause') : EQ_HTML;   // (a folder whose song plays, too)
 }
 $('#queueList').addEventListener('click', (e) => {
   const row = e.target.closest('.q'); if (!row) return;
   const i = +row.dataset.i;
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'remove') return qSel.size > 1 && qSel.has(S.queue[i]) ? removeEntries(qSelected()) : removeFromQueue(i);
-  if (act === 'reveal') return api.reveal(S.queue[i].path);
+  if (act === 'reveal') return isFolderEntry(S.queue[i]) ? api.openFolder(S.queue[i].folder) : api.reveal(S.queue[i].path);
+  if (act === 'fopts') return openFolderOptions(S.queue[i]);
+  if (act === 'fopen') { S.queue[i].open = !S.queue[i].open; renderQueueRows(); return; }
+  if (act === 'atx') { atCancel(S.queue[i], 'the set time is cancelled — it plays in its turn'); return; }
   if (act === 'ytsave') return saveYouTube(qSel.size > 1 && qSel.has(S.queue[i]) ? qSelected() : [S.queue[i]]);
   if (act === 'cue') return prelisten(S.queue[i]);
   // update the selection without redrawing the list (a redraw would swallow double-clicks)
@@ -1003,6 +1242,25 @@ $('#resultsList').addEventListener('dragstart', (e) => {
   drag = { type: 'results', tracks: rSel.size > 1 ? selectedResults() : [t] };
   e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', 'track');
 });
+// a folder of the library, dragged to the queue: as a folder (some songs in turn) or all its songs — asked on the drop
+$('#folderList').addEventListener('dragstart', (e) => {
+  const row = e.target.closest('.folder, .subf'); if (!row) return;
+  const f = S.folders[+row.dataset.i]; if (!f) return;
+  const key = row.dataset.key || '', sep = sepFor(f.path);
+  const full = key ? f.path.replace(/[\\/]+$/, '') + sep + key.split('/').join(sep) : f.path;
+  drag = { type: 'folder', full, name: folderName(full) || full, list: tracksIn(f, key) };
+  e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', 'folder');
+});
+function dropFolder(e, d, to) {
+  const before = S.queue[to] || null;
+  const at = () => { const k = before ? S.queue.indexOf(before) : -1; return k >= 0 ? k : S.queue.length; };
+  showMenu(e, [
+    { label: `“${d.name}”`, icon: 'folder', disabled: true },
+    '-',
+    { label: 'Add as a folder — plays some songs in turn', icon: 'folderOpen', hl: true, action: () => addFolderEntry(d.full, at()) },
+    { label: `Add all ${d.list.length} song${d.list.length === 1 ? '' : 's'}`, icon: 'plus', disabled: !d.list.length, action: () => addToQueue(d.list, at()) },
+  ]);
+}
 const qList = $('#queueList');
 qList.addEventListener('dragstart', (e) => {
   const row = e.target.closest('.q'); if (!row) return;
@@ -1031,6 +1289,7 @@ qList.addEventListener('drop', (e) => {
   e.preventDefault(); e.stopPropagation();
   let to = dropIndex(e);
   if (drag.type === 'results') addToQueue(drag.tracks, to);
+  else if (drag.type === 'folder') dropFolder(e, drag, to);
   else moveEntries(drag.items, to);
   clearDropMarks(); drag = null;
 });
@@ -1041,7 +1300,7 @@ const probe = new Audio(); probe.preload = 'metadata'; probe.muted = true;
 let probing = false;
 let pendingDurations = [][Symbol.iterator]();
 function probeDurations() {
-  pendingDurations = S.queue.filter(t => !t.yt && !durations.has(t.path)).values();
+  pendingDurations = S.queue.filter(t => !t.yt && !isFolderEntry(t) && !durations.has(t.path)).values();
   probeNextDuration();
 }
 function probeNextDuration() {
@@ -1164,12 +1423,29 @@ function scheduleErrorSkip(attempt, delay) {
 async function playIndex(i, { autoplay = true, startAt = 0, auto = false, lazy = false, sched = false } = {}) {
   if (!Number.isInteger(i) || i < 0 || i >= S.queue.length || !S.queue[i]) return;
   if (schedRun || S.queue[S.current]?.sched) { i = schedBeforePlay(i, sched); if (i < 0) return; }
+  // a folder: some of its songs go in under it and play; leaving a folder's songs: they leave the queue
+  if (isFolderEntry(S.queue[i])) {
+    if (!autoplay) { S.selected = i; renderQueue(); return; }      // (opened with it current: it waits for Play)
+    const e = S.queue[i];
+    if (plogCur && !(plogCur.t.ff && plogCur.t.ff.entry === e && auto)) plogClose('');   // (the Play log: the song it takes over from)
+    atStarted(e);
+    if (!auto) { e.pfOn = false; e.pfUsed = 0; }              // (started by hand: its time starts again)
+    i = folderLeave(i); if (i < 0) return;
+    if (S.queue[S.current]?.ff?.entry === e) { stop(true); S.current = -1; }
+    return playFolderEntry(S.queue.indexOf(e), { autoplay, auto });
+  }
+  const schedIn = !!(sched && S.queue[i] && S.queue[i].sched);   // (a schedule cutting in: the folder's songs stay — it may come back to them)
+  if (!schedIn) { i = folderLeave(i); if (i < 0) return; }
+  if (plogCur && plogCur.t !== S.queue[i]) plogClose(sched && S.queue[i].sched ? `scheduled “${S.queue[i].sched.name}” (${S.queue[i].sched.time}) cut in` : '');
   cancelPendingPlayback();
   playbackStopped = false;
   const attempt = playbackAttempt;
-  cancelFade(); sleepStopping = false; clearGap();
+  cancelFade(); sleepStopping = false; clearGap(); cutFor = null; cutting = null; queueEnded = false;
   autoStarted = auto; tGain = auto && S.transition.startsWith('fade') ? 0.05 : 1; applyVolume();   // no loud blip before the fade-in
   S.current = i;
+  atStarted(S.queue[i]); atKeepAhead(); i = S.current;
+  if (!schedIn) for (const x of S.queue) if (x.pfOn && S.queue[i] !== x && !(S.queue[i].ff && S.queue[i].ff.entry === x)) { x.pfOn = false; x.pfUsed = 0; }   // (another song: a folder's timed turn is over)
+  pfEnding = false;
   const t = S.queue[i];
   resetPlayCount();
   audio.preload = lazy && !autoplay && (t.yt || isVideo(t)) ? 'none' : 'auto';
@@ -1191,7 +1467,7 @@ async function playIndex(i, { autoplay = true, startAt = 0, auto = false, lazy =
   renderQueue();
   scrollCurrentIntoView();
   if (autoplay) {
-    try { await audio.play(); } catch (err) { if (attempt === playbackAttempt && err.name !== 'AbortError' && !t.yt) { toast(`Can't play “${t.name}”`); } }   // YouTube problems are explained by ytPlayError
+    try { await audio.play(); } catch (err) { if (attempt === playbackAttempt && err.name !== 'AbortError' && !t.yt && !audio.error) { toast(`Can't play “${t.name}”`); } }   // YouTube problems are explained by ytPlayError
   }
   save();
 }
@@ -1200,7 +1476,7 @@ const EQ_STEPS = [[.5, .9, .65], [.85, .45, 1], [.6, 1, .4], [1, .6, .8], [.4, .
 let eqTimer = null, eqStep = 0;
 function eqTick() {
   const f = EQ_STEPS[eqStep++ % EQ_STEPS.length];
-  $('#queueList').querySelectorAll('.row.q.cur .eq i').forEach((b, k) => { b.style.transform = `scaleY(${f[k]})`; });
+  $('#queueList').querySelectorAll('.row.q.cur .eq i, .row.q.fon .eq i').forEach((b, k) => { b.style.transform = `scaleY(${f[k]})`; });
 }
 function syncEqTimer() {
   const run = !audio.paused && !document.hidden && !$('#app').classList.contains('win-hidden');
@@ -1220,6 +1496,7 @@ function scrollCurrentIntoView() {
   if (row) row.scrollIntoView({ block: 'nearest' });
 }
 function togglePlay() {
+  if (queueEnded && S.queue.length && audio.paused) { const sel = S.selected >= 0 && S.selected !== S.current && S.selected !== queueEndSel ? S.selected : 0; return playIndex(sel); }
   if (S.current < 0) {
     if (S.queue.length) playIndex(S.selected >= 0 ? S.selected : 0);
     else if (results.length) queueAndPlay(results.slice(0, 1), S.queue.length);
@@ -1231,6 +1508,7 @@ function togglePlay() {
   if (audio.paused) { cancelFade(); clearGap(); audio.play().catch(() => {}); } else audio.pause();
 }
 function stop(silent) {
+  if (plogCur) plogClose(plogWhy || `stopped at ${fmtTime(audio.currentTime || 0)}`);
   cancelPendingPlayback();
   playbackStopped = true;
   cancelFade(); clearGap();
@@ -1242,28 +1520,43 @@ function stop(silent) {
 // Shuffle plays every song once per round (in a random order). With Loop off the queue ends after the
 // last one (so "Clear at end" works); with Loop all a new round starts.
 let shuffleDone = new Set();   // queue entries already played in this round
-function nextIndex(auto) {
+// peek: only asks whether a song follows (the fade between songs) — the round is left as it is
+function nextIndex(auto, peek = false) {
   const n = S.queue.length; if (!n) return -1;
+  // a folder's songs: the next of them; after the last, what the folder says (again: the folder once more)
+  const curE = S.queue[S.current];
+  if (curE && curE.ff) {
+    for (let k = S.current + 1; k < n; k++) if (S.queue[k].ff && S.queue[k].ff.g === curE.ff.g) return k;
+    const fe = curE.ff.entry;
+    if (auto && ((foOf(fe).then === 'again' && !pfTimed(fe)) || pfLeft(fe)) && S.queue.includes(fe)) return S.queue.indexOf(fe);   // (again, or more songs while its time is not up)
+  }
   if (S.shuffle && n > 1) {
     const cur = S.queue[S.current];
-    if (cur) shuffleDone.add(cur);
+    const done = peek ? new Set(shuffleDone) : shuffleDone;
+    if (cur) done.add(cur);
     let left = [];
-    for (let i = 0; i < n; i++) if (i !== S.current && !shuffleDone.has(S.queue[i])) left.push(i);
+    for (let i = 0; i < n; i++) if (i !== S.current && !done.has(S.queue[i]) && !S.queue[i].ff && !S.queue[i].playAt) left.push(i);
     if (!left.length) {
-      if (S.loopMode !== 'all') return -1;               // every song had its turn
-      shuffleDone = new Set(cur ? [cur] : []);           // Loop all: a new round
-      for (let i = 0; i < n; i++) if (i !== S.current) left.push(i);
+      // every song had its turn: Loop all starts a new round; with Loop off the queue ends here, and the next
+      // song started (by hand, or with Next) begins a new round too — never stuck at "End of queue"
+      if (S.loopMode !== 'all' && auto) { if (!peek) shuffleDone = new Set(); return -1; }
+      if (!peek) shuffleDone = new Set(cur ? [cur] : []);
+      for (let i = 0; i < n; i++) if (i !== S.current && !S.queue[i].ff && !S.queue[i].playAt) left.push(i);
+      if (!left.length) return -1;
     }
     return left[Math.floor(Math.random() * left.length)];
   }
-  if (S.current + 1 < n) return S.current + 1;
+  let k = S.current + 1;
+  while (k < n && ((S.queue[k].ff && curE?.ff?.g !== S.queue[k].ff.g) || S.queue[k].playAt)) k++;     // (songs of another folder turn, and entries waiting for their set time: passed over)
+  if (k < n) return k;
   if (S.loopMode === 'all' || !auto) return S.loopMode === 'all' ? 0 : -1;
   return -1;
 }
 function next(auto = false) {
   const was = S.current;
-  if (S.queue[was]?.sched && schedRun) { schedAdvance(); return; }   // Next during a scheduled song
-  if (was >= 0) S.shuffleHistory.push(was);
+  if (S.queue[was]?.sched && schedRun) { schedWhyNext = 'Next'; try { schedAdvance(); } finally { schedWhyNext = ''; } return; }   // Next during a scheduled song
+  if (auto && folderThenStop(was)) return;
+  if (was >= 0) pushShuffleHistory(S.queue[was]);
   let j = nextIndex(auto);
   // "Remove played": the song skipped with Next leaves the queue too (not when a song failed and was skipped by itself)
   if (S.removePlayed && !auto && was >= 0) {
@@ -1281,7 +1574,6 @@ function dropEntry(i) {                          // take entry i out of the queu
   qSel.delete(e);
   if (S.current > i) S.current--; else if (S.current === i) S.current = -1;
   if (S.selected > i) S.selected--; else if (S.selected === i) S.selected = -1;
-  S.shuffleHistory = [];                         // the positions in it changed
 }
 function removeFinished() {                      // the playing song finished and nothing follows right now
   if (!S.removePlayed || S.current < 0) return;
@@ -1299,16 +1591,26 @@ function setRemovePlayed(on, notify) {
 }
 $('#removePlayedBtn').onclick = () => setRemovePlayed(!S.removePlayed, true);
 $('#removePlayedChk').addEventListener('change', (e) => setRemovePlayed(e.target.checked, true));
+// Prev in shuffle goes back through the songs played before (kept as the songs, so moving or removing rows
+// never sends it to another song; one no longer in the queue is passed over)
+function pushShuffleHistory(e) { if (!e) return; S.shuffleHistory.push(e); if (S.shuffleHistory.length > 500) S.shuffleHistory.shift(); }
 function prev() {
-  if (audio.currentTime > 3) { audio.currentTime = 0; return; }
-  let j;
-  if (S.shuffle && S.shuffleHistory.length) j = S.shuffleHistory.pop();
-  else j = S.current - 1;
+  const live = isLive(S.queue[S.current]);
+  if (!live && audio.currentTime > 3) { audio.currentTime = 0; return; }
+  let j = -1;
+  if (S.shuffle) while (S.shuffleHistory.length && j < 0) j = S.queue.indexOf(S.shuffleHistory.pop());
+  if (j < 0) j = S.current - 1;
+  const cf = S.queue[S.current];
+  if (cf && cf.ff && j >= 0 && S.queue[j] === cf.ff.entry) j--;      // (not the same folder again)
   if (j < 0) j = S.loopMode === 'all' ? S.queue.length - 1 : 0;
   playIndex(j);
 }
-audio.addEventListener('ended', () => {
+function songEnded(byCut = false) {
+  // the song ended while a fade was on its way to something (a set time, a folder's time, the end of a part): that
+  // happens now — only “Fade out and stop” (nothing after it) stays stopped, below
+  if (fading && fadeThen) { const f = fadeThen; cancelFade(); f(); return; }
   const t = S.queue[S.current];
+  if (plogCur) plogClose(byCut ? plogCutWhy(t) : 'played to the end');
   // the music ended by itself while it was fading out for scheduled songs: they start now (and afterwards the
   // queue goes on with the next song — the interrupted one has finished)
   if (schedRun && !(t && t.sched)) {
@@ -1326,7 +1628,8 @@ audio.addEventListener('ended', () => {
   // a live stream never ends by itself: its feed stopped — reconnect
   if (t && isLive(t)) { liveReconnect(t); return; }
   const was = S.current;
-  if (was >= 0) S.shuffleHistory.push(was);
+  if (folderThenStop(was)) return;
+  if (was >= 0) pushShuffleHistory(S.queue[was]);
   let j = nextIndex(true);
   if (S.removePlayed && was >= 0) {              // "Remove played": the finished song leaves the queue
     dropEntry(was);
@@ -1334,17 +1637,40 @@ audio.addEventListener('ended', () => {
     if (j === -1) { stop(); showNowPlaying(); save(); toast('End of queue'); queueFinished(); return; }
   }
   if (j === -1) { stop(); toast('End of queue'); queueFinished(); return; }
-  if (S.stopEach) {                         // cue mode: get the next song ready, but wait
-    playIndex(j, { autoplay: false });
-    toast('Stopped after the song — press Play (Space) for the next one');
+  // a folder next, with "stop after each song" or a gap: its songs are picked when it starts
+  // "wait after this song" (that song only) instead of the usual pause between songs
+  // (the last song of a folder's turn: the folder's own "wait after" / "stop after")
+  const nxt = S.queue[j], leavingE = t && t.ff && !(nxt && ((nxt.ff && nxt.ff.g === t.ff.g) || nxt === t.ff.entry)) ? t.ff.entry : null;
+  const waitBy = t && t.waitAfter > 0 ? t : leavingE && leavingE.waitAfter > 0 ? leavingE : null;
+  const waitS = waitBy ? waitBy.waitAfter : 0;
+  const stopBy = t && t.stopAfter ? t : leavingE && leavingE.stopAfter ? leavingE : null;
+  const stopA = !!stopBy;                            // "stop after it" (that song / folder only)
+  const gapF = waitS || (S.transition.startsWith('gap') ? +S.transition.slice(3) : 0);
+  if (stopA) plog(`■ Stopped after “${stopBy.name}” (its setting)`);
+  else if (S.stopEach) plog('■ Stopped after the song (Stop after each song is on)');
+  if (isFolderEntry(S.queue[j]) && (S.stopEach || stopA || gapF)) {
+    const e = S.queue[j];
+    folderLeave(j); stop(true); S.current = -1; S.selected = S.queue.indexOf(e); showNowPlaying(); renderQueue(); save();
+    if (S.stopEach || stopA) { toast(`Stopped after ${stopA ? `“${stopBy.name}” (its setting)` : 'the song'} — press Play (Space) for “${e.name}”`); return; }
+    startGap(gapF, waitBy, () => { if (S.current < 0 && S.queue.includes(e)) playIndex(S.queue.indexOf(e), { auto: true }); });
     return;
   }
-  const gap = S.transition.startsWith('gap') ? +S.transition.slice(3) : 0;
-  if (gap) { playIndex(j, { autoplay: false }); startGap(gap); return; }
+  if (S.stopEach || stopA) {                // cue mode: get the next song ready, but wait
+    playIndex(j, { autoplay: false });
+    toast(`Stopped after ${stopA ? `“${stopBy.name}” (its setting)` : 'the song'} — press Play (Space) for the next one`);
+    return;
+  }
+  if (gapF) { playIndex(j, { autoplay: false }); startGap(gapF, waitBy); return; }
   playIndex(j, { auto: true });
-});
+}
+audio.addEventListener('ended', () => songEnded());
 // "Clear at end": the last song has finished — empty the queue list
+// the queue has played to its end: Play starts it again from the top (or the selected song), and the times
+// in the queue and the Timeline show it that way
+var queueEnded = false, queueEndSel = -1;      // (queueEndSel: the selection then — a song chosen since is where Play starts)
 function queueFinished() {
+  queueEnded = true; queueEndSel = S.selected; tlTick(true);
+  plog('■ End of the queue');
   if (!S.clearEnd || !S.queue.length) return;
   setTimeout(() => {
     if (audio.src && !audio.paused) return;          // something was started in the meantime
@@ -1362,6 +1688,478 @@ function setClearEnd(on, notify) {
 }
 $('#clearEndBtn').onclick = () => setClearEnd(!S.clearEnd, true);
 $('#clearEndChk').addEventListener('change', (e) => setClearEnd(e.target.checked, true));
+// ================= SONG TIMING: play only part of a song; wait after a song =================
+// t.cut: this song plays at most so many seconds, then fades out and the next song plays (-1: always the whole
+// song). Without its own choice: its folder's option (Folder options › Each song at most N min), then Settings ›
+// Playback › Long songs. Scheduled songs always play as their schedule says.
+// t.waitAfter: seconds of silence after this song only, then the next one plays (a countdown under the player).
+// The part counts from the song's start — or from where it starts, when that is further on (a long song resumed).
+function cutRule(t) {
+  if (!t || isFolderEntry(t) || isLive(t) || t.sched || t.asched) return null;
+  if (t.cut === -1) return null;
+  if (t.cut > 0) return { secs: t.cut, why: 'its own setting' };
+  if (t.ff) { const o = foOf(t.ff.entry); return o.cut === 'cut' ? { secs: o.cutMin * 60, why: `the folder “${t.ff.entry.name}”` } : null; }
+  const r = S.longCut, d = durations.get(t.path);
+  if (r && r.on && d > r.over * 60) return { secs: r.play * 60, why: 'Settings › Long songs' };
+  return null;
+}
+// a part shorter than the song (else it simply plays to its end)
+function cutPart(t) { const r = cutRule(t), d = durations.get(t.path); return r && !(d > 0 && d <= r.secs + 1) ? r : null; }
+var cutFor = null, cutBase = 0, cutSkip = false, cutting = null;
+audio.addEventListener('timeupdate', () => {
+  const t = S.queue[S.current];
+  if (!t || audio.paused || fading || cutting) return;
+  const r = cutRule(t); if (!r) return;
+  const c = audio.currentTime || 0;
+  if (cutFor !== t) { cutFor = t; cutSkip = false; cutBase = c > r.secs - 2 ? c : 0; }
+  if (cutSkip) return;
+  const end = cutBase + r.secs, d = audio.duration;
+  if (isFinite(d) && d <= end + 1) return;                 // it ends by itself first
+  const F = Math.max(0.5, Math.min(S.fadeLen, r.secs / 4));
+  if (c < end - F) return;
+  cutting = t;
+  fadeOut(F, () => {
+    const was = cutting; cutting = null; if (was !== t || S.queue[S.current] !== t) return;
+    if (wantLoop()) { audio.currentTime = cutBase; audio.play().catch(() => {}); return; }   // (Loop one: the part again)
+    songEnded(true);
+  });
+});
+// the user moved past the end of the part: this time it plays on
+audio.addEventListener('seeking', () => {
+  const t = S.queue[S.current], r = cutRule(t);
+  if (r && cutFor === t && !cutting && audio.currentTime >= cutBase + r.secs - 1) cutSkip = true;
+});
+// paused (or stopped) while the part was fading out: the fade stops, nothing else is started
+audio.addEventListener('pause', () => { if (cutting) { cutting = null; cancelFade(); } });   // (its own pause at the end comes after the next song has started)
+// ---- a folder entry: plays for a length of time (e.playFor seconds) or until a time of day (e.playUntil 'HH:MM') ----
+// until a time of day: its end is the next time it is that time — if that is more than 12 hours away, the time has
+// passed (it plays its usual songs)
+function puEnd(hm, from = Date.now()) {
+  if (!/^\d\d:\d\d$/.test(hm || '')) return 0;
+  const [h, m] = hm.split(':').map(Number), d = new Date(from); d.setHours(h, m, 0, 0);
+  let at = d.getTime(); if (at <= from) at += 86400000;
+  return at - from <= 12 * 3600000 ? at : 0;
+}
+const pfTimed = (e) => !!(e && (e.playFor || e.playUntil));
+const pfRemain = (e) => e.playUntil ? (e.pfEnd ? (e.pfEnd - Date.now()) / 1000 : 0) : e.playFor - (e.pfUsed || 0);
+const pfWords = (e) => e.playUntil ? `until ${hmShow(e.playUntil)}` : `for ${fmtTime(e.playFor)}`;
+// the queue's tag / the menu: 'for 10:00' · 'until 3:10 PM'
+// Its songs play for that long: when the songs of its turn have played and time is left, more are picked (its own
+// number of songs doesn't limit it); at the time the song playing fades out and the queue goes on (or what "after it"
+// says). e.pfOn / e.pfUsed: its turn is on, and how long its songs have played in it.
+function pfLeft(e) { return !!(e && e.pfOn && pfTimed(e) && pfRemain(e) > 2); }
+var pfLast = null, pfPos = 0, pfEnding = false;
+audio.addEventListener('timeupdate', () => {
+  const c = S.queue[S.current], e = c && c.ff && c.ff.entry, p = audio.currentTime || 0;
+  if (!e || !e.pfOn || !pfTimed(e) || audio.paused || fading) { pfLast = c; pfPos = p; return; }
+  if (pfLast === c) { const d = p - pfPos; if (d > 0 && d < 1.5) e.pfUsed = (e.pfUsed || 0) + d; }
+  pfLast = c; pfPos = p;
+  const F = Math.max(0.5, Math.min(S.fadeLen, 4));
+  if (pfEnding || pfRemain(e) > F) return;
+  pfEnding = true;
+  fadeOut(F, () => { pfEnding = false; pfDone(e, c); });
+});
+audio.addEventListener('pause', () => { if (pfEnding) { if (fadeTimer) cancelFade(); pfEnding = false; } });   // (paused during its fade: the fade stops, nothing else starts)
+function pfDone(e, c) {
+  e.pfOn = false; e.pfUsed = 0;
+  if (S.queue[S.current] !== c || !c.ff) return;
+  // the other songs of its turn leave; then on as when a folder's songs have played
+  const g = c.ff.g, sel = S.queue[S.selected];
+  S.queue = S.queue.filter(t => t === c || !(t.ff && t.ff.g === g));
+  S.current = S.queue.indexOf(c); S.selected = sel ? S.queue.indexOf(sel) : -1;
+  toast(`“${e.name}” has played ${pfWords(e)}`);
+  plogClose(`faded out — folder “${e.name}” played ${pfWords(e)}`);
+  plog(`📁 Folder “${e.name}” — played ${pfWords(e)} (its time)`);
+  songEnded(true);
+}
+// ---- the tags in the queue row ----
+function timingTags(t) {
+  if (isFolderEntry(t)) return (pfTimed(t) ? `<span class="qtag" data-tm="cut" title="Its songs play ${pfWords(t)} (more are picked if needed), then the queue goes on — double-click to change">${icon(t.playUntil ? 'clock' : 'scissors')}${pfWords(t)}${t.pfOn ? ` · ${fmtTime(Math.max(0, Math.round(pfRemain(t))))} left` : ''}</span>` : '')
+    + (t.waitAfter > 0 ? `<span class="qtag" data-tm="wait" title="After its songs: ${fmtTime(t.waitAfter)} of silence, then the next — double-click to change">${icon('hourglass')}${fmtTime(t.waitAfter)}</span>` : '')
+    + (t.stopAfter ? `<span class="qtag stop" data-tm="cut" title="The music stops after its songs — double-click to change">${icon('stop')}stop</span>` : '');
+  const r = cutPart(t);
+  return (r ? `<span class="qtag" data-tm="cut" title="Plays only the first ${fmtTime(r.secs)} (${esc(r.why)}), then fades out and the next song plays — double-click to change">${icon('scissors')}${fmtTime(r.secs)}</span>` : '')
+    + (t.waitAfter > 0 ? `<span class="qtag" data-tm="wait" title="After it: ${fmtTime(t.waitAfter)} of silence, then the next song — double-click to change">${icon('hourglass')}${fmtTime(t.waitAfter)}</span>` : '')
+    + (t.stopAfter ? `<span class="qtag stop" data-tm="cut" title="The music stops after it (the next song waits for Play) — double-click to change">${icon('stop')}stop</span>` : '');
+}
+// ---- the dialog: right-click › Play only part… / Wait after this song… ----
+// "3", "2.5" (minutes) or "2:30" → seconds (5 s to 10 h)
+function parseMinutes(v) {
+  v = String(v || '').trim().replace(',', '.'); if (!v) return 0;
+  let s;
+  if (v.includes(':')) { const [m, x] = v.split(':'); s = (+m || 0) * 60 + (+x || 0); } else s = +v * 60;
+  return isFinite(s) && s >= 5 ? Math.min(36000, Math.round(s)) : 0;
+}
+const minText = (s) => (s % 60 ? fmtTime(s) : String(s / 60));
+// Two dialogs: "Play only part of it…" (how much plays, then: continue / stop / wait and continue) and
+// "Wait after this song…" (only the time).
+var tmList = [], tmMode = 'cut', tmAfter = 'next', tmPf = 'for';
+// the time boxes: minutes and seconds (p: 'tmCut' or 'tmWait') → seconds (at least 5 s for a part, 1 s for a wait)
+function msRead(p, least = 1) {
+  const m = Math.max(0, Math.floor(+$(`#${p}M`).value || 0)), s = Math.max(0, Math.floor(+$(`#${p}S`).value || 0));
+  const t = m * 60 + s;
+  return t >= least ? Math.min(36000, t) : 0;
+}
+function msSet(p, secs) { $(`#${p}M`).value = String(Math.floor(secs / 60)); $(`#${p}S`).value = String(secs % 60).padStart(2, '0'); }
+function openTiming(list, mode) {
+  tmList = list.filter(t => t && !t.sched && !t.ff);
+  if (!tmList.length) return;
+  tmMode = mode === 'wait' ? 'wait' : 'cut';
+  const t = tmList[0], n = tmList.length, d = durations.get(t.path), fold = isFolderEntry(t);
+  $('#tmTitle').textContent = `${tmMode === 'cut' ? (fold ? 'How long the folder plays' : 'Play only part') : fold ? 'Wait after the folder' : 'Wait after the song'} — ${n === 1 ? t.name || 'song' : n + ' entries'}`;
+  $('#tmWhat').textContent = n > 1 ? `The ${n} selected` : fold ? `Folder · usually plays ${foWords(foOf(t))} each time` : d ? `Length ${fmtTime(d)}` : '';
+  $('#tmCutH').textContent = fold ? 'Keep playing songs from this folder' : 'How much of it plays';
+  $('#tmCutLbl').textContent = fold ? 'Play for' : 'The first';
+  $('#tmAfterH').textContent = fold ? 'When the time is up' : 'After it';
+  $('#tmOnly').textContent = fold ? 'Only this folder in the queue — kept when the queue is saved as a playlist.' : 'Only this song in the queue — kept when the queue is saved as a playlist.';
+  $('#tmPfKind').hidden = !fold;
+  tmPf = fold && t.playUntil ? 'until' : 'for';
+  const r = fold ? null : cutRule(t);
+  msSet('tmCut', fold ? t.playFor || 600 : t.cut > 0 ? t.cut : r ? r.secs : 180);
+  if (fold) { const d1 = new Date(Date.now() + 3600000); $('#tmUntil').value = t.playUntil || `${String(d1.getHours()).padStart(2, '0')}:00`; }
+  msSet('tmWait', t.waitAfter > 0 ? t.waitAfter : 240);
+  tmAfter = t.stopAfter ? 'stop' : t.waitAfter > 0 ? 'wait' : 'next';
+  tmShow();
+  openModal('#timingModal');
+  setTimeout(() => (tmMode === 'cut' ? $('#tmCutM') : $('#tmWaitM')).select(), 40);
+}
+function tmShow() {
+  const cut = tmMode === 'cut';
+  $('#tmCutBox').hidden = !cut;
+  $('#tmWaitBox').hidden = cut && tmAfter !== 'wait';
+  $('#tmWaitH').hidden = cut;
+  $('#tmAfter').querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === tmAfter));
+  const cs = msRead('tmCut', 5), ws = msRead('tmWait');
+  const F = Math.max(0.5, Math.min(S.fadeLen, (cs || 180) / 4));
+  const fold = tmList.length && isFolderEntry(tmList[0]), until = fold && tmPf === 'until';
+  $('#tmPfKind').querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === tmPf));
+  $('#tmForLine').hidden = until; $('#tmUntilLine').hidden = !until;
+  const FF = Math.max(0.5, Math.min(S.fadeLen, 4)), usual = fold ? foWords(foOf(tmList[0])) : '';
+  if (until) {
+    const hm = $('#tmUntil').value, end = puEnd(hm);
+    $('#tmUntilIn').textContent = end ? `— ${fmtTime(Math.round((end - Date.now()) / 1000))} from now` : '';
+    $('#tmCutNote').textContent = !/^\d\d:\d\d$/.test(hm) ? 'Type the time of day.'
+      : `Songs from this folder keep playing until ${hmShow(hm)} by the clock. When its usual songs (${usual}) have played, more are picked. At ${hmShow(hm)} the song playing fades out (${FF} s). If the folder starts after ${hmShow(hm)}, it plays its usual songs.`;
+  } else $('#tmCutNote').textContent = !cs ? 'Type the time — at least 5 seconds.' : fold
+    ? `Songs from this folder keep playing for ${fmtTime(cs)} in all. When its usual songs (${usual}) have played, more are picked. Then the song playing fades out (${FF} s).`
+    : `It plays the first ${fmtTime(cs)}, then fades out (${F} s). A song shorter than that plays to its end.`;
+  $('#tmAfterNote').textContent = { next: 'Then the next song in the queue plays.', stop: 'Then the music stops — the next song is ready: press Play (Space) for it.', wait: ws ? `Then ${fmtTime(ws)} of silence (a strip under the song in the queue counts it down), and the next song plays.` : 'Type how long to wait.' }[tmAfter];
+  $('#tmWaitNote').textContent = ws ? `When the song has finished: ${fmtTime(ws)} of silence — a strip under it in the queue counts it down (“Play now” ends the wait) — then the next song plays.` : 'Type how long to wait.';
+}
+$('#tmPfKind').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; tmPf = b.dataset.v; tmShow(); (tmPf === 'until' ? $('#tmUntil') : $('#tmCutM')).focus(); });
+$('#tmUntil').addEventListener('input', tmShow);
+$('#tmUntil').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#tmSave').click(); });
+$('#tmAfter').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { tmAfter = b.dataset.v; tmShow(); if (tmAfter === 'wait') $('#tmWaitM').select(); } });
+for (const id of ['tmCutM', 'tmCutS', 'tmWaitM', 'tmWaitS']) {
+  const el = $('#' + id);
+  el.addEventListener('input', tmShow);
+  el.addEventListener('focus', () => el.select());
+  el.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#tmSave').click(); });
+  // seconds over 59 carry into the minutes
+  if (id.endsWith('S')) el.addEventListener('change', () => { const p = id.slice(0, -1), t = (+$(`#${p}M`).value || 0) * 60 + (+el.value || 0); msSet(p, Math.max(0, Math.round(t))); tmShow(); });
+}
+$('#tmCancel').onclick = () => closeModals();
+$('#tmSave').onclick = () => {
+  const cs = msRead('tmCut', 5), ws = msRead('tmWait');
+  const cut = tmMode === 'cut', wait = cut ? tmAfter === 'wait' : true;
+  const fold = isFolderEntry(tmList[0]), until = cut && fold && tmPf === 'until', hm = $('#tmUntil').value;
+  if (until && !/^\d\d:\d\d$/.test(hm)) { toast('Type the time of day'); $('#tmUntil').focus(); return; }
+  if (cut && !until && !cs) { toast('Type how much of it plays — at least 5 seconds'); $('#tmCutM').focus(); return; }
+  if (wait && !ws) { toast('Type how long to wait'); $('#tmWaitM').focus(); return; }
+  for (const t of tmList) {
+    if (cut) {
+      if (!isFolderEntry(t)) t.cut = cs;
+      else {
+        if (until) { t.playUntil = hm; delete t.playFor; } else { t.playFor = cs; delete t.playUntil; }
+        if (t.pfOn) { t.pfEnd = t.playUntil ? puEnd(t.playUntil) : 0; if (t.playUntil && !t.pfEnd) t.pfOn = false; }   // (playing now: the new time counts)
+      }
+    }
+    if (wait) { t.waitAfter = ws; delete t.stopAfter; }
+    else if (tmAfter === 'stop') { t.stopAfter = true; delete t.waitAfter; }
+    else { delete t.waitAfter; delete t.stopAfter; }
+  }
+  if (tmList.includes(S.queue[S.current])) cutFor = null;          // (the playing song: its part counts from where it is, if that is further)
+  closeModals(); renderQueue(); save();
+  const who = tmList.length === 1 ? `“${tmList[0].name}”` : `${tmList.length} songs`;
+  toast(`${who}: ${cut ? `plays ${fold ? pfWords(tmList[0]) : fmtTime(cs)}, then ` : 'after it, '}${wait ? `${fmtTime(ws)} of silence, then the next song` : tmAfter === 'stop' ? 'the music stops' : 'the next song'}`);
+};
+// the right-click items (one song, or the selected songs)
+function timingMenu(list) {
+  const folders = list.filter(t => isFolderEntry(t));
+  if (folders.length && folders.length === list.length) {
+    const t = folders[0], one = folders.length === 1;
+    const redraw = () => { renderQueue(); save(); };
+    return [
+      { label: one && pfTimed(t) ? `Plays ${pfWords(t)} — change…` : 'Play for a time, or until a time…', icon: 'scissors', action: () => openTiming(folders, 'cut') },
+      one && pfTimed(t) && { label: `Play its usual songs (${foWords(foOf(t))})`, icon: 'folderOpen', action: () => { delete t.playFor; delete t.playUntil; t.pfOn = false; redraw(); toast(`“${t.name}”: ${foWords(foOf(t))} again`); } },
+      { label: one && t.waitAfter > 0 ? `Waits ${fmtTime(t.waitAfter)} after it — change…` : 'Wait after it…', icon: 'hourglass', action: () => openTiming(folders, 'wait') },
+      one && t.waitAfter > 0 && { label: 'No wait after it', icon: 'next', action: () => { delete t.waitAfter; redraw(); toast(`After “${t.name}” the next plays at once`); } },
+      one && t.stopAfter && { label: 'Don’t stop after it', icon: 'next', action: () => { delete t.stopAfter; redraw(); toast(`After “${t.name}” the queue goes on`); } },
+    ];
+  }
+  const songs = list.filter(t => !isFolderEntry(t) && !t.sched);
+  if (!songs.length) return [];
+  const t = songs[0], one = songs.length === 1, r = one ? cutPart(t) : null;
+  const redraw = () => { if (songs.includes(S.queue[S.current])) cutFor = null; renderQueue(); save(); };
+  return [
+    !songs.every(isLive) && { label: one && t.cut > 0 ? `Plays only ${fmtTime(t.cut)} — change…` : one && r ? `Plays only ${fmtTime(r.secs)} (as set) — change…` : 'Play only part of it…', icon: 'scissors', action: () => openTiming(songs, 'cut') },
+    one && t.cut > 0 && { label: 'Play the whole song', icon: 'playSmall', action: () => { delete t.cut; redraw(); toast(`“${t.name}” plays to its end`); } },
+    { label: one && t.waitAfter > 0 ? `Waits ${fmtTime(t.waitAfter)} after it — change…` : 'Wait after this song…', icon: 'hourglass', action: () => openTiming(songs, 'wait') },
+    one && t.waitAfter > 0 && { label: 'No wait after it', icon: 'next', action: () => { delete t.waitAfter; redraw(); toast(`After “${t.name}” the next song plays at once`); } },
+    one && t.stopAfter && { label: 'Don’t stop after it', icon: 'next', action: () => { delete t.stopAfter; redraw(); toast(`After “${t.name}” the next song plays`); } },
+  ];
+}
+// ================= PLAY AT A SPECIFIC TIME =================
+// t.playAt: the time (ms) this queue entry — a song or a folder — plays. Until then the queue passes it over: it
+// moves down to stay right after the song playing. At its time the playing song fades out and it plays (also when
+// nothing plays then); then the queue goes on after it. Right-click › Play at a specific time…; beside it in the
+// queue its time, × cancels it. A schedule playing then goes first: it plays right after it.
+const atLabel = (ms) => { const d = new Date(ms), today = new Date(); return `${d.toDateString() === today.toDateString() ? '' : 'tomorrow '}${tlClock(ms)}`; };
+function atTag(t) {
+  if (!t.playAt) return '';
+  return `<span class="qat" data-tm="at" title="Plays at ${atLabel(t.playAt)} — until then the queue passes it over (double-click to change)">${icon('clock')}${esc(atLabel(t.playAt))}<button class="qat-x" data-act="atx" title="Cancel: play it in its turn again">${icon('x')}</button></span>`;
+}
+// double-click a tag in the queue: change it (instead of playing the song)
+$('#queueList').addEventListener('dblclick', (e) => {
+  const g = e.target.closest('[data-tm]'); if (!g) return;
+  const row = g.closest('.q'), t = row && S.queue[+row.dataset.i]; if (!t) return;
+  e.stopPropagation(); e.preventDefault();
+  if (g.dataset.tm === 'at') openPlayAt([t]); else openTiming([t], g.dataset.tm);
+}, true);
+function atCancel(t, why) {
+  if (!t || !t.playAt) return;
+  const was = atLabel(t.playAt);
+  delete t.playAt; renderQueue(); save();
+  if (why) toast(`“${t.name}”: ${why} (was ${was})`);
+}
+// a timed entry started by hand (or its folder's turn): its time is done with
+function atStarted(t) { if (t && t.playAt && t !== atFiring) atCancel(t, 'plays now — its time is cancelled'); }
+var atFiring = null;
+// the entries waiting for their time stay right after the song playing (after this turn's folder songs)
+function atKeepAhead() {
+  const cur = S.queue[S.current]; if (!cur) return;
+  const held = S.queue.filter((t, k) => t.playAt && k < S.current && t !== cur && !t.ff);
+  if (!held.length) return;
+  const sel = S.queue[S.selected];
+  for (const t of held) S.queue.splice(S.queue.indexOf(t), 1);
+  let at = S.queue.indexOf(cur) + 1;
+  if (cur.ff) while (at < S.queue.length && S.queue[at].ff && S.queue[at].ff.g === cur.ff.g) at++;
+  S.queue.splice(at, 0, ...held);
+  S.current = S.queue.indexOf(cur);
+  if (sel) S.selected = S.queue.indexOf(sel);
+}
+// an entry with a set time stands where it plays: right after the entry playing at that time (from the
+// timeline), so the queue reads in time order. (The times don't change: the queue passes it over until its time.)
+var atPlaceWas = null;
+function atPlace(data) {
+  const held = S.queue.filter(t => t.playAt && !t.ff).sort((a, b) => a.playAt - b.playAt || S.queue.indexOf(a) - S.queue.indexOf(b));
+  if (!held.length || !data) return false;
+  const starts = new Map();
+  for (const x of data.items) if (x.track && !x.cont && !starts.has(x.track)) starts.set(x.track, x.at);
+  const cur = S.queue[S.current], sel = S.queue[S.selected];
+  const rest = S.queue.filter(t => !held.includes(t));
+  const curK = cur ? rest.indexOf(cur) : -1;
+  for (const e of held) {
+    // the last entry (not played yet) that starts at or before its time
+    let k = -1;
+    for (let j = Math.max(0, curK); j < rest.length; j++) { const at = held.includes(rest[j]) ? rest[j].playAt : starts.get(rest[j]); if (at != null && at <= e.playAt + 1000) k = j; }
+    if (k < 0) {                                   // nothing starts before it: before the first that has a time
+      const first = rest.findIndex((x, j) => j >= Math.max(0, curK) && starts.has(x));
+      k = first < 0 ? rest.length - 1 : first - 1;
+    }
+    let p = k + 1;
+    const x = rest[k];
+    if (x && (x.ff || isFolderEntry(x))) { const g = x.ff ? x.ff.g : null; while (p < rest.length && rest[p].ff && (rest[p].ff.g === g || rest[p].ff.entry === x)) p++; }   // (past a folder's songs)
+    if (cur && p <= rest.indexOf(cur)) p = rest.indexOf(cur) + 1;                // (never above the song playing)
+    rest.splice(p, 0, e);
+  }
+  if (rest.every((t, i) => t === S.queue[i])) return false;
+  // (going straight back to the order it just left: leave it — the times would only swap them again)
+  if (atPlaceWas && Date.now() - atPlaceWas.at < 10000 && atPlaceWas.q.length === rest.length && rest.every((t, i) => t === atPlaceWas.q[i])) return false;
+  atPlaceWas = { q: S.queue.slice(), at: Date.now() };
+  S.queue = rest;
+  S.current = cur ? S.queue.indexOf(cur) : -1;
+  S.selected = sel ? S.queue.indexOf(sel) : -1;
+  return true;
+}
+// its time has come
+function atCheck() {
+  const now = Date.now();
+  const due = S.queue.filter(t => t.playAt && t.playAt <= now && !t.ff).sort((a, b) => a.playAt - b.playAt);
+  if (!due.length || schedRun) return;                 // (a schedule playing: right after it)
+  const e = due[0], label = atLabel(e.playAt);
+  delete e.playAt;
+  const cur = S.queue[S.current], playing = (!!audio.getAttribute('src') && !audio.paused) || gapUntil > now;
+  if (e !== cur) {
+    S.queue.splice(S.queue.indexOf(e), 1);
+    let at = cur ? S.queue.indexOf(cur) + 1 : 0;
+    if (cur && cur.ff) while (at < S.queue.length && S.queue[at].ff && S.queue[at].ff.g === cur.ff.g) at++;
+    S.queue.splice(at, 0, e);
+    if (cur) S.current = S.queue.indexOf(cur);
+  }
+  renderQueue(); save();
+  toast(`${label}: “${e.name}” plays now (its set time)`);
+  plog(`⏰ “${e.name}”${isFolderEntry(e) ? ' (folder)' : ''} — its set time, ${label}`);
+  plogWhy = `“${e.name}” started at its set time`;
+  const go = () => { if (!S.queue.includes(e)) return; atFiring = e; try { playIndex(S.queue.indexOf(e), { auto: true }); } finally { atFiring = null; } };
+  clearGap();
+  if (playing && !audio.paused) fadeOut(Math.max(0.05, S.fadeLen), go); else go();
+}
+setInterval(atCheck, 1000);
+// ---- the Play log: everything the player plays (Scheduler › History › Everything played) ----
+// One line when a song stops playing: when it started, how long it played, and how it ended — queue songs,
+// folder songs and scheduled songs alike; and the waits, set times, folder turns and stops in between.
+var plogCur = null, plogWhy = '';
+const plogClock = (ms) => new Date(ms).toTimeString().slice(0, 8);
+function plog(lines) { try { api.playlog.write(lines); } catch {} }
+function plogWhere(t) {
+  if (t.sched) return ` · scheduled “${t.sched.name}” (${t.sched.time})`;
+  if (t.ff) return ` · from folder “${t.ff.entry.name}”`;
+  return t.yt ? ' · YouTube' : '';
+}
+function plogOpen(t) { plogCur = { t, at: Date.now(), played: 0, pos: audio.currentTime || 0 }; }
+function plogClose(how) {
+  const c = plogCur; plogCur = null;
+  const why = how || plogWhy || 'another song was started'; plogWhy = '';
+  if (!c) return;
+  const t = c.t, d = durations.get(t.path), secs = Math.round(c.played);
+  if (secs < 2 && !/end/.test(why)) { plog(`⤼ “${t.name}”${plogWhere(t)} — not played (${why})`); return; }
+  plog(`♪ “${t.name}”${plogWhere(t)} · ${plogClock(c.at)}–${plogClock(Date.now())} · played ${fmtTime(secs)}${d && !isLive(t) ? ` of ${fmtTime(d)}` : ''} — ${why}`);
+}
+audio.addEventListener('playing', () => {
+  const c = S.queue[S.current]; if (!c) return;
+  if (plogCur && plogCur.t === c) return;
+  if (plogCur) plogClose();
+  plogOpen(c);
+});
+audio.addEventListener('timeupdate', () => {
+  const c = plogCur; if (!c || c.t !== S.queue[S.current]) return;
+  const p = audio.currentTime || 0, d = p - c.pos;
+  if (!audio.paused && d > 0 && d < 1.5) c.played += d;
+  c.pos = p;
+});
+window.addEventListener('beforeunload', () => plogClose('the player was closed'));
+// how a song cut short ended
+function plogCutWhy(t) {
+  const e = t && t.ff && t.ff.entry;
+  if (e && pfTimed(e) && !e.pfOn) return `faded out — folder “${e.name}” played ${pfWords(e)}`;
+  const r = t && cutRule(t);
+  return r ? `✂ faded out after ${fmtTime(r.secs)} (${r.why})` : 'faded out';
+}
+// ---- the dialog ----
+var atList = [];
+function openPlayAt(list) {
+  atList = list.filter(t => t && !t.sched && !t.ff);
+  if (!atList.length) return;
+  const t = atList[0];
+  $('#atTitle').textContent = `Play at a specific time — ${atList.length === 1 ? t.name || 'song' : atList.length + ' entries'}`;
+  const d = new Date(t.playAt || Date.now() + 10 * 60000);
+  $('#atTime').value = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  $('#atRemove').hidden = !t.playAt;
+  atShow();
+  openModal('#atModal');
+  setTimeout(() => $('#atTime').focus(), 40);
+}
+function atWhen() {
+  const v = $('#atTime').value; if (!/^\d\d:\d\d/.test(v)) return 0;
+  const [h, m] = v.split(':').map(Number), now = new Date();
+  let at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0).getTime();
+  if (at <= Date.now()) at += 86400000;              // (past today: tomorrow)
+  return at;
+}
+function atShow() {
+  const at = atWhen();
+  $('#atNote').textContent = at ? `${new Date(at).toDateString() === new Date().toDateString() ? 'Today' : 'Tomorrow'} at ${tlClock(at)} — in ${fmtTime(Math.round((at - Date.now()) / 1000))}. Until then the queue passes it over (it moves down, staying right after the song playing). At ${tlClock(at)} the playing song fades out and it plays — also if nothing is playing then — and the queue goes on after it.` : 'Choose the time.';
+}
+$('#atTime').addEventListener('input', atShow);
+$('#atTime').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#atSave').click(); });
+$('#atQuick').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-in]'); if (!b) return;
+  const d = new Date(Date.now() + +b.dataset.in * 60000);
+  $('#atTime').value = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; atShow();
+});
+$('#atCancel').onclick = () => closeModals();
+$('#atRemove').onclick = () => { for (const t of atList) delete t.playAt; closeModals(); renderQueue(); save(); toast('The set time is cancelled — it plays in its turn'); };
+$('#atSave').onclick = () => {
+  const at = atWhen(); if (!at) { toast('Choose the time'); return; }
+  const cur = S.queue[S.current];
+  for (const t of atList) { if (t === cur && !audio.paused) continue; t.playAt = at; }
+  closeModals(); renderQueue(); save(); tlTick(true);
+  toast(`${atList.length === 1 ? `“${atList[0].name}”` : `${atList.length} entries`} play${atList.length === 1 ? 's' : ''} at ${atLabel(at)}`);
+};
+function atMenu(list) {
+  const items = list.filter(t => !t.sched && !t.ff);
+  if (!items.length) return [];
+  const t = items[0], one = items.length === 1;
+  return [
+    { label: one && t.playAt ? `${isFolderEntry(t) ? 'Starts' : 'Plays'} at ${atLabel(t.playAt)} — change…` : isFolderEntry(t) ? 'Start at a specific time…' : 'Play at a specific time…', icon: 'clock', action: () => openPlayAt(items) },
+    one && t.playAt && { label: 'Cancel the set time', icon: 'x', action: () => atCancel(t, 'the set time is cancelled — it plays in its turn') },
+  ];
+}
+// ---- the clock in the top bar (the time now, with seconds) ----
+function tickClock() {
+  const el = $('#tbClock');
+  if (el) el.textContent = clockFmt(Date.now(), true);
+  setTimeout(tickClock, 1000 - (Date.now() % 1000) + 5);
+}
+tickClock();
+// the time as the player shows it: 24-hour (14:05) or 12-hour (2:05 PM) — right-click the clock to change
+function clockFmt(ms, secs = false) {
+  const d = new Date(ms), h = d.getHours(), m = String(d.getMinutes()).padStart(2, '0'), x = secs ? ':' + String(d.getSeconds()).padStart(2, '0') : '';
+  return S.clock12 ? `${h % 12 || 12}:${m}${x} ${h < 12 ? 'AM' : 'PM'}` : `${String(h).padStart(2, '0')}:${m}${x}`;
+}
+function hmShow(hm) {      // 'HH:MM' (as the Scheduler gives it) → as the player shows times
+  if (!S.clock12 || !/^\d\d:\d\d$/.test(hm || '')) return hm || '';
+  const [h, m] = hm.split(':').map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+}
+function setClock12(on) {
+  S.clock12 = !!on;
+  $('#app').classList.toggle('clock12', S.clock12);
+  const el = $('#tbClock'); if (el) el.textContent = clockFmt(Date.now(), true);
+  tlQueueSig = ''; renderQueue(); renderSoon(); tlTick(true); layoutTopBar(); save();
+}
+$('#tbClockBox').addEventListener('contextmenu', (e) => {
+  const now = Date.now(), h = new Date(now).getHours();
+  showMenu(e, [
+    { label: 'Clock', icon: 'clock', disabled: true },
+    '-',
+    { label: `24-hour  (${String(h).padStart(2, '0')}:00)`, icon: S.clock12 ? 'dot' : 'check', hl: !S.clock12, action: () => setClock12(false) },
+    { label: `12-hour, AM / PM  (${h % 12 || 12}:00 ${h < 12 ? 'AM' : 'PM'})`, icon: S.clock12 ? 'check' : 'dot', hl: S.clock12, action: () => setClock12(true) },
+    '-',
+    { label: 'Check with internet time', icon: 'refresh', action: () => $('#clockSync').click() },
+    { label: 'Hide the clock', icon: 'x', action: () => hidePart('clock') },
+  ]);
+});
+// the sync button: how far the computer's clock is off, by internet time; set it right if it is
+$('#clockSync').onclick = async () => {
+  const b = $('#clockSync'); if (b.classList.contains('busy')) return;
+  b.classList.add('busy');
+  let r;
+  try { r = await api.clock.check(); } catch { r = null; } finally { b.classList.remove('busy'); }
+  if (!r || !r.ok) { toast((r && r.error) || 'Could not check the clock'); return; }
+  const off = r.offset, abs = Math.abs(off), words = abs < 60000 ? `${(abs / 1000).toFixed(1)} s` : fmtTime(Math.round(abs / 1000));
+  $('#tbClock').title = `The time now — checked with internet time (${r.host}) at ${clockFmt(Date.now(), true)}: ${abs < 1000 ? 'right' : `${words} ${off > 0 ? 'slow' : 'fast'}`}`;
+  if (abs < 1000) { toast(`The clock is right — checked with internet time (off by ${(abs / 1000).toFixed(2)} s)`); return; }
+  const ok = await api.confirm({ message: `This computer's clock is ${words} ${off > 0 ? 'slow' : 'fast'}.`, detail: `Set it right by internet time (${r.host})? Windows asks for permission first. The schedules and set times follow the computer's clock.`, ok: 'Set the clock' });
+  if (!ok) return;
+  const f = await api.clock.fix(off).catch(() => null);
+  if (!f || !f.ok) { toast((f && f.error) || 'The clock was not changed'); return; }
+  const again = await api.clock.check().catch(() => null);
+  toast(again && again.ok && Math.abs(again.offset) < 1500 ? 'The clock is set right by internet time' : 'The clock was changed — press the sync button again to check');
+};
+// ---- Settings › Playback › Long songs ----
+function showLongCut() {
+  const r = S.longCut || {};
+  $('#longCutOn').checked = !!r.on; $('#longCutPlay').value = String(r.play || 3); $('#longCutOver').value = String(r.over || 10);
+  $('#longCutNote').textContent = `${r.on ? 'On' : 'Off'}: a song longer than ${r.over || 10} min plays only its first ${r.play || 3} min, then fades out and the next song plays. A song’s own choice (right-click › Play only part…) and a folder’s option come first; live streams and scheduled songs are not cut.`;
+}
+function setLongCut() {
+  const play = Math.max(1, Math.min(600, Math.round(+$('#longCutPlay').value) || 3)), over = Math.max(1, Math.min(600, Math.round(+$('#longCutOver').value) || 10));
+  S.longCut = { on: $('#longCutOn').checked, play, over };
+  cutFor = null; showLongCut(); renderQueue(); save();
+}
+for (const id of ['longCutOn', 'longCutPlay', 'longCutOver']) $('#' + id).addEventListener('change', setLongCut);
 audio.addEventListener('play', updatePlayState);
 audio.addEventListener('pause', updatePlayState);
 let errorRun = 0;
@@ -1503,7 +2301,7 @@ function showNowPlaying() {
     const h = hashHue(t.name);
     art.style.background = `linear-gradient(135deg, hsl(${h} 75% 62%), hsl(${(h + 60) % 360} 80% 60%))`;
   } else art.style.background = '';
-  document.title = playerName() ? `${playerName()} — BK Audio Player` : 'BK Audio Player';   // window title: which player this is
+  document.title = windowTitle();   // window title: only the player's name (never the song: Windows finds the window by it)
   updateTopBar();
   if ('mediaSession' in navigator) {
     navigator.mediaSession.metadata = t ? new MediaMetadata({ title: t.name, artist: t.rootName, album: t.rel ? relShow(t) : t.rootName }) : null;
@@ -1532,27 +2330,51 @@ $('#prevBtn').onclick = prev;
 $('#stopBtn').onclick = () => stop();
 
 // ---- fade out ----
-let fadeTimer = null;
+let fadeTimer = null, fadeThen = null;
 function cancelFade() {
   if (!fadeTimer) return;
-  clearInterval(fadeTimer); fadeTimer = null; fading = false; fadeMul = 1;
+  clearInterval(fadeTimer); fadeTimer = null; fading = false; fadeMul = 1; fadeThen = null;
   applyVolume();
 }
 // then: instead of only pausing at the end, call it (scheduled songs follow the fade)
 function fadeOut(seconds = S.fadeLen, then = null) {
   if (audio.paused || fading) { if (then) { cancelFade(); then(); } return; }
-  fading = true;
+  fading = true; fadeThen = then;
   const steps = Math.max(1, Math.round(seconds * 20)); let k = 0;
   fadeTimer = setInterval(() => {
     k++; fadeMul = Math.max(0, 1 - k / steps); applyVolume();
     if (k >= steps) {
-      clearInterval(fadeTimer); fadeTimer = null; fading = false; audio.pause(); fadeMul = 1; applyVolume();
+      clearInterval(fadeTimer); fadeTimer = null; fading = false; fadeThen = null; audio.pause(); fadeMul = 1; applyVolume();
       if (then) { then(); return; }
       sleepStopping = false;
     }
   }, 50);
 }
-$('#fadeBtn').onclick = () => fadeOut();
+$('#fadeBtn').onclick = () => { if (cutting) { cutting = null; return; } fadeOut(fadeNow()); };   // (while a part fades out: it stops there)
+// the little box beside it: how long the fade button fades. It shows the default (Settings › Playback ›
+// Fade-out length, in yellow); another time chosen there is used by the fade button until it is changed back.
+const FADE_TIMES = [1, 2, 3, 5, 8, 10, 15, 20, 30];
+var fadeChoice = 0;
+const fadeNow = () => fadeChoice || S.fadeLen;
+function renderFadeLen() {
+  const b = $('#fadeLenBtn'); if (!b) return;
+  const v = fadeNow(), def = v === S.fadeLen;
+  b.textContent = `${v}s`;
+  b.classList.toggle('def', def);
+  b.title = `Fade-out: ${v} s${def ? ' (the default)' : ` — the default is ${S.fadeLen} s`} — click to choose`;
+  $('#fadeBtn').title = `Fade out and stop (${v} s)`;
+}
+$('#fadeLenBtn').onclick = (e) => {
+  const v = fadeNow();
+  showMenu(e, [
+    { label: 'Fade-out time', icon: 'fade', disabled: true },
+    '-',
+    ...FADE_TIMES.map(s => ({ label: `${s} s${s === S.fadeLen ? '  — default' : ''}`, icon: s === v ? 'check' : 'dot', hl: s === S.fadeLen,
+      action: () => { fadeChoice = s === S.fadeLen ? 0 : s; renderFadeLen(); toast(`Fade-out: ${s} s${s === S.fadeLen ? ' (the default)' : ''}`); } })),
+    v !== S.fadeLen && '-',
+    v !== S.fadeLen && { label: `Make ${v} s the default`, icon: 'gear', action: () => { S.fadeLen = v; fadeChoice = 0; $('#fadeLen').value = String(v); renderFadeLen(); save(); toast(`Default fade-out: ${v} s`); } },
+  ]);
+};
 
 // ---- volume ----
 const vol = $('#volume');
@@ -1797,9 +2619,14 @@ async function renderPlaylistFolder() {
   $('#plFolderPath').textContent = custom ? f.folder + '  ·  saved as .m3u8 files' : 'Choose a folder to keep playlists as .m3u8 files you can copy or open in other players';
   $('#plFolderReset').hidden = !custom;
 }
+// saved playlists changed on this PC: phones / tablets showing Playlists fetch the list again
+function playlistsChanged() { remoteVer.playlists++; pushRemoteState(true); }
+// a playlist action that failed (a damaged or deleted file, a folder that can't be reached) says so
+const plFailed = (what) => (e) => toast(`${what}: ${String((e && e.message) || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`);
 async function renderPlaylists() {
   renderPlaylistFolder();
-  const list = await api.playlists.list();
+  let list = [];
+  try { list = await api.playlists.list(); } catch (e) { plFailed('Could not read the playlists')(e); }
   $('#plList').innerHTML = list.length ? list.map(p => `
     <div class="row" data-name="${esc(p.name)}">
       <div class="t"><div>${esc(p.name)}</div><div class="sub">${p.count} song${p.count === 1 ? '' : 's'}</div></div>
@@ -1815,7 +2642,9 @@ async function savePlaylist() {
   const name = $('#plName').value.trim();
   if (!name) return toast('Type a name for the playlist');
   if (!S.queue.length) return toast('The queue is empty');
-  await api.playlists.save(name, plItems(S.queue.filter(t => !t.sched)));   // (scheduled songs only visit the queue)
+  try { await api.playlists.save(name, plItems(S.queue.filter(t => !t.sched && !t.ff))); }   // (scheduled songs only visit the queue)
+  catch (e) { return plFailed(`Could not save “${name}”`)(e); }
+  playlistsChanged();
   $('#plName').value = ''; renderPlaylists(); toast(`Saved playlist “${name}”`);
 }
 $('#plSaveBtn').onclick = savePlaylist;
@@ -1840,41 +2669,55 @@ $('#plList').addEventListener('click', async (e) => {
     const sure = await api.confirm({ message: `Delete the playlist “${name}”?`, ok: 'Delete',
       detail: `It goes to the ${isMac ? 'Trash' : 'Recycle Bin'} (playlists kept inside the app are removed for good). The songs themselves are not touched.` });
     if (!sure) return;
-    await api.playlists.remove(name); renderPlaylists(); toast(`Deleted “${name}”`); return;
+    try { await api.playlists.remove(name); } catch (e) { return plFailed(`Could not delete “${name}”`)(e); }
+    playlistsChanged(); renderPlaylists(); toast(`Deleted “${name}”`); return;
   }
+  let r;
+  try { r = await api.playlists.load(name); } catch (e) { return plFailed(`Could not open “${name}”`)(e); }
+  if (!r || !Array.isArray(r.tracks)) return toast(`Could not open “${name}”`);
   if (act === 'export') {
-    const r = await api.playlists.load(name);
     if (!r.tracks.length) return toast('That playlist has no songs that can be found');
-    const file = await api.playlists.exportM3U(plItems(r.tracks.map(ytFill)), name);
-    if (file) toast(`Saved “${name}” to ${file}`);
+    try {
+      const file = await api.playlists.exportM3U(plItems(r.tracks.map(ytFill)), name);
+      if (file) toast(`Saved “${name}” to ${file}`);
+    } catch (e) { plFailed(`Could not save “${name}”`)(e); }
     return;
   }
-  const r = await api.playlists.load(name);
   loadTracks(r.tracks, act === 'load', r.missing, name);
   closeModals();
 });
 $('#m3uImportBtn').onclick = async () => {
-  const r = await api.playlists.importM3U(); if (!r) return;
+  let r;
+  try { r = await api.playlists.importM3U(); } catch (e) { return plFailed('Could not open that playlist file')(e); }
+  if (!r) return;
   loadTracks(r.tracks, false, r.missing, r.name); closeModals();
 };
 $('#m3uExportBtn').onclick = async () => {
   if (!S.queue.length) return toast('The queue is empty');
-  const file = await api.playlists.exportM3U(plItems(S.queue.filter(t => !t.sched)), $('#plName').value.trim() || 'Queue');
-  if (file) toast(`Queue saved to ${file}`);
+  try {
+    const file = await api.playlists.exportM3U(plItems(S.queue.filter(t => !t.sched && !t.ff)), $('#plName').value.trim() || 'Queue');
+    if (file) toast(`Queue saved to ${file}`);
+  } catch (e) { plFailed('Could not save the queue')(e); }
 };
 $('#plFolderChoose').onclick = async () => {
-  const r = await api.playlists.chooseFolder(); if (!r) return;
+  let r;
+  try { r = await api.playlists.chooseFolder(); } catch (e) { return plFailed('Could not use that folder')(e); }
+  if (!r) return;
+  playlistsChanged();
   toast(`Playlists will be saved in ${r.folder}` + (r.copied ? ` — copied ${r.copied} existing playlist${r.copied > 1 ? 's' : ''} there` : ''));
   renderPlaylists();
 };
 $('#plFolderOpen').onclick = () => api.playlists.openFolder();
-$('#plFolderReset').onclick = async () => { await api.playlists.useAppFolder(); toast('Playlists are kept inside the app again'); renderPlaylists(); };
+$('#plFolderReset').onclick = async () => {
+  try { await api.playlists.useAppFolder(); } catch (e) { return plFailed('Could not switch back')(e); }
+  playlistsChanged(); toast('Playlists are kept inside the app again'); renderPlaylists();
+};
 
 // ================= SETTINGS =================
 $('#settingsBtn').onclick = () => openSettings();
 $('#themeSelect').addEventListener('change', (e) => applyTheme(e.target.value));
 $('#themeCards').addEventListener('click', (e) => { const b = e.target.closest('[data-theme]'); if (b) applyTheme(b.dataset.theme); });
-$('#fadeLen').addEventListener('change', (e) => { S.fadeLen = +e.target.value; save(); toast(`Fade-out length: ${S.fadeLen} s`); });
+$('#fadeLen').addEventListener('change', (e) => { S.fadeLen = +e.target.value; renderFadeLen(); save(); toast(`Fade-out length: ${S.fadeLen} s`); });
 // global shortcuts: say which keys another app (e.g. BK Video Player) already holds, instead of failing silently
 const keyName = (acc) => acc.split('+').map(k => ({ CommandOrControl: isMac ? '⌘' : 'Ctrl', Alt: isMac ? '⌥' : 'Alt', Shift: isMac ? '⇧' : 'Shift',
   Space: 'Space', Left: '←', Right: '→', Up: '↑', Down: '↓' })[k] || k).join(isMac ? '' : '+');
@@ -1958,7 +2801,7 @@ function runCommand(cmd, arg) {
   ({
     toggle: togglePlay, playpause: togglePlay,
     play: () => { if (audio.paused) togglePlay(); }, pause: () => { if (!audio.paused) audio.pause(); },
-    next: () => next(false), prev, stop: () => stop(), fade: () => fadeOut(),
+    next: () => next(false), prev, stop: () => stop(), fade: () => fadeOut(fadeNow()),
     volUp: () => changeVolume(5), volDown: () => changeVolume(-5), volup: () => changeVolume(5), voldown: () => changeVolume(-5),
     mute: () => { S.muted = !S.muted; applyVolume(); save(); },
     shuffle: () => setShuffle(!S.shuffle), loop: cycleLoop, stopeach: () => setStopEach(!S.stopEach, true),
@@ -2220,7 +3063,7 @@ function showMenu(e, items) {
   e.preventDefault();
   ctxItems = items.filter(Boolean);
   ctx.innerHTML = ctxItems.map((it, k) => it === '-' ? '<div class="ctx-sep"></div>' :
-    `<button data-k="${k}" class="${it.danger ? 'danger' : ''}" ${it.disabled ? 'disabled' : ''}>${icon(it.icon || 'dot')}<span>${esc(modKeys(it.label))}</span></button>`).join('');
+    `<button data-k="${k}" class="${it.danger ? 'danger' : ''}${it.hl ? ' hl' : ''}" ${it.disabled ? 'disabled' : ''}>${icon(it.icon || 'dot')}<span>${esc(modKeys(it.label))}</span></button>`).join('');
   ctx.style.left = '0px'; ctx.style.top = '0px';
   ctx.hidden = false;
   const r = ctx.getBoundingClientRect();
@@ -2283,6 +3126,9 @@ qList.addEventListener('contextmenu', (e) => {
       { label: 'Move to top', icon: 'top', action: () => queueSelAction('top') },
       { label: 'Move to bottom', icon: 'bottom', action: () => queueSelAction('bottom') },
       '-',
+      ...atMenu(list),
+      ...timingMenu(list),
+      '-',
       { label: 'Add to favourites', icon: 'heart', action: () => addFavs(list) },
       playlistItem(list),
       yts.length && { label: `Save the sound of ${yts.length} YouTube song${yts.length === 1 ? '' : 's'}`, icon: 'download', action: () => saveYouTube(yts) },
@@ -2294,11 +3140,37 @@ qList.addEventListener('contextmenu', (e) => {
     return;
   }
   S.selected = i; qSel.clear(); qSel.add(t); markQueueSel();
+  // the rows may move while the menu is open (a song ends with "Remove played" on): find the song again
+  const at = (fn) => () => { const k = S.queue.indexOf(t); if (k >= 0) fn(k); else toast(`“${t.name}” is no longer in the queue`); };
+  if (t.sched) { schedSongMenu(e, t); return; }
+  if (isFolderEntry(t)) {
+    const o = foOf(t);
+    showMenu(e, [
+      { label: 'Play this folder now', icon: 'playSmall', action: at((k) => playFromQueue(k)) },
+      { label: 'Folder options…', icon: 'gear', action: () => openFolderOptions(t) },
+      o.rep === 'round' && { label: 'Start its round again', icon: 'refresh', action: () => folderNewRound(t) },
+      '-',
+      ...atMenu([t]),
+      ...timingMenu([t]),
+      '-',
+      { label: 'Move to top', icon: 'top', disabled: i === 0, action: at((k) => moveInQueue(k, 0)) },
+      { label: 'Move to bottom', icon: 'bottom', disabled: i === S.queue.length - 1, action: at((k) => moveInQueue(k, S.queue.length)) },
+      playlistItem([t]),
+      { label: `Open in ${isMac ? 'Finder' : 'Explorer'}`, icon: 'folderOpen', action: () => api.openFolder(t.folder) },
+      { label: 'Defaults for folders in Settings…', icon: 'gear', action: () => openSettings('Folders in the queue') },
+      '-',
+      { label: 'Remove from queue', icon: 'x', danger: true, action: at((k) => removeFromQueue(k)) },
+    ]);
+    return;
+  }
   showMenu(e, [
-    { label: 'Play', icon: 'playSmall', action: () => playFromQueue(i) },
-    i !== S.current && { label: 'Play next', icon: 'playNext', action: () => moveInQueue(i, S.current < 0 ? 0 : (i < S.current ? S.current : S.current + 1)) },
-    { label: 'Move to top', icon: 'top', disabled: i === 0, action: () => moveInQueue(i, 0) },
-    { label: 'Move to bottom', icon: 'bottom', disabled: i === S.queue.length - 1, action: () => moveInQueue(i, S.queue.length) },
+    { label: 'Play', icon: 'playSmall', action: at((k) => playFromQueue(k)) },
+    i !== S.current && { label: 'Play next', icon: 'playNext', action: at((k) => moveInQueue(k, S.current < 0 ? 0 : (k < S.current ? S.current : S.current + 1))) },
+    { label: 'Move to top', icon: 'top', disabled: i === 0, action: at((k) => moveInQueue(k, 0)) },
+    { label: 'Move to bottom', icon: 'bottom', disabled: i === S.queue.length - 1, action: at((k) => moveInQueue(k, S.queue.length)) },
+    '-',
+    ...atMenu([t]),
+    ...timingMenu([t]),
     '-',
     S.cueOn && { label: 'Pre-listen', icon: 'headphones', action: () => prelisten(t) },
     favItem(t),
@@ -2306,7 +3178,7 @@ qList.addEventListener('contextmenu', (e) => {
     ...mediaMenu(t),
     !isYt(t) && { label: revealLabel, icon: 'reveal', action: () => api.reveal(t.path) },
     '-',
-    { label: 'Remove from queue', icon: 'x', danger: true, action: () => removeFromQueue(i) },
+    { label: 'Remove from queue', icon: 'x', danger: true, action: at((k) => removeFromQueue(k)) },
   ]);
 });
 $('#resultsList').addEventListener('contextmenu', (e) => {
@@ -2382,6 +3254,7 @@ $('#folderList').addEventListener('contextmenu', (e) => {
   showMenu(e, [
     { label: 'Play all (replace queue)', icon: 'playSmall', disabled: !list.length, action: () => playAll(list) },
     { label: `Add all ${list.length} to queue`, icon: 'plus', disabled: !list.length, action: () => addToQueue(list) },
+    { label: 'Add to queue as a folder (plays some songs in turn)', icon: 'folder', action: () => addFolderEntry(full) },
     { label: 'Browse this folder', icon: 'search', action: () => { S.scope = { root: f.path, key }; f.enabled = true; renderFolders(); renderResults(); } },
     { label: `Open in ${isMac ? 'Finder' : 'Explorer'}`, icon: 'folderOpen', action: () => api.openFolder(full) },
     !key && '-',
@@ -2448,7 +3321,8 @@ const SHOW_ITEMS = [
   ['Player', [['art', 'Album art'], ['favBtn', 'Favourite (♡) button'], ['times', 'Time counters'], ['shuffle', 'Shuffle'], ['loopAll', 'Loop all'], ['loopOne', 'Loop one'],
               ['stop', 'Stop'], ['fade', 'Fade out'], ['stopEachBtn', 'Stop after each song'], ['clearEnd', 'Clear at end'], ['removePlayed', 'Remove played'], ['volume', 'Volume'], ['output', 'Sound output'], ['speed', 'Speed'], ['sleep', 'Sleep timer']]],
   ['Panel divider', [['splitArrow', 'Arrow between the library and the queue']]],
-  ['Top bar', [['tbNow', 'Name of the playing file'], ['libBtn', 'Library panel button'], ['miniBtn', 'Mini player button'], ['themePick', 'Theme picker']]],
+  ['Timeline', [['tlBtn', 'A — Timeline window button (beside the Scheduler)'], ['tlQueue', 'B — Start times in the queue, and where a schedule cuts in'], ['tlBar', 'C — Timeline bar of the next hour under the player'], ['tlSide', 'D — Timeline panel on the right (opens and folds with a small arrow)']]],
+  ['Top bar', [['clock', 'Clock (the time now, with seconds)'], ['tbNow', 'Name of the playing file'], ['libBtn', 'Library panel button'], ['miniBtn', 'Mini player button'], ['themePick', 'Theme picker']]],
 ];
 const isShown = (k) => S.show[k] !== false;
 function buildShowChecks() {
@@ -2462,6 +3336,8 @@ function applyShow() {
   if (!isShown('speed') && S.speed !== 1) setSpeed(1, false);   // hidden speed control = normal speed
   if (!isShown('sleep') && S.sleep) setSleep('0');               // hidden sleep timer = off
   if (S.scope?.coll && !isShown(S.scope.coll)) S.scope = null;
+  if (typeof tlTick === 'function') setTimeout(() => tlTick(true), 0);     // (the timeline's parts shown / hidden)
+  applyTlSide();
   requestAnimationFrame(() => typeof fitControls === 'function' && fitControls());
   $('#showChecks').querySelectorAll('input[data-show]').forEach(cb => { cb.checked = isShown(cb.dataset.show); });
 }
@@ -2476,7 +3352,7 @@ buildShowChecks();
 // right-click a control → "Hide"
 const HIDE_TARGETS = [['.theme-pick', 'themePick'], ['#addAllBtn', 'addAll'], ['#rescanBtn', 'rescan'], ['.queue-pane .q-tools', 'queueTools'],
   ['.art', 'art'], ['#favBtn', 'favBtn'], ['.seek-row .time', 'times'], ['#shuffleBtn', 'shuffle'], ['#loopAllBtn', 'loopAll'], ['#loopOneBtn', 'loopOne'],
-  ['#stopBtn', 'stop'], ['#fadeBtn', 'fade'], ['#stopEachBtn', 'stopEachBtn'], ['#clearEndBtn', 'clearEnd'], ['#removePlayedBtn', 'removePlayed'], ['#queueMoreBtn', 'queueMore'], ['#ytBtn', 'ytBtn'], ['#mediaFilter', 'mediaFilter'], ['#miniBtn', 'miniBtn'], ['#libBtn', 'libBtn'], ['#splitArrow', 'splitArrow'], ['.vol-g', 'volume'], ['.out-dev', 'output'], ['#speedMini', 'speed'], ['#sleepMini', 'sleep']];
+  ['#stopBtn', 'stop'], ['#fadeBtn', 'fade'], ['#fadeLenBtn', 'fade'], ['#stopEachBtn', 'stopEachBtn'], ['#clearEndBtn', 'clearEnd'], ['#removePlayedBtn', 'removePlayed'], ['#queueMoreBtn', 'queueMore'], ['#ytBtn', 'ytBtn'], ['#mediaFilter', 'mediaFilter'], ['#miniBtn', 'miniBtn'], ['#libBtn', 'libBtn'], ['#splitArrow', 'splitArrow'], ['#tlTab', 'tlSide'], ['.vol-g', 'volume'], ['.out-dev', 'output'], ['#speedMini', 'speed'], ['#sleepMini', 'sleep']];
 const showLabel = (k) => SHOW_ITEMS.flatMap(g => g[1]).find(([kk]) => kk === k)?.[1] || k;
 function hidePart(k) {
   S.show[k] = false; applyShow(); renderFolders(); renderResults(); save();
@@ -2537,6 +3413,7 @@ api.onShellActions?.(async (a) => {
     toast(a.play.length === 1 ? `Playing “${a.play[0].name}”` : `Playing ${a.play.length} songs`);
   }
   if (a.playlists?.length) {       // right-click → Add to BK Audio Player playlist → (name): already saved by the app
+    playlistsChanged();
     toast(a.playlists.map(plAddedMsg).join('  ·  '));
     if (!$('#playlistModal').hidden) renderPlaylists();
   }
@@ -2576,6 +3453,7 @@ async function plPickAdd(name) {
   plPickTracks = [];
   closeModals();
   const r = await api.playlists.add(name, items).catch(e => ({ name, error: String(e?.message || e) }));
+  if (!r.error) playlistsChanged();
   toast(plAddedMsg(r));
 }
 $('#plPickList').addEventListener('click', (e) => { const row = e.target.closest('[data-name]'); if (row) plPickAdd(row.dataset.name); });
@@ -2658,7 +3536,12 @@ function openSettings(section = null) {
     if (e.key === 'Escape') { if (closeHelpZoom()) return; win.close(); }   // (an enlarged help picture closes first)
   });
   const remember = () => {   // (while closing, the window may report size 0: keep the last real size then)
-    try { if (win.outerWidth > 100 && win.outerHeight > 100) { S.settingsBounds = { x: win.screenX, y: win.screenY, w: win.outerWidth, h: win.outerHeight }; save(); } } catch {}
+    try {
+      if (win.outerWidth > 100 && win.outerHeight > 100) {
+        const b = { x: win.screenX, y: win.screenY, w: win.outerWidth, h: win.outerHeight };
+        if (!sameBounds(b, S.settingsBounds)) { S.settingsBounds = b; save(); }
+      }
+    } catch {}
   };
   win.addEventListener('resize', debounce(remember, 400));
   win.addEventListener('resize', () => setViewClasses(d.getElementById('app'), win.innerWidth, win.innerHeight));
@@ -2790,7 +3673,7 @@ function setTextSize(v, notify) {
   S.textSize = TEXT_SIZES.includes(+v) ? +v : 1;
   $('#app').style.setProperty('--fs', S.textSize);
   $('#textSize').value = String(S.textSize);
-  syncSettingsTheme(); syncMiniTheme(); syncYtTheme();
+  syncSettingsTheme(); syncMiniTheme(); syncYtTheme(); if (typeof syncTlTheme === 'function') syncTlTheme();
   requestAnimationFrame(() => { fitControls(); applyLayout(); });
   if (notify) { toast(`Text size: ${$('#textSize').selectedOptions[0]?.textContent || S.textSize}`); save(); }
 }
@@ -2892,10 +3775,13 @@ async function updateGo() {
 var hostName = '';
 function cleanName(n) { return String(n || '').replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40); }
 function playerName() { return (S && S.playerName) || hostName || ''; }
+// the window's title is the player's name and nothing else (other programs find this player's window by it)
+function windowTitle() { return playerName() || 'BK Audio Player'; }
 function showPlayerName() {
   const nm = $('#tbName');
   if (nm) { nm.textContent = playerName(); nm.hidden = !playerName(); }
-  document.title = playerName() ? `${playerName()} — BK Audio Player` : 'BK Audio Player';
+  document.title = windowTitle();
+  layoutTopBar();
   const i = $('#playerNameIn');
   if (i && i.ownerDocument.activeElement !== i) i.value = S.playerName || '';
   if (i) i.placeholder = hostName;
@@ -2920,12 +3806,32 @@ function updateTopBar() {
   if (!el) return;
   const nm = $('#tbName');
   if (nm) { nm.textContent = playerName(); nm.hidden = !playerName(); }
-  if (!t) { el.textContent = 'BK Audio Player'; el.title = ''; brand.className = 'brand idle'; return; }
+  if (!t) { el.textContent = 'BK Audio Player'; el.title = ''; brand.className = 'brand idle'; layoutTopBar(); return; }
   const file = t.yt ? (t.name || 'YouTube video') + ' (YouTube)' : t.path.split(/[\\/]/).pop();
   el.textContent = file;
   el.title = t.path;
   brand.className = 'brand' + (audio.paused ? ' paused' : '');
+  layoutTopBar();
 }
+// the playing song sits in the middle of the top bar (the player's name stays on the left); when the middle has
+// too little room between the name and the buttons on the right, it goes beside the name
+function layoutTopBar() {
+  const bar = document.querySelector('header.toolbar'), now = $('#tbNow');
+  if (!bar || !now) return;
+  const br = bar.getBoundingClientRect(), cx = br.left + br.width / 2;
+  const nm = $('#tbName'), ic = $('#tbIcon');
+  const leftEnd = (nm && !nm.hidden && nm.offsetWidth ? nm : ic).getBoundingClientRect().right;
+  let rightStart = br.right - 12;
+  for (const c of bar.children) {
+    if (c.id === 'tbBrand' || !c.offsetWidth) continue;
+    rightStart = Math.min(rightStart, c.getBoundingClientRect().left);
+  }
+  const room = 2 * (Math.min(cx - leftEnd, rightStart - cx) - 14);
+  const side = room < 180;
+  bar.classList.toggle('now-side', side);
+  now.style.maxWidth = side ? '' : room + 'px';
+}
+if (window.ResizeObserver) new ResizeObserver(() => layoutTopBar()).observe(document.querySelector('header.toolbar'));
 
 
 // ================= CUE MODE: STOP AFTER EACH SONG =================
@@ -2940,19 +3846,60 @@ $('#stopEachBtn').onclick = () => setStopEach(!S.stopEach, true);
 $('#stopEachSet').addEventListener('change', (e) => setStopEach(e.target.checked, true));
 
 // ================= BETWEEN SONGS: GAP OR SMOOTH FADE =================
-let gapTimer = null, gapTick = null, autoStarted = false, gapUntil = 0;
+var gapTimer = null, gapTick = null, autoStarted = false, gapUntil = 0;
 function clearGap() {
-  clearTimeout(gapTimer); clearInterval(gapTick); gapTimer = gapTick = null; gapUntil = 0;
+  clearTimeout(gapTimer); clearInterval(gapTick); gapTimer = gapTick = null; gapUntil = 0; gapThen = null;
   $('#gapNote').hidden = true;
+  if (gapAfter) { gapAfter = null; renderQueueRows(); }
 }
-function startGap(sec) {
+// "wait after this song": a strip right under the song in the queue — its wait, and while it waits the time left
+var gapAfter = null, gapLen = 0, gapThen = null;     // (gapThen: what starts when the wait is over — a folder, for one)
+// before the wait: while its song plays, how long until the wait starts (counting down); for a later song, its
+// clock times (from the Timeline)
+function curLeft() {
+  const c = S.queue[S.current]; if (!c) return 0;
+  const L = tlLen(c);
+  return L.live ? 0 : Math.max(0, (L.part && cutFor === c ? cutBase : 0) + L.secs - (audio.currentTime || 0));
+}
+function waitWhen(t) {
+  if (t === S.queue[S.current] && audio.getAttribute('src')) return ` · starts in <b class="qw-in">${fmtTime(curLeft())}</b>${audio.paused ? ' (paused)' : ''}`;
+  const w = typeof tlData !== 'undefined' && tlData && tlData.items.find(x => x.kind === 'wait' && x.wfor === t);
+  return w ? ` · <b>${tlClock(w.at)}</b> – <b>${tlClock(w.end)}</b>` : '';
+}
+setInterval(() => { const el = document.querySelector('#queueList .qwait .qw-in'); if (el) el.textContent = fmtTime(curLeft()); }, 500);
+function waitStripHtml(t, i) {
+  const on = !!(gapUntil && gapAfter === t);
+  if (!on && !(t && t.waitAfter > 0)) return '';
+  const left = on ? Math.max(0, Math.ceil((gapUntil - Date.now()) / 1000)) : t.waitAfter;
+  const pct = on && gapLen ? Math.min(100, Math.max(0, 100 - left / gapLen * 100)) : 0;
+  return `<div class="qwait${on ? ' on' : ''}" title="${on ? 'Silence after the song — the next song starts when the time is up' : `After “${esc(t.name)}”: ${fmtTime(t.waitAfter)} of silence, then the next song (right-click the song › Wait after this song… to change it)`}">
+    <span class="qw-ic">${icon('hourglass')}</span>
+    <span class="qw-t">${on ? `Waiting — the next song plays in <b class="qw-left">${fmtTime(left)}</b>` : `Wait <b>${fmtTime(t.waitAfter)}</b>, then the next song${waitWhen(t)}`}</span>
+    <span class="qw-bar"><i style="width:${pct.toFixed(1)}%"></i></span>
+    ${on ? '<button class="qw-btn" data-wact="now" title="End the wait: play the next song now">Play now</button>' : i >= 0 ? `<button class="qw-btn" data-wact="edit" data-i="${i}" title="Change the wait">Change</button>` : ''}
+  </div>`;
+}
+$('#queueList').addEventListener('click', (e) => {
+  const b = e.target.closest('.qwait [data-wact]'); if (!b) return;
+  e.stopPropagation();
+  if (b.dataset.wact === 'now') { const f = gapThen; clearGap(); if (f) f(); else audio.play().catch(() => {}); }
+  else if (S.queue[+b.dataset.i]) openTiming([S.queue[+b.dataset.i]], 'wait');
+}, true);
+function startGap(sec, after = null, then = null) {
   clearGap();
   const until = Date.now() + sec * 1000;
-  gapUntil = until;
+  gapUntil = until; gapAfter = after; gapLen = sec; gapThen = then;
+  if (after) plog(`⌛ Wait ${fmtTime(sec)} after “${after.name}”, then the next`);
+  if (after) renderQueueRows();
   const note = $('#gapNote');
-  const show = () => { note.hidden = false; note.textContent = `Next song in ${Math.max(1, Math.ceil((until - Date.now()) / 1000))} s — press Play to start now`; };
+  const show = () => {
+    const left = Math.max(1, Math.ceil((until - Date.now()) / 1000));
+    note.hidden = false; note.textContent = `${after ? `Waiting after “${after.name}” — next` : 'Next'} song in ${left >= 60 ? fmtTime(left) : left + ' s'} — press Play to start now`;
+    const strip = $('#queueList .qwait.on');      // (the strip in the queue counts down too)
+    if (strip) { strip.querySelector('.qw-left').textContent = fmtTime(left); strip.querySelector('.qw-bar i').style.width = Math.min(100, 100 - left / sec * 100).toFixed(1) + '%'; }
+  };
   show(); gapTick = setInterval(show, 250);
-  gapTimer = setTimeout(() => { clearGap(); audio.play().catch(() => {}); }, sec * 1000);
+  gapTimer = setTimeout(() => { clearGap(); if (then) then(); else audio.play().catch(() => {}); }, sec * 1000);
 }
 function setTransition(v, notify) {
   S.transition = /^(none|gap(2|5|10|30)|fade(3|5|8))$/.test(v) ? v : 'none';
@@ -2967,7 +3914,7 @@ setInterval(() => {
   if (!S.transition.startsWith('fade') || audio.paused || fading) return;
   const F = +S.transition.slice(4), d = audio.duration, c = audio.currentTime;
   let g = 1;
-  const hasNext = S.loopMode !== 'one' && !S.stopEach && nextIndex(true) !== -1;
+  const hasNext = S.loopMode !== 'one' && !S.stopEach && nextIndex(true, true) !== -1;
   if (hasNext && isFinite(d) && d > F * 3 && d - c < F) g = Math.max(0.02, (d - c) / F);
   if (autoStarted && c < F && (!isFinite(d) || d > F * 3)) g = Math.min(g, Math.max(0.05, c / F));
   if (autoStarted && c >= F) autoStarted = false;
@@ -3031,7 +3978,10 @@ const queueTools = () => [
   { label: 'Sort by folder', icon: 'folder', action: () => reorderQueue(q => q.sort((a, b) => coll.compare(a.rootName + '/' + a.rel, b.rootName + '/' + b.rel) || coll.compare(a.name, b.name)), 'Queue sorted by folder') },
   { label: 'Reverse the order', icon: 'reverse', action: () => reorderQueue(q => q.reverse(), 'Queue order reversed') },
   '-',
+  { label: 'History — everything played…', icon: 'clock', action: () => openPlayLog() },
+  '-',
   { label: 'Add YouTube links…', icon: 'yt', action: () => openYouTubeBox() },
+  { label: 'Add a folder (plays some songs in turn)…', icon: 'folder', action: async () => addFolderEntry(await api.folder.choose().catch(() => '')) },
   S.queue.some(isYt) && { label: `Save the sound of YouTube songs (${S.queue.filter(isYt).length})`, icon: 'download', action: () => saveYouTube(S.queue.filter(isYt)) },
   '-',
   { label: 'Clear the queue', icon: 'trash', danger: true, action: () => $('#clearBtn').click() },
@@ -3083,7 +4033,9 @@ function openMini() {
   const ms = miniEl('mSeek');
   ms.addEventListener('change', () => { if (audio.duration) audio.currentTime = ms.value / 1000 * audio.duration; });
   win.addEventListener('keydown', (e) => { if (e.key === ' ') { e.preventDefault(); togglePlay(); } if (e.key === 'Escape') win.close(); });
-  const remember = () => { try { S.miniBounds = { x: win.screenX, y: win.screenY, w: win.outerWidth, h: win.outerHeight }; save(); } catch {} };
+  const remember = () => {
+    try { const b = { x: win.screenX, y: win.screenY, w: win.outerWidth, h: win.outerHeight }; if (!sameBounds(b, S.miniBounds)) { S.miniBounds = b; save(); } } catch {}
+  };
   win.addEventListener('resize', debounce(remember, 400));
   win.addEventListener('beforeunload', () => { remember(); miniClosed(); });
   miniWatch = setInterval(() => { if (win.closed) miniClosed(); else remember(); }, 1500);
@@ -3224,10 +4176,13 @@ async function tracksFor(paths) {
     // a YouTube live channel's page: what it streams live now (not live: left out — it says so)
     if (LIVE_PAGE_RE.test(p)) { const r = await channelNow(p); if (r) found.set(p, r); continue; }
     const yt = /[?&]v=([\w-]{11})/.exec(p);
-    const t = libTrack(p) || (yt ? ytTrackOf(yt[1]) : null);
+    const t = libTrack(p) || S.queue.find(x => x.path === p) || (yt ? ytTrackOf(yt[1]) : null);
     if (t) found.set(p, t); else missing.push(p);
   }
-  if (missing.length) { try { for (const t of await api.tracksFromPaths(missing)) found.set(t.path, t); } catch {} }
+  // a song not in the library: looked up on this PC only — never a network path (\\server\share…) sent from a phone,
+  // which would make Windows connect to that computer and hand it the user's sign-in
+  const local = missing.filter(p => !/^[\\/]{2}/.test(p) && !/^[a-z][a-z0-9+.-]*:\/\//i.test(p));
+  if (local.length) { try { for (const t of await api.tracksFromPaths(local)) found.set(t.path, t); } catch {} }
   return list.map(p => found.get(p)).filter(Boolean);
 }
 function searchLibrary(q, limit = 200) {
@@ -3262,7 +4217,7 @@ const remoteHandlers = {
       case 'speed': setSpeed(value); break;
       case 'leveling': setLeveling(!!value, true); break;
       case 'transition': if ([...$('#transitionSel').options].some(o => o.value === value)) setTransition(value, true); break;
-      case 'fadeLen': if ([...$('#fadeLen').options].some(o => +o.value === +value)) { S.fadeLen = +value; $('#fadeLen').value = String(S.fadeLen); save(); toast(`Fade-out length: ${S.fadeLen} s`); } break;
+      case 'fadeLen': if ([...$('#fadeLen').options].some(o => +o.value === +value)) { S.fadeLen = +value; $('#fadeLen').value = String(S.fadeLen); renderFadeLen(); save(); toast(`Fade-out length: ${S.fadeLen} s`); } break;
       case 'sleep': setSleep(String(value)); if (String(value) === '0') toast('Sleep timer: off'); break;
       case 'muted': S.muted = !!value; applyVolume(); save(); break;
       case 'cueOn': setCueOn(!!value, true); break;
@@ -3326,18 +4281,25 @@ const remoteHandlers = {
   fav: async ({ path }) => { const [t] = await tracksFor([path]); if (!t) return { ok: false, error: 'Song not found' }; lastToast = ''; toggleFav(t); return said(isFav(t) ? 'Added to favourites' : 'Removed from favourites'); },
   // ---- playlists
   playlists: async () => ({ ok: true, items: await api.playlists.list() }),
-  playlistLoad: async ({ name, replace }) => { const r = await api.playlists.load(String(name)); lastToast = ''; loadTracks(r.tracks, !!replace, r.missing, String(name)); return said(); },
+  playlistLoad: async ({ name, replace }) => {
+    let r;
+    try { r = await api.playlists.load(String(name)); } catch { return { ok: false, error: `Could not open “${name}”` }; }
+    if (!r || !Array.isArray(r.tracks)) return { ok: false, error: `Could not open “${name}”` };
+    lastToast = ''; loadTracks(r.tracks, !!replace, r.missing, String(name)); return said();
+  },
   playlistSave: async ({ name }) => {
     name = String(name || '').trim();
     if (!name) return { ok: false, error: 'Type a name for the playlist' };
     if (!S.queue.length) return { ok: false, error: 'The queue is empty' };
-    await api.playlists.save(name, plItems(S.queue.filter(t => !t.sched))); remoteVer.playlists++;
+    try { await api.playlists.save(name, plItems(S.queue.filter(t => !t.sched && !t.ff))); } catch { return { ok: false, error: `Could not save “${name}”` }; }
+    playlistsChanged();
     return { ok: true, msg: `Saved playlist “${name}”` };
   },
   playlistAdd: async ({ name, paths }) => {
     const items = Array.isArray(paths) && paths.length ? plItems(await tracksFor(paths)) : (S.queue[S.current] ? plItems([S.queue[S.current]]) : []);
     if (!items.length) return { ok: false, error: 'Nothing is playing' };
-    const r = await api.playlists.add(String(name), items); remoteVer.playlists++;
+    const r = await api.playlists.add(String(name), items).catch(e => ({ name: String(name), error: String(e?.message || e) }));
+    if (!r.error) playlistsChanged();
     return { ok: !r.error, msg: plAddedMsg(r) };
   },
   // ---- YouTube links pasted on the phone
@@ -3472,6 +4434,7 @@ async function showRemote(st) {
     pushRemoteState(true);
   }
   if (st.error) toast('Remote control: ' + st.error);
+  if (st.keyMadeLonger) toast('The remote key was made longer for safety — scan the new QR code on each phone and use the new key on Stream Deck buttons', 9000);
 }
 async function setRemote(opts) {
   const st = await api.remote.set(opts);
@@ -3493,7 +4456,7 @@ $('#remoteInfo').addEventListener('click', async (e) => {
 });
 $('#remoteInfo').addEventListener('change', (e) => { if (e.target.id === 'remoteNet') setRemote({ net: e.target.value }); });
 // ---- your own remote key
-const KEY_NOTE = '4 to 20 letters or numbers. Saving a new key stops all old links and QR codes (Stream Deck buttons too) — scan the new QR code on each phone.';
+const KEY_NOTE = '8 to 40 letters or numbers. Saving a new key stops all old links and QR codes (Stream Deck buttons too) — scan the new QR code on each phone.';
 function keyEditing(on) {
   $('#remoteKeyView').hidden = on; $('#remoteKeyEditRow').hidden = !on;
   const note = $('#remoteKeyNote'); note.hidden = !on; note.textContent = KEY_NOTE; note.classList.remove('warn');
@@ -3502,7 +4465,7 @@ function keyEditing(on) {
 async function saveKey() {
   const v = $('#remoteKeyInput').value.trim(), note = $('#remoteKeyNote');
   const bad = (msg) => { note.textContent = msg; note.classList.add('warn'); $('#remoteKeyInput').focus(); };
-  if (!/^[A-Za-z0-9]{4,20}$/.test(v)) return bad('Use 4 to 20 letters or numbers (no spaces or other signs).');
+  if (!/^[A-Za-z0-9]{8,40}$/.test(v)) return bad('Use 8 to 40 letters or numbers (no spaces or other signs).');
   if (v === remoteSt?.key) { keyEditing(false); return; }
   const st = await setRemote({ key: v, on: $('#remoteOn').checked });
   if (st.keyError) return bad(st.keyError);
@@ -3623,6 +4586,12 @@ document.querySelectorAll('[data-collapse-title]').forEach(t => t.addEventListen
 $('#pLeft').addEventListener('change', (e) => setLeftHidden(!e.target.checked));
 $('#pFolders').addEventListener('change', (e) => setSection('folders', !e.target.checked));
 $('#pResults').addEventListener('change', (e) => setSection('results', !e.target.checked));
+$('#pTimeline').addEventListener('change', (e) => {
+  const on = e.target.checked;
+  S.layout.tlSide = on;
+  if (on && S.show.tlSide === false) { delete S.show.tlSide; applyShow(); }     // (it was hidden in Show / hide: shown again)
+  setTlSide(on);
+});
 // right-click a section header
 document.addEventListener('contextmenu', (e) => {
   if (e.defaultPrevented) return;
@@ -3670,6 +4639,9 @@ window.addEventListener('drop', async (e) => {
   dragDepth = 0;
   const zone = dropZoneOf(e);
   const at = zone === 'queue' && e.target.closest('#queueList') ? dropIndex(e) : S.queue.length;
+  // the song the dropped ones go before (null: the end) — found again after reading the folders, since the queue may
+  // change meanwhile (Remove played, a schedule)
+  const before = S.queue[at] || null;
   markDropZone(null); clearDropMarks();
   const paths = [...e.dataTransfer.files].map(f => api.pathForFile(f)).filter(Boolean);
   if (!paths.length) {        // a link dragged from the browser
@@ -3686,14 +4658,28 @@ window.addEventListener('drop', async (e) => {
     if (!folders.length && !tracks.length) toast('No folders or audio files in what you dropped');
     return;
   }
-  // queue: dropped files + every song inside dropped folders, in order
-  let list = tracks.slice();
-  for (const f of folders) {
-    const found = await api.scanFolder(f);
-    if (found?.length) list.push(...found);
-  }
-  if (!list.length) { toast('No audio files in what you dropped'); return; }
-  addToQueue(list, Math.min(at, S.queue.length));
+  // queue: dropped files + every song inside dropped folders, in order — or the folders as folder entries (asked)
+  const atNow = () => { const k = before ? S.queue.indexOf(before) : -1; return k >= 0 ? k : S.queue.length; };
+  const allSongs = async () => {
+    let list = tracks.slice();
+    for (const f of folders) {
+      const found = await api.scanFolder(f);
+      if (found?.length) list.push(...found);
+    }
+    if (!list.length) { toast('No audio files in what you dropped'); return; }
+    addToQueue(list, atNow());
+  };
+  if (!folders.length) return allSongs();
+  const one = folders.length === 1, name = one ? `“${folderName(folders[0]) || folders[0]}”` : `${folders.length} folders`;
+  showMenu(e, [
+    { label: name, icon: 'folder', disabled: true },
+    '-',
+    { label: one ? 'Add as a folder — plays some songs in turn' : 'Add as folders — each plays some songs in turn', icon: 'folderOpen', hl: true, action: async () => {
+      if (tracks.length) addToQueue(tracks, atNow());
+      for (const f of folders) await addFolderEntry(f, atNow());
+    } },
+    { label: `Add all the songs${tracks.length ? ` (and the ${tracks.length} file${tracks.length === 1 ? '' : 's'})` : ''}`, icon: 'plus', action: allSongs },
+  ]);
 });
 
 // ================= STARTUP =================
@@ -3702,7 +4688,9 @@ const appReady = (async function init() {
   const cfg = await api.getConfig();
   Object.assign(S.layout, cfg.layout || {});
   S.volume = cfg.volume ?? 80; S.muted = !!cfg.muted;
-  S.fadeLen = cfg.fadeLen || 3; $('#fadeLen').value = String(S.fadeLen);
+  S.fadeLen = FADE_TIMES.includes(+cfg.fadeLen) ? +cfg.fadeLen : 3; $('#fadeLen').value = String(S.fadeLen); renderFadeLen();
+  S.longCut = cfg.longCut && typeof cfg.longCut === 'object' ? { on: !!cfg.longCut.on, play: Math.max(1, Math.min(600, +cfg.longCut.play || 3)), over: Math.max(1, Math.min(600, +cfg.longCut.over || 10)) } : { on: false, play: 3, over: 10 };
+  showLongCut();
   S.expanded = new Set(cfg.expanded || []);
   S.favs = Array.isArray(cfg.favs) ? cfg.favs : []; favSet = new Set(S.favs.map(t => t.path));
   S.recent = Array.isArray(cfg.recent) ? cfg.recent : [];
@@ -3714,7 +4702,8 @@ const appReady = (async function init() {
   setTimeMode(cfg.timeMode || 'left');
   setTextSize(cfg.textSize || 1);
   setStopEach(!!cfg.stopEach); setTransition(cfg.transition || 'none');
-  S.miniMinimize = cfg.miniMinimize !== false; $('#miniMinSet').checked = S.miniMinimize; S.miniBounds = cfg.miniBounds || null;
+  S.miniMinimize = cfg.miniMinimize !== false; $('#miniMinSet').checked = S.miniMinimize; S.miniBounds = cfg.miniBounds || null; S.tlBounds = cfg.tlBounds || null;
+  S.clock12 = !!cfg.clock12; $('#app').classList.toggle('clock12', S.clock12);
   S.settingsBounds = cfg.settingsBounds || null;
   S.mediaFilter = ['all', 'songs', 'videos'].includes(cfg.mediaFilter) ? cfg.mediaFilter : 'all';
   S.ytInfo = cfg.ytInfo && typeof cfg.ytInfo === 'object' ? cfg.ytInfo : {};
@@ -3754,15 +4743,24 @@ const appReady = (async function init() {
   syncWatchers();
 
   S.resumeOnStart = !!cfg.resumeOnStart; $('#resumeOnStart').checked = S.resumeOnStart;
+  S.folderDefaults = cfg.folderDefaults || null; foFormSet($('#foDefForm'), foOf({}));
   // carry on playing: chosen in Settings, or the app was restarted by "Restart and update" while playing
   const carryOn = !!cfg.wasPlaying && (S.resumeOnStart || !!cfg.resumeAfterUpdate);
   if (cfg.resumeAfterUpdate) api.setConfig({ resumeAfterUpdate: false });
   let carryIdx = -1;
   if (cfg.queue?.length) {
     S.queue = (await api.tracksFromPaths(cfg.queue)).map(ytFill);
+    for (const x of Array.isArray(cfg.queueTiming) ? cfg.queueTiming : []) {
+      const t = S.queue[x.k] && S.queue[x.k].path === x.p ? S.queue[x.k] : S.queue.find(y => y.path === x.p && !y.cut && !y.waitAfter && !y.stopAfter);
+      if (t) takeTiming(t, x);
+      // a set time: kept while it is still to come (a time that passed while the player was closed is dropped)
+      if (t && +x.at > Date.now() - 60000) t.playAt = +x.at;
+      else if (t && x.at) setTimeout(() => toast(`“${t.name}” was set to play at ${tlClock(+x.at)} — that time passed while the player was closed`), 1500);
+    }
     renderQueue(); probeDurations(); ytFetchMissing();
     const cur = cfg.current >= 0 ? S.queue.findIndex(t => t.path === cfg.queue[cfg.current]) : -1;
-    if (cur >= 0) {                                                // otherwise it never starts by itself
+    if (cur >= 0 && isFolderEntry(S.queue[cur])) S.selected = cur;
+    else if (cur >= 0) {                                                // otherwise it never starts by itself
       const loading = playIndex(cur, { autoplay: false, startAt: cfg.position || 0, lazy: !carryOn });
       if (carryOn) { carryIdx = cur; await Promise.resolve(loading).catch(() => {}); }
     }
@@ -3825,17 +4823,39 @@ function rememberYt(v) {
   delete S.ytInfo[v.id];
   S.ytInfo[v.id] = { t: v.title || '', c: v.channel || '', d: v.live ? 0 : v.duration || 0, ...(v.live ? { l: 1 } : {}), ...(ch ? { h: ch } : {}) };
   if (v.duration && !v.live) durations.set(ytWatch(v.id), v.duration);
+  // keep the newest 1000 — and always those of videos in the queue (and of a batch being added: ytPinned)
   const keys = Object.keys(S.ytInfo);
-  for (let k = 0; k < keys.length - 1000; k++) delete S.ytInfo[keys[k]];   // keep the newest 1000
+  let extra = keys.length - 1000;
+  if (extra <= 0) return;
+  const keep = new Set(ytPinned);
+  for (const t of S.queue) if (t.yt) keep.add(t.yt);
+  for (let k = 0; k < keys.length && extra > 0; k++) if (!keep.has(keys[k])) { delete S.ytInfo[keys[k]]; extra--; }
 }
+const ytPinned = new Set();
 // (a live stream from a YouTube live channel is kept as the channel's live page — the broadcast's own link stops
 // working when it ends; loading the playlist plays what the channel streams live then)
-const plItems = (list) => list.map(t => (isChannel(t) ? { path: t.liveCh, name: t.name }
-  : isYt(t) ? (t.ch && isLive(t) ? { path: t.ch, name: channelName(t.ch) } : { path: t.path, name: t.name }) : t.path));
+const plItems = (list) => list.map(t => {
+  const it = isChannel(t) ? { path: t.liveCh, name: t.name }
+    : isYt(t) ? (t.ch && isLive(t) ? { path: t.ch, name: channelName(t.ch) } : { path: t.path, name: t.name }) : t.path;
+  if (!t.cut && !(t.waitAfter > 0) && !t.stopAfter && !t.playFor && !t.playUntil) return it;
+  return { ...(typeof it === 'string' ? { path: it } : it), ...(t.cut ? { cut: t.cut } : {}), ...(t.waitAfter > 0 ? { wait: t.waitAfter } : {}), ...(t.stopAfter ? { stop: 1 } : {}), ...(t.playFor ? { pf: t.playFor } : {}), ...(t.playUntil ? { pu: t.playUntil } : {}) };   // (the song's own timing)
+});
+// a song's own timing from a saved queue or playlist: { cut, wait } (seconds; cut -1 = always the whole song)
+function takeTiming(t, x) {
+  if (!t || !x) return t;
+  const c = Math.round(+x.cut), w = Math.round(+x.wait);
+  if (c === -1 || (c >= 5 && c <= 36000)) t.cut = c;
+  if (w >= 1 && w <= 36000) t.waitAfter = w;
+  else if (+x.stop) t.stopAfter = true;
+  const pf = Math.round(+x.pf); if (isFolderEntry(t) && pf >= 5 && pf <= 36000) t.playFor = pf;
+  if (isFolderEntry(t) && /^\d\d:\d\d$/.test(x.pu || '')) { t.playUntil = x.pu; delete t.playFor; }
+  return t;
+}
 
 // what the second line of a YouTube row says: channel, loading, saving %, problems
 const ytState = new Map();   // id -> { saving: pct } | { error: text }
 function queueSub(t) {
+  if (t.ff) return `${icon('folder')} From “${esc(t.ff.entry.name)}”${t.rel ? ' › ' + esc(relShow(t)) : ''} · leaves the queue when done`;
   if (t.sched) return `${icon('clock')} Scheduled ${esc(t.sched.time)}${t.sched.name ? ' · ' + esc(t.sched.name) : ''} · leaves the queue when done`;
   if (!isYt(t)) return esc(t.rootName) + (t.rel ? ' › ' + esc(relShow(t)) : '');
   const st = ytState.get(t.yt);
@@ -3978,7 +4998,14 @@ function openYtWindow() {
     const txt = (e.dataTransfer.getData('text/uri-list') || '') + '\n' + (e.dataTransfer.getData('text/plain') || '');
     if (parseYouTube(txt).length) ytAddLinks(txt); else toast('Drop YouTube links here');
   });
-  const remember = () => { try { if (win.outerWidth > 100 && win.outerHeight > 100) { S.ytBounds = { x: win.screenX, y: win.screenY, w: win.outerWidth, h: win.outerHeight }; save(); } } catch {} };
+  const remember = () => {
+    try {
+      if (win.outerWidth > 100 && win.outerHeight > 100) {
+        const b = { x: win.screenX, y: win.screenY, w: win.outerWidth, h: win.outerHeight };
+        if (!sameBounds(b, S.ytBounds)) { S.ytBounds = b; save(); }
+      }
+    } catch {}
+  };
   win.addEventListener('resize', debounce(remember, 400));
   win.addEventListener('resize', () => setViewClasses(d.getElementById('app'), win.innerWidth, win.innerHeight));
   win.addEventListener('beforeunload', () => { remember(); ytWindowClosed(); });
@@ -4098,6 +5125,7 @@ async function ytAddAll() {
   const toSave = [];
   let nStream = 0, nDl = 0, nSave = 0, nAlready = 0;
   let nLive = 0;
+  for (const r of rows) for (const v of r.items) ytPinned.add(v.id);   // a long playlist: its first titles are not pushed out by its last
   for (const r of rows) {
     r.items.forEach(rememberYt);
     let tracks = r.items.map(v => ytTrackOf(v.id));
@@ -4124,6 +5152,7 @@ async function ytAddAll() {
     for (const t of toSave) if (!ytJob(t.yt)) ytJobList.push({ id: t.yt, title: t.name || (S.ytInfo[t.yt] && S.ytInfo[t.yt].t) || 'YouTube video', mode: inQueue.has(t.yt) ? 'download' : 'save', state: 'waiting', pct: 0 });
     renderYtList(); renderYtJobs();
   } else closeYT();
+  ytPinned.clear();
   const fmtName = S.ytQuality === 'original' ? 'M4A' : 'MP3';
   toast([nStream && `${nStream} streaming`, nDl && `${nDl} downloading as ${fmtName}`].filter(Boolean).join(' · ') + ((nStream || nDl) ? ' — added to the queue' : '') +
     (nSave ? `${(nStream || nDl) ? ' · ' : ''}saving ${nSave} as ${fmtName} to your folder` : '') +
@@ -4234,11 +5263,28 @@ async function saveYouTube(tracks) {
     if (savedFiles.length) api.yt.toNas(savedFiles);
   } else if (firstErr) toast(`Couldn't save: ${firstErr}`);
 }
+// queue entry i becomes track nt (a moved file, a saved YouTube song): what only the queue entry knows stays —
+// that it is a scheduled song (sched), its live channel (ch) — and so does its place in the selection, the shuffle
+// round and an interrupted schedule (they hold the entry itself)
+function swapQueueEntry(i, nt) {
+  const old = S.queue[i];
+  const e = { ...nt, ...(old.sched ? { sched: old.sched } : {}), ...(old.ch && !nt.ch ? { ch: old.ch } : {}) };
+  for (const k of ['cut', 'waitAfter', 'stopAfter', 'playAt', 'ff']) if (old[k] !== undefined) e[k] = old[k];   // (its timing stays)
+  S.queue[i] = e;
+  if (cutFor === old) cutFor = e;
+  if (cutting === old) cutting = e;
+  if (gapAfter === old) gapAfter = e;
+  if (plogCur && plogCur.t === old) plogCur.t = e;
+  if (qSel.delete(old)) qSel.add(e);
+  if (shuffleDone.delete(old)) shuffleDone.add(e);
+  S.shuffleHistory = S.shuffleHistory.map(x => (x === old ? e : x));
+  if (schedRun && schedRun.interrupted === old) schedRun.interrupted = e;
+}
 // a YouTube song moved to the NAS folder (Settings › YouTube): the queue, favourites, history follow it
 async function fileMoved(from, to) {
   const [nt] = await api.tracksFromPaths([to]).catch(() => []);
   if (!nt) return;
-  S.queue.forEach((t, i) => { if (t.path === from) S.queue[i] = { ...nt }; });
+  S.queue.forEach((t, i) => { if (t.path === from) swapQueueEntry(i, nt); });
   for (const t of [...S.favs, ...S.recent.map(r => r.track), ...Object.values(S.counts).map(c => c.track)]) if (t && t.path === from) Object.assign(t, nt);
   if (S.counts[from]) { S.counts[to] = S.counts[from]; delete S.counts[from]; }
   if (S.resume[from] !== undefined) { S.resume[to] = S.resume[from]; delete S.resume[from]; }
@@ -4270,7 +5316,7 @@ function replaceYt(id, track) {
   const old = ytWatch(id);
   if (S.resume[old]) { S.resume[track.path] = S.resume[old]; delete S.resume[old]; }
   if (S.ytInfo[id]?.d && !durations.has(track.path)) durations.set(track.path, S.ytInfo[id].d);
-  S.queue.forEach((t, i) => { if (t.yt === id) S.queue[i] = { ...track }; });
+  S.queue.forEach((t, i) => { if (t.yt === id) swapQueueEntry(i, track); });
   renderQueue(); save();
   if (S.queue[S.current]?.path === track.path) { showNowPlaying(); updateMini?.(true); }
 }
@@ -4450,7 +5496,7 @@ function isMainCard(card) {
 }
 const deviceLabel = (id) => (devList.find(d => d.id === id) || {}).label || '';
 // endAt (ms, optional): the scheduled songs stop then — e.g. a YouTube live 07:00 – 08:30 (Scheduler › until)
-const hhmm = (ms) => new Date(ms).toTimeString().slice(0, 5);
+const hhmm = (ms) => clockFmt(ms);
 const schedWaits = {}, schedWaitUntil = {};   // schedules waiting for a YouTube live to start (by schedule id)
 let schedLiveWaitMs = 30000;
 async function schedulePlay(item, paths, label = '', endAt = 0) {
@@ -4480,6 +5526,7 @@ async function schedulePlay(item, paths, label = '', endAt = 0) {
 }
 // a channel not live yet at the start time: again in 30 s, until the end time (or half an hour)
 function schedLiveWait(item, paths, label, endAt, url, why) {
+  const first = !schedWaitUntil[item.id];       // the message is shown once, not at every try
   const until = endAt || schedWaitUntil[item.id] || Date.now() + 30 * 60000;
   schedWaitUntil[item.id] = until;
   const title = item.name || 'YouTube live';
@@ -4489,7 +5536,7 @@ function schedLiveWait(item, paths, label, endAt, url, why) {
     schedShowNow();
     return;
   }
-  if (!schedWaits[item.id]) toast(`Schedule “${title}”: ${why} — trying again every 30 seconds until ${hhmm(until)}`);
+  if (first) toast(`Schedule “${title}”: ${why} — trying again every 30 seconds until ${hhmm(until)}`);
   clearTimeout(schedWaits[item.id]);
   schedWaits[item.id] = setTimeout(() => {
     delete schedWaits[item.id];
@@ -4503,10 +5550,13 @@ function schedStart(item, tracks, label, endAt) {
   if (!isMainCard(item.card)) return schedAlongside(item, tracks, label, title, endAt);
   let run = schedRun;
   const runId = run ? run.id : ++schedN;
-  const entries = tracks.map(t => ({ ...t, sched: { run: runId, id: item.id, name: title, time: label } }));
+  const meta = item.meta || {};
+  const entries = tracks.map(t => ({ ...t, sched: { run: runId, id: item.id, name: title, time: label, rel: (meta.rels || {})[t.path] || '', counted: !!meta.counted } }));
+  const tally = { id: item.id, name: title, time: label, played: 0, notPlayed: 0, from: Date.now() };
   if (run) {      // another schedule while scheduled songs play: its songs follow them (and its end time counts)
     const last = Math.max(...S.queue.map((t, k) => (t.sched && t.sched.run === run.id ? k : -1)));
     S.queue.splice(last + 1, 0, ...entries);
+    run.tallies.push(tally);
     if (endAt && (!run.endAt || endAt > run.endAt)) { run.endAt = endAt; schedEndAt(run, endAt, title); }
     renderQueue(); toast(`Scheduled ${label}: “${title}” plays after the scheduled songs${endAt ? ` (until ${hhmm(endAt)})` : ''}`);
     return;
@@ -4516,7 +5566,7 @@ function schedStart(item, tracks, label, endAt) {
   run = schedRun = {
     id: runId, after: ['resume', 'next', 'stop'].includes(item.after) ? item.after : 'resume',
     interrupted: cur || null, position: audio.currentTime || 0, wasPlaying: playing, at: S.current >= 0 ? S.current + 1 : 0,
-    endAt: endAt || 0,
+    endAt: endAt || 0, tallies: [tally],
   };
   S.queue.splice(run.at, 0, ...entries);
   renderQueue(); schedShowNow();
@@ -4533,15 +5583,21 @@ function schedEndAt(run, endAt, title) {
   schedEndTimer = setTimeout(() => {
     if (schedRun !== run) return;
     toast(`Schedule “${title}” ended at ${hhmm(endAt)}`);
-    schedAdvance({ all: true });
+    schedAdvance({ all: true, how: `stopped at its end time ${hhmm(endAt)}`, why: 'its end time came' });
   }, Math.max(0, endAt - Date.now()));
 }
 // before any song starts: a scheduled song that was playing leaves the queue; picking a song that isn't part of
 // the scheduled run ends the run (its waiting songs leave the queue too)
 function schedBeforePlay(i, fromSched) {
   const run = schedRun, target = S.queue[i], prev = S.queue[S.current];
-  if (prev && prev.sched && prev !== target) dropEntry(S.queue.indexOf(prev));
-  if (run && !fromSched && !(target && target.sched && target.sched.run === run.id)) {
+  const other = run && !fromSched && !(target && target.sched && target.sched.run === run.id);
+  if (prev && prev.sched && prev !== target) {
+    schedSongLeft(prev, other ? 'another song was chosen' : schedWhyNext || 'another scheduled song was chosen');
+    dropEntry(S.queue.indexOf(prev));
+  }
+  if (other) {
+    for (const x of runSongs(run)) schedSongLeft(x, 'another song was chosen');
+    schedRunEnded(run, 'ended — another song was chosen', `“${target ? target.name : ''}”`);
     const c = S.queue[S.current];
     S.queue = S.queue.filter(t => !(t.sched && t.sched.run === run.id));
     schedRun = null;
@@ -4550,10 +5606,22 @@ function schedBeforePlay(i, fromSched) {
   return S.queue.indexOf(target);
 }
 // a scheduled song finished (or Next): the next one, or what the schedule says
-function schedAdvance({ all = false } = {}) {
+function schedAdvance({ all = false, how = '', why = '' } = {}) {
   const run = schedRun, cur = S.queue[S.current];
   const rest = run ? S.queue.filter(t => t.sched && t.sched.run === run.id && t !== cur) : [];
   if (rest.length && !all) { playIndex(S.queue.indexOf(rest[0]), { sched: true }); return; }
+  // (the log: the song playing, the songs that didn't get their turn, and how it ended)
+  if (cur && cur.sched) schedSongLeft(cur, why || schedWhyNext || 'ended by hand');
+  for (const x of rest) schedSongLeft(x, why || 'the schedule was ended');
+  if (run) {
+    // (what follows, as below: worked out on the queue without the scheduled songs)
+    const left = S.queue.filter(t => !(t.sched && t.sched.run === run.id) && t !== cur);
+    const back = run.interrupted && left.includes(run.interrupted) ? run.interrupted : null;
+    const nx = left[Math.min(run.at, left.length - 1)];
+    const still = run.wasPlaying ? '' : ' (not started: the music wasn’t playing)';
+    schedRunEnded(run, how || (all ? 'ended by hand' : 'finished'),
+      run.after === 'resume' && back ? `back to “${back.name}”${still}` : run.after === 'next' && nx ? `the next song “${nx.name}”${still}` : back ? `stopped at “${back.name}”` : 'stopped');
+  }
   // the run is over: its songs leave the queue
   S.queue = S.queue.filter(t => !(t.sched && run && t.sched.run === run.id));
   if (cur && cur.sched && S.queue.includes(cur)) S.queue.splice(S.queue.indexOf(cur), 1);
@@ -4572,9 +5640,100 @@ function schedAdvance({ all = false } = {}) {
   } finally { schedInternal = false; }
   renderQueue(); save(); schedShowNow();
 }
+// ---- the schedule log: what really played (schedule-log.js writes it; Scheduler › History shows it) ----
+// A scheduled song counts as played when it played to its end or more than half of it (a live stream: always);
+// otherwise it was skipped (with why), or not reached (the schedule ended before its turn). A folder's song that
+// didn't play is not counted as played, so it comes another time.
+let schedWhyNext = '';
+audio.addEventListener('playing', () => { const c = S.queue[S.current]; if (c && c.sched && !c.sched.from) c.sched.from = Date.now(); });
+audio.addEventListener('timeupdate', () => { const c = S.queue[S.current]; if (c && c.sched) { c.sched.pos = audio.currentTime || 0; if (isFinite(audio.duration)) c.sched.dur = audio.duration; } });
+function schedSongLeft(t, why = '', outcome = '') {
+  const m = t && t.sched; if (!m || m.reported) return;
+  m.reported = true;
+  const now = Date.now(), live = isLive(t);
+  const secs = m.from ? (live ? (now - m.from) / 1000 : m.pos || 0) : 0, dur = live ? 0 : m.dur || 0;
+  const ended = dur && secs >= dur - 1.5;
+  if (!outcome) outcome = !m.from ? 'notReached' : live || ended || (dur && secs >= dur / 2) ? 'played' : 'skipped';
+  const run = schedRun && schedRun.id === m.run ? schedRun : null;
+  const tally = run && run.tallies.find(x => x.id === m.id && x.time === m.time);
+  if (tally) { if (outcome === 'played') tally.played++; else tally.notPlayed++; }
+  api.sched.report({ kind: 'song', id: m.id, name: m.name, time: m.time, title: t.name || '', outcome,
+    why: outcome === 'played' ? (ended || live ? '' : `more than half played — ${why}`) : outcome === 'notReached' ? why : why,
+    from: m.from || 0, to: m.from ? now : 0, secs, dur, rel: m.rel || '', counted: !!m.counted }).catch(() => {});
+}
+function schedRunEnded(run, how, then) {
+  if (!run || run.logged) return;
+  run.logged = true;
+  for (const x of run.tallies || []) api.sched.report({ kind: 'end', id: x.id, name: x.name, time: x.time, how, then, played: x.played, skipped: x.notPlayed, from: x.from, to: Date.now() }).catch(() => {});
+}
+
+// ---- right-click a scheduled song: this song, this time's scheduled songs, and the schedule itself ----
+const runSongs = (run) => (run ? S.queue.filter(x => x.sched && x.sched.run === run.id) : []);
+const ymdNow = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+function schedSongMenu(e, t) {
+  const run = schedRun && schedRun.id === t.sched.run ? schedRun : null;
+  const songs = runSongs(run), cur = S.queue[S.current], isCur = t === cur;
+  const title = t.sched.name || 'Schedule', id = t.sched.id, time = t.sched.time;
+  const k0 = () => S.queue.indexOf(t);
+  const back = run && run.interrupted && S.queue.includes(run.interrupted) ? run.interrupted : null;
+  const afterTxt = { resume: back ? `back to “${back.name}”` : 'back to the music', next: 'the next song in the queue', stop: 'stop' };
+  const setAfter = (v) => { if (!run) return; run.after = v; toast(`After “${title}” this time: ${afterTxt[v]}`); };
+  const curIsNext = cur && cur.sched && songs.indexOf(t) === songs.indexOf(cur) + 1;
+  showMenu(e, [
+    { label: `“${title}” · ${time} · ${songs.length} song${songs.length === 1 ? '' : 's'} left`, icon: 'clock', disabled: true },
+    '-',
+    // this song
+    !isCur && { label: 'Play this song now', icon: 'playSmall', action: () => { const k = k0(); if (k >= 0) playIndex(k, { sched: true }); } },
+    !isCur && cur && cur.sched && !curIsNext && { label: 'Play it next', icon: 'playNext', action: () => { const k = k0(), c = S.queue.indexOf(S.queue[S.current]); if (k >= 0 && c >= 0) { moveInQueue(k, c + 1); } } },
+    isCur ? { label: 'Skip this song (the next scheduled song)', icon: 'next', action: () => { schedWhyNext = 'skipped by hand'; try { schedAdvance(); } finally { schedWhyNext = ''; } } }
+      : { label: 'Take this song out of the schedule', icon: 'x', action: () => { const k = k0(); if (k >= 0) { schedSongLeft(t, 'taken out of the schedule', 'takenOut'); S.queue.splice(k, 1); if (S.current > k) S.current--; renderQueue(); schedShowNow(); } } },
+    '-',
+    // this time's scheduled songs
+    run && { label: `End “${title}” now — then ${afterTxt[run.after]}`, icon: 'stop', action: () => schedAdvance({ all: true, how: 'ended by hand (right-click › End now)', why: 'the schedule was ended by hand' }) },
+    run && cur && cur.sched && !audio.paused && { label: 'Fade out and end it', icon: 'fade', action: () => fadeOut(Math.max(0.5, S.fadeLen), () => { if (schedRun === run) schedAdvance({ all: true, how: 'faded out and ended by hand', why: 'the schedule was ended by hand' }); }) },
+    run && { label: `After it: ${afterTxt.resume}`, icon: run.after === 'resume' ? 'check' : 'dot', disabled: run.after === 'resume', action: () => setAfter('resume') },
+    run && { label: `After it: ${afterTxt.next}`, icon: run.after === 'next' ? 'check' : 'dot', disabled: run.after === 'next', action: () => setAfter('next') },
+    run && { label: `After it: ${afterTxt.stop}`, icon: run.after === 'stop' ? 'check' : 'dot', disabled: run.after === 'stop', action: () => setAfter('stop') },
+    run && run.endAt && { label: `Play all its songs (not stopped at ${hhmm(run.endAt)})`, icon: 'refresh', action: () => { run.endAt = 0; clearTimeout(schedEndTimer); toast(`“${title}”: all its songs play`); } },
+    run && songs.length > 2 && { label: 'Shuffle the songs still to come', icon: 'shuffle', action: () => schedShuffleRest(run) },
+    run && { label: 'Keep its songs in the queue (as ordinary songs)', icon: 'list', action: () => schedKeepSongs(run, title) },
+    '-',
+    // the schedule itself
+    { label: `Skip “${title}” for the rest of today`, icon: 'x', action: async () => { const r = await api.sched.skip(id, ymdNow(), time, true).catch(() => null); toast(r ? (r.ok ? `“${title}”: its other times today are skipped` : r.error) : 'Could not skip it'); } },
+    { label: 'Open this schedule…', icon: 'clock', action: () => openScheduleById(id) },
+    { label: 'Turn this schedule off', icon: 'x', danger: true, action: async () => { await api.sched.enable(id, false).catch(() => {}); toast(`“${title}” is off — it doesn’t play again until you turn it on (the songs now go on)`); schedShowNow(); } },
+  ]);
+}
+// the scheduled songs still to come, in random order (the one playing stays)
+function schedShuffleRest(run) {
+  const cur = S.queue[S.current];
+  const idx = S.queue.map((x, k) => (x.sched && x.sched.run === run.id && x !== cur ? k : -1)).filter(k => k >= 0);
+  const rest = idx.map(k => S.queue[k]);
+  for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+  idx.forEach((k, n) => { S.queue[k] = rest[n]; });
+  renderQueue(); schedShowNow(); toast('The scheduled songs still to come: shuffled');
+}
+// the scheduled songs become ordinary queue songs: they stay, the music goes on through them and the queue
+function schedKeepSongs(run, title) {
+  schedRunEnded(run, `— its songs were kept in the queue as ordinary songs (${runSongs(run).length})`, '');
+  for (const x of runSongs(run)) delete x.sched;
+  if (schedRun === run) { schedRun = null; clearTimeout(schedEndTimer); }
+  renderQueue(); save(); schedShowNow();
+  toast(`“${title}”: its songs stay in the queue as ordinary songs`);
+}
+async function openScheduleById(id) {
+  openScheduler();
+  const r = await api.sched.list().catch(() => null);
+  if (!r || !r.ok) return;
+  SCHED = r; renderSchedules();
+  const it = SCHED.items.find(x => x.id === id);
+  if (it) editSchedule(it);
+}
 // Stop during scheduled songs: they leave the queue; the interrupted song is the current one again (stopped)
 function cancelRun() {
   const run = schedRun; if (!run) return;
+  for (const x of runSongs(run)) schedSongLeft(x, 'Stop');
+  schedRunEnded(run, 'stopped (Stop)', 'stopped');
   S.queue = S.queue.filter(t => !(t.sched && t.sched.run === run.id));
   schedRun = null;
   const back = run.interrupted ? S.queue.indexOf(run.interrupted) : -1;
@@ -4584,60 +5743,487 @@ function cancelRun() {
 }
 // ---- on another sound card: its own player, alongside the music ----
 let alongEndTimer = null;
+// There is one player for the other sound cards. A schedule for the card already playing follows its songs; one
+// for another card waits its turn (it is not played on the wrong card) and starts when that run is over.
+const alongWaiting = [];
 async function schedAlongside(item, tracks, label, title, endAt = 0) {
   const dev = devList.find(d => d.id === item.card);
   if (!dev) { toast(`Schedule “${title}”: its sound card is not connected`); return; }
-  if (schedAlong) { schedAlong.list.push(...tracks); schedShowNow(); return; }      // already playing there: these follow
+  // (the log: each song knows its schedule; each schedule its tally)
+  const meta = item.meta || {}, tally = { id: item.id, name: title, time: label, played: 0, notPlayed: 0, from: Date.now() };
+  tracks = tracks.map(t => ({ ...t, asched: { id: item.id, name: title, time: label, rel: (meta.rels || {})[t.path] || '', counted: !!meta.counted, tally } }));
+  if (schedAlong) {
+    if (schedAlong.cardId === dev.id) { schedAlong.list.push(...tracks); schedAlong.tallies.push(tally); schedShowNow(); return; }   // already playing there: these follow
+    alongWaiting.push({ item, tracks, label, title, endAt });
+    toast(`Schedule “${title}”: plays on ${dev.label} when the scheduled songs on ${schedAlong.card} are over`);
+    schedShowNow(); return;
+  }
+  // taken at once (before waiting for the sound card), so a second schedule due in the same moment sees it
+  const a = schedAlong = { name: title, time: label, card: dev.label, cardId: dev.id, list: tracks.slice(), i: -1, endAt: endAt || 0, tallies: [tally] };
   try { if (typeof schedAudio.setSinkId === 'function') await schedAudio.setSinkId(dev.id); }
-  catch { toast(`Schedule “${title}”: its sound card is not connected`); return; }
+  catch {
+    toast(`Schedule “${title}”: its sound card is not connected`);
+    if (schedAlong === a) { alongEnded(a, 'not played — its sound card is not connected', 'its sound card is not connected'); schedAlong = null; schedShowNow(); startWaitingAlong(); }
+    return;
+  }
+  if (schedAlong !== a) return;        // stopped meanwhile
   schedAudio.volume = Math.pow(clamp(item.volume === undefined ? 80 : +item.volume, 0, 100) / 100, 2);
   schedAudio.loop = false; schedAudio.defaultPlaybackRate = schedAudio.playbackRate = 1;
-  const a = schedAlong = { name: title, time: label, card: dev.label, list: tracks.slice(), i: -1, endAt: endAt || 0 };
   toast(`Scheduled ${label}: “${title}” on ${dev.label}${endAt ? ` until ${hhmm(endAt)}` : ''}`);
   // the end time: it stops there too
   clearTimeout(alongEndTimer);
   if (endAt) {
     alongEndTimer = setTimeout(() => {
       if (schedAlong !== a) return;
+      alongEnded(a, `stopped at its end time ${hhmm(endAt)}`, 'its end time came');
       schedAlong = null; schedAudio.pause(); if (!unloadConverted(schedAudio)) schedAudio.removeAttribute('src');
       toast(`Schedule “${title}” on ${dev.label} ended at ${hhmm(endAt)}`); schedShowNow();
+      startWaitingAlong();
     }, Math.max(0, endAt - Date.now()));
   }
   alongNext();
 }
+// the next schedule waiting for the other-card player (one whose end time has passed meanwhile is left out)
+function startWaitingAlong() {
+  while (alongWaiting.length && !schedAlong) {
+    const w = alongWaiting.shift();
+    if (w.endAt && w.endAt <= Date.now() + 30000) { toast(`Schedule “${w.title}” was not played: its end time passed while another schedule played`); continue; }
+    schedAlongside(w.item, w.tracks, w.label, w.title, w.endAt);
+  }
+}
 function alongNext() {
   const a = schedAlong; if (!a) return;
+  if (a.list[a.i]) alongSongLeft(a.list[a.i], 'the next song was started');
   a.i++;
   const t = a.list[a.i];
-  if (!t) { schedAudio.pause(); if (!unloadConverted(schedAudio)) schedAudio.removeAttribute('src'); schedAlong = null; schedShowNow(); return; }
+  if (!t) { alongEnded(a, 'finished', ''); schedAudio.pause(); if (!unloadConverted(schedAudio)) schedAudio.removeAttribute('src'); schedAlong = null; schedShowNow(); startWaitingAlong(); return; }
   setSource(schedAudio, t);
   schedAudio.play().catch(() => { if (schedAlong === a) setTimeout(alongNext, 300); });
   schedShowNow();
 }
 schedAudio.addEventListener('ended', alongNext);
+// (the log, as for the player's card)
+schedAudio.addEventListener('playing', () => { const t = schedAlong && schedAlong.list[schedAlong.i]; if (t && t.asched && !t.asched.from) t.asched.from = Date.now(); });
+schedAudio.addEventListener('timeupdate', () => { const t = schedAlong && schedAlong.list[schedAlong.i]; if (t && t.asched) { t.asched.pos = schedAudio.currentTime || 0; if (isFinite(schedAudio.duration)) t.asched.dur = schedAudio.duration; } });
+function alongSongLeft(t, why) {
+  const m = t && t.asched; if (!m || m.reported) return;
+  m.reported = true;
+  const now = Date.now(), live = isLive(t);
+  const secs = m.from ? (live ? (now - m.from) / 1000 : m.pos || 0) : 0, dur = live ? 0 : m.dur || 0;
+  const ended = dur && secs >= dur - 1.5;
+  const outcome = !m.from ? 'notReached' : live || ended || (dur && secs >= dur / 2) ? 'played' : 'skipped';
+  if (outcome === 'played') m.tally.played++; else m.tally.notPlayed++;
+  api.sched.report({ kind: 'song', id: m.id, name: m.name, time: m.time, title: t.name || '', outcome, why: outcome === 'played' ? (ended || live ? '' : `more than half played — ${why}`) : why,
+    from: m.from || 0, to: m.from ? now : 0, secs, dur, rel: m.rel || '', counted: !!m.counted }).catch(() => {});
+}
+function alongEnded(a, how, why) {
+  if (!a || a.logged) return;
+  a.logged = true;
+  for (const t of a.list) alongSongLeft(t, why || 'the schedule ended');
+  for (const x of a.tallies || []) api.sched.report({ kind: 'end', id: x.id, name: x.name, time: x.time, how: `${how} (on ${a.card})`, then: '', played: x.played, skipped: x.notPlayed, from: x.from, to: Date.now() }).catch(() => {});
+}
 schedAudio.addEventListener('error', () => { if (schedAlong && schedAudio.getAttribute('src')) alongNext(); });
 // "Stop" in the Scheduler window: the scheduled songs stop now (on the player's card: what the schedule says next)
 function schedStop() {
   // (and schedules still waiting for a YouTube live to start)
   for (const k of Object.keys(schedWaits)) { clearTimeout(schedWaits[k]); delete schedWaits[k]; delete schedWaitUntil[k]; }
-  if (schedAlong) { schedAlong = null; schedAudio.pause(); if (!unloadConverted(schedAudio)) schedAudio.removeAttribute('src'); }
-  if (schedRun) schedAdvance({ all: true });
+  alongWaiting.length = 0;
+  if (schedAlong) { alongEnded(schedAlong, 'stopped (Scheduler › Stop)', 'Scheduler › Stop'); schedAlong = null; schedAudio.pause(); if (!unloadConverted(schedAudio)) schedAudio.removeAttribute('src'); }
+  if (schedRun) schedAdvance({ all: true, how: 'stopped (Scheduler › Stop)', why: 'Scheduler › Stop' });
   schedShowNow();
 }
+
+
+// ================= TIMELINE: what plays when (the queue and the schedules) =================
+// Worked out from the song playing now, the queue after it (folders in it, scheduled songs playing now) and the
+// schedules of the next hours: a schedule on the player's card cuts in at its time (the song fades out), its songs
+// play, then what it says (back to the song, the next song, or stop); one on another card plays alongside. Shown three
+// ways (Settings › Show / hide › Timeline): A — its own window (the button beside the Scheduler), B — start times in
+// the queue (and where a schedule cuts in), C — a bar of the next hour under the player. A song whose length isn't
+// known yet counts as about 4 min (shown with ~).
+const TL_EST = 240, TL_HOURS = 6;
+let tlSched = [];                    // the schedules of the next hours (Scheduler › upcoming)
+var tlData = null;                   // the last timeline worked out
+async function tlRefreshSched() {
+  try { tlSched = (await api.sched.upcoming(TL_HOURS)) || []; } catch {}
+  tlTick(true);
+}
+const tlClock = (ms) => clockFmt(ms);
+const tlClockS = (ms) => clockFmt(ms, true);
+function tlLen(t) {
+  if (isLive(t)) return { secs: Infinity, live: true };
+  const d = durations.get(t.path), r = cutRule(t);
+  if (d > 0) return r && d > r.secs + 1 ? { secs: r.secs, part: true } : { secs: d };
+  return { secs: r ? Math.min(TL_EST, r.secs) : TL_EST, est: true };
+}
+// how long a schedule's songs play (its end time, if it has one, stops them)
+function tlSchedLen(s) {
+  if (s.timed) return { secs: s.len.secs === Infinity ? 3600 : s.len.secs, est: !!s.len.est };
+  let secs = 0, est = false, live = false;
+  const songs = (s.list || []).filter(x => !x.skipped);
+  if (s.folder && s.folder.minutes) { secs = s.folder.secs || s.folder.minutes * 60; est = !s.folder.secs; }
+  else if (songs.length) for (const x of songs) {
+    // (its length: as the Scheduler measured it, or as this window knows it — by the song's path)
+    const dir = s.folder && s.folder.path ? s.folder.path.replace(/[\\/]+$/, '') : '';
+    const d = x.secs || durations.get(x.k) || (dir ? durations.get(dir + '\\' + x.k.replace(/\//g, '\\')) || durations.get(dir + '/' + x.k) : 0);
+    if (/\/live\b|youtube\.com\/@/i.test(x.k)) live = true; else if (d > 0) secs += d; else { secs += TL_EST; est = true; }
+  }
+  else { secs = (s.count || 1) * TL_EST; est = true; }
+  if (s.until) {
+    const [h, m] = s.until.split(':').map(Number), d = new Date(s.at);
+    let end = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m).getTime();
+    if (end <= s.at) end += 86400000;
+    const span = (end - s.at) / 1000;
+    if (live || span < secs) { secs = span; est = false; }
+  } else if (live) { secs += TL_EST; est = true; }
+  return { secs, est };
+}
+function tlFolderLen(e, from = Date.now()) {
+  if (e.playUntil) { const end = puEnd(e.playUntil, from); if (end) return { secs: (end - from) / 1000 }; }
+  else if (e.playFor) return { secs: e.playFor };
+  const o = foOf(e);
+  if (o.how === 'time') return { secs: o.min * 60, est: true };
+  const each = o.cut === 'cut' ? Math.min(TL_EST, o.cutMin * 60) : TL_EST;
+  if (o.how === 'all') return { secs: Math.max(1, (e.finfo && e.finfo.total ? e.finfo.total - (o.rep === 'round' ? e.finfo.played || 0 : 0) : 10)) * each, est: true };
+  return { secs: o.n * each, est: true };
+}
+function tlSchedWords(s) {
+  const f = s.folder, songs = (s.list || []).filter(x => !x.skipped);
+  const what = f ? `${f.minutes ? `songs for ${f.minutes} min` : `${s.count} song${s.count === 1 ? '' : 's'}`} from “${f.name}”` : `${songs.length || s.count} song${(songs.length || s.count) === 1 ? '' : 's'}`;
+  const names = (s.songs || []).slice(0, 3).join(' · ') + ((s.songs || []).length > 3 ? ` + ${(s.songs || []).length - 3} more` : '');
+  return `${what}${names ? ': ' + names : ''}`;
+}
+function buildTimeline(hours = TL_HOURS) {
+  const now = Date.now(), until = now + hours * 3600000;
+  const out = [], notes = [];
+  const waiting = gapUntil > now;                 // (silence between songs: the next one starts at its end)
+  const playing = (!!audio.getAttribute('src') && !audio.paused) || waiting;
+  const sch = tlSched.filter(s => !s.skipped && !s.allSkipped && s.at > now - 30000 && s.at < until).sort((a, b) => a.at - b.at);
+  const mainS = sch.filter(s => isMainCard(s.card));
+  for (const x of S.queue) if (x.playAt && x.playAt < until && !x.ff) mainS.push({ at: Math.max(x.playAt, now), name: x.name, after: 'next', timed: x, len: isFolderEntry(x) ? tlFolderLen(x) : tlLen(x) });
+  mainS.sort((a, b) => a.at - b.at);
+  for (const s of sch.filter(s => !isMainCard(s.card))) {
+    const L = tlSchedLen(s);
+    out.push({ kind: 'side', at: s.at, end: s.at + L.secs * 1000, est: L.est, name: s.name || 'Scheduled songs', sub: `${tlSchedWords(s)} — on ${deviceLabel(s.card) || 'another sound card'}, alongside the music`, s });
+  }
+  for (const s of tlSched.filter(s => s.skipped && s.at > now && s.at < until)) out.push({ kind: 'skip', at: s.at, end: s.at, name: s.name || 'Schedule', sub: 'skipped this time (Coming up › Skip)', s });
+  let si = 0, t = now;
+  if (waiting) { out.push({ kind: 'wait', at: now, end: gapUntil, name: gapAfter ? `Silence — waiting after “${gapAfter.name}”` : 'Silence between songs' }); t = gapUntil; }
+  const gap = S.transition.startsWith('gap') ? +S.transition.slice(3) * 1000 : 0;
+  const sleepAt = S.sleep && S.sleep.mode === 'time' ? S.sleep.until : 0;
+  const place = (s) => {
+    const L = tlSchedLen(s), start = Math.max(t, s.at);
+    out.push(s.timed ? { kind: 'timed', at: start, end: start + L.secs * 1000, est: L.est, name: s.name, sub: `set to play at ${atLabel(s.timed.playAt)}${isFolderEntry(s.timed) ? ' · folder' : ''}`, track: s.timed, qi: S.queue.indexOf(s.timed), s }
+      : { kind: 'sched', at: start, end: start + L.secs * 1000, est: L.est, name: s.name || 'Scheduled songs', sub: tlSchedWords(s), s, late: start > s.at + 30000 });
+    t = start + L.secs * 1000;
+  };
+  // a stretch of music: schedules due in it cut in → 'done' (go on with the next) | 'stop'
+  const play = (item, secs, noCut = false) => {
+    let left = secs === Infinity ? until - t : secs * 1000, first = true;
+    while (left > 0 && t < until) {
+      if (sleepAt && sleepAt > t && sleepAt < t + left) {
+        out.push({ ...item, at: t, end: sleepAt, cont: !first, cutBy: 'sleep' });
+        t = sleepAt; out.push({ kind: 'stop', at: t, end: t, name: 'The sleep timer stops the music' });
+        return 'stop';
+      }
+      const s = !noCut && si < mainS.length && mainS[si].at < t + left ? mainS[si] : null;
+      if (!s) { out.push({ ...item, at: t, end: t + left, cont: !first }); t += left; return 'done'; }
+      const cutAt = Math.max(t, s.at);
+      if (cutAt > t) out.push({ ...item, at: t, end: cutAt, cont: !first, cut: s });
+      left -= cutAt - t; t = cutAt;
+      si++; place(s);
+      while (si < mainS.length && mainS[si].at <= t) place(mainS[si++]);      // (one due meanwhile follows at once)
+      if (s.after === 'stop') { out.push({ kind: 'stop', at: t, end: t, name: `The music stops — “${s.name || 'the schedule'}” says so` }); return 'stop'; }
+      if (s.after === 'next' || !(left > 1000)) return 'done';
+      out.push({ kind: 'back', at: t, end: t, name: `Back to “${item.name}”`, sub: `${fmtTime(left / 1000)} left of it` });
+      first = false;
+    }
+    return 'done';
+  };
+  // "wait after this song": silence, then the next one
+  const tlWait = (tr) => {
+    if (tr.stopAfter) { out.push({ kind: 'stop', at: t, end: t, name: `The music stops after “${tr.name}” (its setting)` }); return true; }
+    if (tr.waitAfter > 0 && t < until) { out.push({ kind: 'wait', wfor: tr, at: t, end: t + tr.waitAfter * 1000, name: `Silence — ${fmtTime(tr.waitAfter)} after “${tr.name}”` }); t += tr.waitAfter * 1000; } };
+  const songItem = (tr, k) => ({ kind: tr.sched ? 'schedSong' : 'song', name: tr.name || 'Song', sub: tr.ff ? `from “${tr.ff.entry.name}”` : tr.sched ? `scheduled ${tr.sched.time} · ${tr.sched.name}` : (tr.rootName || ''), qi: k, track: tr, est: tlLen(tr).est, live: tlLen(tr).live });
+  if (!playing && queueEnded) notes.push('The queue has played to its end — the times are as if you press Play now: it starts again from the top (or from the song you select).');
+  else if (!playing) notes.push(audio.getAttribute('src') ? 'Paused — the times are as if you press Play now.' : 'Nothing is playing — the times are as if you press Play now. The schedules play at their times anyway.');
+  if (S.shuffle) notes.push('Shuffle is on: which song comes after this one isn’t known yet, so only the schedules are shown after it.');
+  let stopped = false;
+  const cur = playing || !queueEnded ? S.queue[S.current] : null;     // (the queue has ended: Play starts it again)
+  let k = S.current;
+  if (cur) {
+    const L = tlLen(cur);
+    const left = L.live ? Infinity : Math.max(0, (L.part && cutFor === cur ? cutBase : 0) + L.secs - (audio.currentTime || 0));
+    const run = schedRun && cur.sched && schedRun.id === cur.sched.run ? schedRun : null;
+    if (play({ ...songItem(cur, k), cur: true }, left, !!run) === 'stop') stopped = true;
+    if (!stopped && !run && tlWait(cur)) stopped = true;
+    // (the last song of a folder's turn: the folder's own wait / stop after it)
+    if (!stopped && !run && cur.ff && !cur.ff.entry.pfOn && !S.queue.some((y, jj) => jj > k && y.ff && y.ff.g === cur.ff.g) && tlWait(cur.ff.entry)) stopped = true;
+    if (L.live && !stopped) { notes.push('A live stream plays on until it is stopped.'); stopped = true; }
+    if (run && !stopped) {
+      for (let j = k + 1; j < S.queue.length && !stopped; j++) {
+        const x = S.queue[j];
+        if (!(x.sched && x.sched.run === run.id)) continue;
+        if (play(songItem(x, j), tlLen(x).secs, true) === 'stop') stopped = true;
+      }
+      if (!stopped) {
+        const back = run.interrupted && S.queue.includes(run.interrupted) ? run.interrupted : null;
+        if (!run.wasPlaying || run.after === 'stop') { out.push({ kind: 'stop', at: t, end: t, name: run.wasPlaying ? 'The music stops — the schedule says so' : 'The music stays stopped (it wasn’t playing before the schedule)' }); stopped = true; }
+        else if (run.after === 'resume' && back) {
+          out.push({ kind: 'back', at: t, end: t, name: `Back to “${back.name}”`, sub: `from ${fmtTime(run.position)}` });
+          const bk = S.queue.indexOf(back);
+          if (play(songItem(back, bk), Math.max(0, tlLen(back).secs - run.position)) === 'stop') stopped = true;
+          k = bk;
+        } else { const nx = S.queue.findIndex((x, j) => j >= run.at && !(x.sched && x.sched.run === run.id)); k = nx < 0 ? S.queue.length - 1 : nx - 1; }
+      }
+    }
+  } else k = Math.max(-1, (queueEnded && (S.selected === S.current || S.selected === queueEndSel) ? 0 : S.selected) - 1);
+  // the songs after it (not with shuffle, nor "loop one", nor "stop after each song")
+  if (!stopped && S.loopMode === 'one' && cur) { notes.push('Loop one: this song plays again and again.'); stopped = true; }
+  if (!stopped && S.stopEach && cur) { out.push({ kind: 'stop', at: t, end: t, name: 'Stops after this song (Stop after each song is on)' }); stopped = true; }
+  if (!stopped && S.sleep && S.sleep.mode === 'end' && cur) { out.push({ kind: 'stop', at: t, end: t, name: 'The sleep timer stops the music after this song' }); stopped = true; }
+  // a folder playing up to a time: the rest of its time, then what it says
+  const pfE = cur && cur.ff && cur.ff.entry.pfOn && pfTimed(cur.ff.entry) ? cur.ff.entry : null;
+  if (!stopped && pfE && !S.shuffle) {
+    const rest = Math.max(0, pfRemain(pfE) - curLeft());
+    if (rest > 1 && play({ kind: 'folder', name: pfE.name, sub: `more of its songs — it plays ${pfWords(pfE)}`, qi: S.queue.indexOf(pfE), est: true }, rest) === 'stop') stopped = true;
+    if (!stopped && tlWait(pfE)) stopped = true;
+    if (!stopped && foOf(pfE).then === 'stop') { out.push({ kind: 'stop', at: t, end: t, name: `The music stops after “${pfE.name}” (its option)` }); stopped = true; }
+  }
+  if (!stopped && !S.shuffle) {
+    const curG = cur && cur.ff ? cur.ff.g : null;
+    let steps = 0, wrapped = false;
+    for (let j = k + 1; t < until && steps < 400; j++, steps++) {
+      if (j >= S.queue.length) {
+        if (S.loopMode === 'all' && S.queue.length && !wrapped) { j = -1; wrapped = true; continue; }
+        out.push({ kind: 'end', at: t, end: t, name: 'End of the queue' }); break;
+      }
+      const x = S.queue[j];
+      if (x.sched) continue;                                  // (scheduled songs: only while their run plays)
+      if (x.playAt) continue;                                 // (it plays at its set time)
+      if (x.ff && x.ff.g !== curG) continue;                  // (songs of another folder turn)
+      if (pfE && x.ff && x.ff.g === curG) continue;            // (a folder playing up to a time: its time, below)
+      if (wrapped && j >= Math.max(0, S.current)) { notes.push('Loop all: the queue starts again from the top.'); break; }
+      const prev = j > 0 ? S.queue[j - 1] : null;
+      if (gap && !(prev && prev.waitAfter > 0)) t += gap;
+      if (isFolderEntry(x)) {
+        const L = tlFolderLen(x, t);
+        if (play({ kind: 'folder', name: x.name, sub: `folder · ${pfTimed(x) ? `plays ${pfWords(x)}` : foWords(foOf(x))}`, qi: j, track: x, est: !pfTimed(x) }, L.secs) === 'stop') { stopped = true; break; }
+        if (tlWait(x)) { stopped = true; break; }
+        const th = pfTimed(x) && foOf(x).then === 'again' ? 'next' : foOf(x).then;
+        if (th === 'stop') { out.push({ kind: 'stop', at: t, end: t, name: `The music stops after “${x.name}” (its option)` }); stopped = true; break; }
+        if (th === 'again') { notes.push(`“${x.name}” plays again and again (its option), so the queue doesn’t go on after it.`); stopped = true; break; }
+        continue;
+      }
+      const L = tlLen(x);
+      if (play(songItem(x, j), L.live ? Infinity : L.secs) === 'stop') { stopped = true; break; }
+      if (tlWait(x)) { stopped = true; break; }
+      if (L.live) { notes.push('A live stream plays on until it is stopped.'); stopped = true; break; }
+      // the last song of the folder turn playing now: what the folder says after its songs
+      if (x.ff && x.ff.g === curG && !S.queue.some((y, jj) => jj > j && y.ff && y.ff.g === curG)) {
+        if (tlWait(x.ff.entry)) { stopped = true; break; }
+        const th = foOf(x.ff.entry).then;
+        if (th === 'stop') { out.push({ kind: 'stop', at: t, end: t, name: `The music stops after “${x.ff.entry.name}” (its option)` }); stopped = true; break; }
+        if (th === 'again') { notes.push(`“${x.ff.entry.name}” plays again and again (its option).`); stopped = true; break; }
+      }
+    }
+  }
+  // schedules after the music: they play by themselves (nothing starts after them)
+  while (si < mainS.length) { const s = mainS[si++]; t = Math.max(t, s.at); if (s.at >= until) break; place(s); out.push({ kind: 'stop', at: t, end: t, name: 'Then silence (no music was playing)' }); }
+  out.sort((a, b) => a.at - b.at || (a.kind === 'side') - (b.kind === 'side'));
+  return { now, until, items: out, notes, playing };
+}
+// worked out again every 5 s (and at once when something changes); the window, the queue and the bar follow it
+let tlQueueSig = '';
+var tlStart = new Map(), tlCut = new Map();       // queue entry → its start time / the schedule that cuts into it
+function tlTick(force) {
+  const wantA = (tlWin && !tlWin.closed) || tlSideShown(), wantB = isShown('tlQueue'), wantC = isShown('tlBar');
+  if (!wantB && tlQueueSig) { tlQueueSig = ''; tlStart.clear(); tlCut.clear(); renderQueueRows(); }   // (B switched off: the times go)
+  const anyAt = S.queue.some(t => t.playAt && !t.ff);
+  if (!wantA && !wantB && !wantC && !anyAt) return;
+  tlData = buildTimeline();
+  if (anyAt && atPlace(tlData)) { tlData = buildTimeline(); tlQueueSig = ''; renderQueue(); save(); }   // (a set time: its place in the queue)
+  if (wantB) {
+    tlStart.clear(); tlCut.clear();
+    for (const x of tlData.items) {
+      if (!x.track) continue;
+      if (!tlStart.has(x.track)) tlStart.set(x.track, x.at);
+      if (x.cut && !tlCut.has(x.track)) tlCut.set(x.track, { s: x.cut, at: x.end });
+    }
+    const sig = [...tlStart].map(([tr, at]) => `${S.queue.indexOf(tr)}@${tlClock(at)}`).join(',') + '|' + [...tlCut].map(([tr, c]) => `${S.queue.indexOf(tr)}:${tlClock(c.at)}`).join(',');
+    if (sig !== tlQueueSig) { tlQueueSig = sig; renderQueueRows(); }
+  }
+  if (wantC) renderTlBar();
+  if (wantA) { renderTlWin(force); renderTlSide(force); }
+}
+setInterval(() => tlTick(false), 5000);
+setInterval(() => { if (tlWin && !tlWin.closed) tlWinClock(); tlSideClock(); }, 1000);
+setInterval(tlRefreshSched, 60000);
+// ---- B: in the queue — each row's start time; a schedule that cuts into a song ----
+function tlRowTime(t) {
+  if (!tlStart || !isShown('tlQueue')) return '';
+  const at = tlStart.get(t);
+  // (a set time shows itself; if a schedule playing then makes it start later, the tooltip says so)
+  if (t.playAt) return `<span class="qtime set" title="Set to play at ${tlClock(t.playAt)}${at && at - t.playAt > 60000 ? ` — about ${tlClock(at)}, right after the schedule playing then` : ''}">${tlClock(t.playAt)}</span>`;
+  return at ? `<span class="qtime" title="Starts about ${tlClock(at)}">${tlClock(at)}</span>` : '<span class="qtime"></span>';
+}
+function tlRowCut(t) {
+  if (!tlCut || !isShown('tlQueue')) return '';
+  const c = tlCut.get(t);
+  return c ? `<span class="qcut" title="The song fades out then and the scheduled songs play">${icon('clock')} ${tlClock(c.at)} “${esc(c.s.name || 'Schedule')}” cuts in</span>` : '';
+}
+// ---- C: a bar of the next hour under the player ----
+function renderTlBar() {
+  const bar = $('#tlBar'); if (!bar || !tlData) return;
+  const from = tlData.now, span = 3600000, to = from + span;
+  const pct = (ms) => ((Math.min(Math.max(ms, from), to) - from) / span * 100);
+  let alt = 0;
+  const blocks = tlData.items.filter(x => x.end > from && x.at < to && x.end > x.at && x.kind !== 'skip').map(x => {
+    if (x.kind === 'wait') return '';
+    if (x.kind === 'timed') return `<i class="b-timed" style="left:${pct(x.at).toFixed(2)}%;width:${Math.max(0.3, pct(x.end) - pct(x.at)).toFixed(2)}%" title="${esc(`${tlClock(x.at)}–${tlClock(x.end)}  ${x.name} — ${x.sub}`)}"></i>`;
+    const cls = x.kind === 'sched' || x.kind === 'schedSong' ? 'b-sched' : x.kind === 'side' ? 'b-side' : x.kind === 'folder' || (x.track && x.track.ff) ? 'b-folder' : `b-song${(alt++ % 2) + 1}`;
+    const tip = `${tlClock(x.at)}–${tlClock(x.end)}  ${x.name}${x.sub ? ' — ' + x.sub : ''}${x.est ? ' (about)' : ''}`;
+    return `<i class="${cls}${x.cur ? ' b-cur' : ''}" style="left:${pct(x.at).toFixed(2)}%;width:${Math.max(0.3, pct(x.end) - pct(x.at)).toFixed(2)}%" title="${esc(tip)}"></i>`;
+  }).join('');
+  const marks = [0, 15, 30, 45, 60].map(m => `<span style="left:${m / 60 * 100}%">${m ? tlClock(from + m * 60000) : 'now'}</span>`).join('');
+  const html = `<div class="tl-track">${blocks}</div><div class="tl-marks">${marks}</div>`;
+  if (bar._html !== html) { bar._html = html; bar.innerHTML = html; }
+}
+$('#tlBar').addEventListener('click', () => openTimeline());
+// ---- A: the Timeline window ----
+var tlWin = null, tlWinSig = '';
+const tlEl = (id) => (tlWin && !tlWin.closed ? tlWin.document.getElementById(id) : null);
+function openTimeline() {
+  if (tlWin && !tlWin.closed) { tlWin.focus(); return; }
+  const b = S.tlBounds || {};
+  const w = b.w || 460, h = b.h || 640;
+  const x = b.x ?? (window.screenX + window.outerWidth - w - 40), y = b.y ?? (window.screenY + 60);
+  const win = window.open('', 'apTimeline', `width=${w},height=${h},left=${x},top=${y}`);
+  if (!win) return toast('Could not open the Timeline');
+  tlWin = win;
+  const d = win.document;
+  d.open();
+  d.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Timeline — ${esc(windowTitle())}</title>
+    <link rel="stylesheet" href="${new URL('styles.css', location.href).href}"></head>
+    <body><div id="app" class="tl-window">
+      <div class="tl-head"><div class="tl-now" id="tlNow"></div><div class="tl-cur" id="tlCur"></div></div>
+      <div class="tl-notes" id="tlNotes"></div>
+      <div class="tl-list" id="tlList"></div>
+      <div class="tl-foot"><span class="sub">Lengths with ~ are not known yet (about 4 min). Schedules in amber.</span><button id="tlSched">${svg('clock')}<span>Scheduler</span></button></div>
+    </div></body></html>`);
+  d.close();
+  syncTlTheme();
+  tlEl('tlSched').onclick = () => { api.showMain(); openScheduler(); };
+  tlEl('tlList').addEventListener('dblclick', (e) => { const r = e.target.closest('[data-qi]'); if (r) { const k = +r.dataset.qi; if (S.queue[k]) playFromQueue(k); } });
+  win.addEventListener('keydown', (e) => { if (e.key === 'Escape') win.close(); });
+  const remember = () => { try { const nb = { x: win.screenX, y: win.screenY, w: win.outerWidth, h: win.outerHeight }; if (!sameBounds(nb, S.tlBounds)) { S.tlBounds = nb; save(); } } catch {} };
+  win.addEventListener('resize', debounce(remember, 400));
+  win.addEventListener('beforeunload', () => { remember(); tlWin = null; tlWinSig = ''; });
+  tlWinSig = '';
+  tlRefreshSched();
+}
+function syncTlTheme() {
+  const box = tlEl('app'); if (!box) return;
+  box.className = [...$('#app').classList].filter(c => c.startsWith('theme-')).join(' ') + ' tl-window';
+  box.style.setProperty('--fs', S.textSize);
+}
+function tlWinClock() {
+  const n = tlEl('tlNow'), c = tlEl('tlCur'); if (!n || !c) return;
+  [n.innerHTML, c.innerHTML] = tlClockHtml(S.queue[S.current]);
+}
+// D: the Timeline panel on the right of the main window
+function tlSideShown() { return !!S.show && S.show.tlSide !== false && !!S.layout.tlSide && !stacked; }
+var tlSideSig = '';
+function applyTlSide() {
+  const app = $('#app'), can = (!S.show || S.show.tlSide !== false) && !stacked;
+  app.classList.toggle('tl-side-on', can && !!S.layout.tlSide);
+  app.classList.toggle('tl-side-off', can && !S.layout.tlSide);
+  $('#tlSide').style.flexBasis = `${clamp(S.layout.tlW || 340, 240, 700)}px`;
+  const cb = $('#pTimeline'); if (cb) cb.checked = !!S.layout.tlSide && (!S.show || S.show.tlSide !== false);
+  if (tlSideShown()) { tlSideSig = ''; setTimeout(() => tlTick(true), 0); }
+}
+function setTlSide(on) { S.layout.tlSide = !!on; applyTlSide(); fitControls(); save(); }
+$('#tlArrow').onclick = (e) => { e.stopPropagation(); setTlSide(false); };
+$('#tlTab').onclick = () => setTlSide(true);
+$('#tlsWin').onclick = () => openTimeline();
+$('#tlsSched').onclick = () => openScheduler();
+$('#tlsList').addEventListener('dblclick', (e) => { const r = e.target.closest('[data-qi]'); if (r) { const k = +r.dataset.qi; if (S.queue[k]) playFromQueue(k); } });
+dragSplitter($('#tlSplitter'), (ev) => {
+  const r = split.getBoundingClientRect();
+  S.layout.tlW = Math.round(clamp(r.right - ev.clientX, 240, Math.min(700, r.width - 520)));
+  $('#tlSide').style.flexBasis = S.layout.tlW + 'px';
+}, 'resizing-col');
+$('#tlSplitter').addEventListener('dblclick', (e) => { if (e.target.closest('.split-arrow')) return; S.layout.tlW = 340; applyTlSide(); save(); });
+function tlClockHtml(cur) {
+  const now = `<b>${tlClockS(Date.now())}</b><span class="sub">now</span>`;
+  if (!cur) return [now, 'Nothing playing'];
+  const L = tlLen(cur), left = L.live ? 0 : Math.max(0, (L.part && cutFor === cur ? cutBase : 0) + L.secs - (audio.currentTime || 0));
+  return [now, `${audio.paused ? 'Paused' : 'Playing'} <b>${esc(cur.name || '')}</b>${L.live ? ' · live' : ` · ends ${tlClockS(Date.now() + left * 1000)} (${fmtTime(left)} left${L.est ? ', about' : ''})`}`];
+}
+function tlSideClock() {
+  if (!tlSideShown()) return;
+  const [n, c] = tlClockHtml(S.queue[S.current]);
+  $('#tlsNow').innerHTML = n; $('#tlsCur').innerHTML = c;
+}
+function renderTlSide(force) {
+  if (!tlSideShown() || !tlData) return;
+  tlSideClock();
+  const { rows, notes } = tlRowsHtml();
+  const sig = rows + notes;
+  if (!force && sig === tlSideSig) return;
+  tlSideSig = sig;
+  const list = $('#tlsList'), top = list.scrollTop;
+  list.innerHTML = rows; list.scrollTop = top;
+  $('#tlsNotes').innerHTML = notes; $('#tlsNotes').hidden = !notes;
+}
+function tlRowsHtml() {
+  const rows = tlData.items.map(x => {
+    const len = x.end > x.at ? `${x.est ? '~' : ''}${fmtTime((x.end - x.at) / 1000)}${x.track && cutPart(x.track) ? ' ✂' : ''}` : '';
+    const ic = { timed: 'clock', wait: 'hourglass', song: 'note', schedSong: 'clock', sched: 'clock', side: 'speaker', folder: 'folderOpen', back: 'refresh', stop: 'stop', end: 'dot', skip: 'next' }[x.kind] || 'dot';
+    const cut = x.cut ? `<div class="tl-cutnote">${svg('clock')} fades out at ${tlClock(x.end)} — “${esc(x.cut.name || 'Schedule')}” cuts in</div>` : '';
+    return `<div class="tl-row k-${x.kind}${x.cur ? ' cur' : ''}${x.cont ? ' cont' : ''}"${x.qi >= 0 && x.track && !x.cont ? ` data-qi="${x.qi}" title="Double-click to play it now"` : ''}>
+      <span class="tl-time">${tlClock(x.at)}</span><span class="tl-ic">${svg(ic)}</span>
+      <div class="tl-t"><div>${esc(x.cont ? `…${x.name} (the rest)` : x.name)}${x.late ? ' <span class="sub">(late)</span>' : ''}</div>${x.sub ? `<div class="sub">${esc(x.sub)}</div>` : ''}${cut}</div>
+      <span class="tl-len">${len}</span></div>`;
+  }).join('') || '<div class="empty">Nothing in the queue, and no schedule in the next hours.</div>';
+  const notes = tlData.notes.map(n => `<div>${esc(n)}</div>`).join('');
+  return { rows, notes };
+}
+function renderTlWin(force) {
+  if (!tlWin || tlWin.closed || !tlData) return;
+  tlWinClock();
+  const { rows, notes } = tlRowsHtml();
+  const sig = rows + notes;
+  if (!force && sig === tlWinSig) return;
+  tlWinSig = sig;
+  tlEl('tlList').innerHTML = rows;
+  tlEl('tlNotes').innerHTML = notes;
+  tlEl('tlNotes').hidden = !notes;
+}
+$('#tlBtn').onclick = openTimeline;
+window.addEventListener('beforeunload', () => { if (tlWin && !tlWin.closed) tlWin.close(); });
+// things that change it at once
+for (const ev of ['play', 'pause', 'loadedmetadata', 'seeked']) audio.addEventListener(ev, () => setTimeout(() => tlTick(true), 50));
+const tlSoon = debounce(() => tlTick(true), 300);
 
 // ---- what the Scheduler (main process) tells this window ----
 let schedPending = [];        // due before the window was ready
 api.sched.onEvent((ev) => {
-  if (ev.kind === 'fire') { if (initDone) schedulePlay(ev.item, ev.paths, ev.label, ev.endAt); else schedPending.push(ev); return; }
-  if (ev.kind === 'soon') { schedSoonList = ev.soon || []; renderSoon(); return; }
+  if (ev.kind === 'fire') { ev.item = { ...ev.item, meta: ev.meta || {} }; if (initDone) schedulePlay(ev.item, ev.paths, ev.label, ev.endAt); else schedPending.push(ev); return; }
+  if (ev.kind === 'soon') { schedSoonList = ev.soon || []; renderSoon(); tlRefreshSoon(); return; }
   if (ev.kind === 'toast') { toast(ev.msg); return; }
-  if (ev.kind === 'changed') { if (!$('#schedModal').hidden && !$('#schedListView').hidden) loadSchedules(); if (settingsWin && !settingsWin.closed) loadSchedSettings(); }
+  if (ev.kind === 'changed') {
+    tlRefreshSoon();
+    if (schedOpen.size && !$('#schedModal').hidden) schedLogLines = null;      // (an open description: its last times read again)
+    if (!$('#schedModal').hidden && !$('#schedLogView').hidden && logKind === 'sched') loadSchedLog().then(renderSchedLog);
+    if (!$('#schedModal').hidden && !$('#schedListView').hidden) loadSchedules(); if (settingsWin && !settingsWin.closed) loadSchedSettings(); }
 });
 const schedReady = setInterval(() => {
   if (!initDone) return;
   clearInterval(schedReady);
   for (const ev of schedPending.splice(0)) schedulePlay(ev.item, ev.paths, ev.label, ev.endAt);
   api.sched.soon().then((s) => { schedSoonList = s || []; renderSoon(); }).catch(() => {});
+  tlRefreshSched();
 }, 300);
 
 // ---- the Scheduler window: a list of schedules, and an editor for one ----
@@ -4656,7 +6242,7 @@ function openScheduler() {
 }
 $('#schedBtn').onclick = openScheduler;
 function showSchedList() {
-  $('#schedEditView').hidden = true; $('#schedListView').hidden = false;
+  $('#schedEditView').hidden = true; $('#schedLogView').hidden = true; $('#schedListView').hidden = false;
   $('#schedTitle').textContent = 'Scheduler'; seItem = null;
 }
 const mainCardLabel = () => deviceLabel(sinkNow.out || S.outputDeviceId) || 'the player’s sound output';
@@ -4672,6 +6258,12 @@ function whenText(n) {
   const tomorrow = d.getFullYear() === t.getFullYear() && d.getMonth() === t.getMonth() && d.getDate() === t.getDate();
   return (tomorrow ? 'tomorrow ' : DAYS[d.getDay()] + ' ') + n.time;
 }
+// a folder in rotation, in words: "1 song at random", "2 songs by name"
+function rotWords(it) {
+  const k = it.perRun || 1, how = it.order === 'name' ? 'by name' : 'at random';
+  return it.limit === 'time' ? `songs for ${it.minutes || 5} min ${how}` : `${k === 1 ? '1 song' : k + ' songs'} ${how}`;
+}
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 function renderSchedules() {
   if (!SCHED) return;
   $('#schedOn').checked = !!SCHED.on;
@@ -4685,17 +6277,108 @@ function renderSchedules() {
   el.innerHTML = SCHED.items.map(it => {
     const next = it.done ? 'done' : !it.enabled ? 'off' : whenText(it.next);
     const n = (it.songs || []).length, waitN = (it.songs || []).filter(s => s.where === 'wait').length;
-    return `<div class="row sched-row ${it.enabled && !it.done ? '' : 'off'}" data-id="${esc(it.id)}">
+    const rot = it.source === 'folder' ? it.rotation : null;
+    const what = rot ? `${rotWords(it)} from “${esc(rot.folderName)}”${rot.total ? ` · ${rot.played} of ${rot.total} played` : ''}` : `${n} song${n === 1 ? '' : 's'}`;
+    const open = schedOpen.has(it.id);
+    return `<div class="row sched-row ${it.enabled && !it.done ? '' : 'off'} ${open ? 'open' : ''}" data-id="${esc(it.id)}" title="${open ? 'Hide' : 'Show'} what it does">
+      <button class="icon-btn small sched-exp" data-act="expand" title="${open ? 'Hide' : 'Show'} what it does">${icon('chev')}</button>
       <input type="checkbox" class="sched-en" data-act="enable" title="This schedule on / off" ${it.enabled ? 'checked' : ''}>
-      <div class="t"><div>${esc(it.name || (it.songs[0] && it.songs[0].name) || 'Schedule')}</div>
-        <div class="sub">${esc(it.summary)} · ${esc(schedCardLabel(it.card))} · ${n} song${n === 1 ? '' : 's'}${waitN ? ` · <span class="se-where wait">${waitN} waiting to be copied to this computer</span>` : ''}</div></div>
+      <div class="t"><div>${esc(it.name || (rot && rot.folderName) || (it.songs[0] && it.songs[0].name) || 'Schedule')}</div>
+        <div class="sub">${esc(it.summary)} · ${esc(schedCardLabel(it.card))} · ${what}${waitN ? ` · <span class="se-where wait">${waitN} waiting to be copied to this computer</span>` : ''}</div></div>
       <span class="sub sched-next">${esc(next)}</span>
       <button class="icon-btn small" data-act="run" title="Play it now (to try it)">${icon('playSmall')}</button>
       <button class="icon-btn small" data-act="edit" title="Edit">${icon('edit')}</button>
       <button class="icon-btn small" data-act="delete" title="Delete">${icon('trash')}</button>
-    </div>`;
+    </div>${open ? `<div class="sched-desc" data-id="${esc(it.id)}" data-act="desc">${schedDescHtml(it)}</div>` : ''}`;
   }).join('');
 }
+// ---- what a schedule does, in plain words (the ▸ on its row): read only, nothing can be changed by mistake ----
+const schedOpen = new Set();
+let schedLogLines = null;           // the schedule log (read when a description or History is opened)
+function schedDescHtml(it) {
+  const rot = it.source === 'folder' ? it.rotation : null;
+  const times = (it.times || []).slice().sort().map(t => (it.ends && it.ends[t] ? `${t}–${it.ends[t]}` : t));
+  const days = (it.days || []).slice().sort().map(d => DAYS[d]);
+  const when = it.repeat === 'daily' || days.length === 7 ? 'every day' : it.repeat === 'date' ? `only on ${it.date}` : `every ${days.join(', ')}`;
+  const p = [];
+  p.push(`<b>When:</b> at ${times.join(', ') || '(no time)'} ${when}.${Object.keys(it.ends || {}).length ? ' With an end time, its songs stop at the end time (and it still starts late, up to its end, if the player was closed).' : ''}`);
+  if (rot) {
+    const how = it.limit === 'time' ? `as many whole songs as fit in ${it.minutes || 5} min (none is cut off${rot.long ? `; ${rot.long} song${rot.long === 1 ? ' is' : 's are'} longer than that and left out` : ''})` : `${it.perRun || 1} song${(it.perRun || 1) === 1 ? '' : 's'}`;
+    p.push(`<b>Songs:</b> each time ${how}, ${it.order === 'name' ? 'by name (1, 2, 3… going on from where it stopped)' : 'at random'}, from the folder “${esc(rot.folderName)}” <span class="sub">(${esc(it.folder)})</span>${rot.where === 'remote' ? ' — a network / USB folder: the next songs are copied to this computer first' : ''}.`);
+    p.push(`<b>Round:</b> a song plays again only once every song of the folder has played — now ${rot.played} of ${rot.total || '?'} played (round ${rot.round}). A song that is skipped or doesn’t get its turn is not counted.`);
+    if (rot.next && rot.next.length) p.push(`<b>Next time:</b> ${rot.next.map(esc).join(' · ')}${rot.secs ? ` (${mmss(rot.secs)})` : ''}.`);
+  } else {
+    const n = (it.songs || []).length, wait = (it.songs || []).filter(s => s.where === 'wait').length;
+    p.push(`<b>Songs:</b> ${n ? (it.songs || []).map(s => esc(s.name || s.path)).join(' · ') : 'none'}${wait ? ` — ${wait} waiting to be copied to this computer` : ''}.`);
+  }
+  const main = !it.card || it.card === 'main';
+  const after = { resume: 'back to the song that was playing, where it was', next: 'the next song in the queue', stop: 'the music stops' }[it.after || 'resume'];
+  p.push(main ? `<b>How:</b> on the player’s sound card — the music fades out, the songs play (volume ${it.volume ?? 80}%), then ${after}.`
+    : `<b>How:</b> on ${esc(schedCardLabel(it.card))}, alongside the music (the music keeps playing), volume ${it.volume ?? 80}%.`);
+  p.push(`<b>Now:</b> ${it.done ? 'done — its date has passed' : !it.enabled ? 'off — it doesn’t play until it is turned on' : !SCHED.on ? 'the Scheduler is off' : `on — ${esc(whenText(it.next))}`}.`);
+  // its last times, from the log
+  const name = it.name || (rot && rot.folderName) || '';
+  if (schedLogLines && name) {
+    const ends = schedLogLines.filter(l => /^\d\d:\d\d:\d\d  [■·▶]/.test(l) && l.includes(`“${name}”`) && /  [■]|skipped \(Coming up|nothing played|✕/.test(l)).slice(-3);
+    if (ends.length) p.push(`<b>Last times:</b><br>${ends.map(l => `<span class="sub">${esc(l)}</span>`).join('<br>')}`);
+  } else if (!schedLogLines) loadSchedLog().then(() => renderSchedules());
+  p.push(`<button class="text-btn" data-act="history">Its history…</button>`);
+  return p.map(x => `<div>${x}</div>`).join('');
+}
+var logKind = 'sched', playLogLines = null;
+async function loadPlayLog() {
+  const r = await api.playlog.recent().catch(() => null);
+  playLogLines = (r && r.lines) || [];
+  if (r) $('#schedLogInfo').textContent = r.file || '';
+  return playLogLines;
+}
+const loadLogKind = () => logKind === 'play' ? loadPlayLog() : loadSchedLog();
+function setLogKind(k) {
+  logKind = k === 'play' ? 'play' : 'sched';
+  $('#logKind').querySelectorAll('[data-k]').forEach(b => b.classList.toggle('on', b.dataset.k === logKind));
+  $('#schedLogNoteSched').hidden = logKind !== 'sched'; $('#schedLogNotePlay').hidden = logKind !== 'play';
+  $('#schedLogFind').placeholder = logKind === 'play' ? 'Find (a song, a folder, a date…)' : 'Find (a schedule’s name, a song, a date…)';
+}
+$('#logKind').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; setLogKind(b.dataset.k); loadLogKind().then(renderSchedLog); });
+async function loadSchedLog() {
+  const r = await api.sched.logRecent().catch(() => null);
+  schedLogLines = (r && r.lines) || [];
+  if (r) $('#schedLogInfo').textContent = r.file || '';
+  return schedLogLines;
+}
+// ---- Scheduler › History: the schedule log, newest at the bottom; find keeps the entries that match ----
+function showSchedLog(find = '', kind = 'sched') {
+  $('#schedListView').hidden = true; $('#schedEditView').hidden = true; $('#schedLogView').hidden = false;
+  $('#schedLogFind').value = find;
+  setLogKind(kind);
+  loadLogKind().then(renderSchedLog);
+}
+function renderSchedLog() {
+  const q = $('#schedLogFind').value.trim().toLowerCase();
+  let lines = (logKind === 'play' ? playLogLines : schedLogLines) || [];
+  if (q) {
+    // an entry: a line and the indented lines after it (a day's header kept above what is kept from that day)
+    const out = []; let day = '', dayShown = false, keep = false;
+    for (const l of lines) {
+      if (/^─/.test(l)) { day = l; dayShown = false; keep = false; continue; }
+      if (!l.trim()) continue;
+      const detail = /^\d\d:\d\d:\d\d {5}/.test(l);
+      if (!detail) keep = l.toLowerCase().includes(q) || day.toLowerCase().includes(q);
+      if (keep || l.toLowerCase().includes(q)) { if (!dayShown) { out.push('', day); dayShown = true; } out.push(l); }
+    }
+    lines = out;
+  }
+  const box = $('#schedLogText');
+  box.textContent = lines.length ? lines.join('\n') : (q ? 'Nothing found.' : logKind === 'play' ? 'Nothing yet — the log fills as songs play.' : 'Nothing yet — the log fills as schedules play.');
+  box.scrollTop = box.scrollHeight;
+}
+$('#schedLogBtn').onclick = () => showSchedLog();
+$('#schedLogBack').onclick = () => { showSchedList(); loadSchedules(); };
+$('#schedLogRefresh').onclick = () => loadLogKind().then(renderSchedLog);
+$('#schedLogFind').addEventListener('input', debounce(renderSchedLog, 150));
+$('#schedLogFile').onclick = () => logKind === 'play' ? api.playlog.open('file') : api.sched.logOpen('file');
+$('#schedLogFolder').onclick = () => logKind === 'play' ? api.playlog.open('folder') : api.sched.logOpen('folder');
+function openPlayLog() { openScheduler(); showSchedLog('', 'play'); }
 // what is playing from a schedule now (top of the window), and the clock button lit while it plays
 function schedShowNow() {
   const curT = S.queue[S.current];
@@ -4714,9 +6397,20 @@ audio.addEventListener('pause', schedShowNow);
 // coming up within the hour: the time and the songs, in amber above the queue
 let schedSoonList = [], soonSig = null;
 function soonWhen(m) { return m <= 0 ? 'now' : m < 60 ? `in ${m} min` : 'in 1 hour'; }
+// the times whose songs are shown (“coming up” › the small “7 songs” dropdown): 'id date time'
+const soonOpen = new Set();
+function soonSongsHtml(s, at) {
+  const f = s.folder;
+  return `<div class="soon-songs" ${at}>` + s.list.map((x, n) => `
+    <div class="soon-song ${x.skipped ? 'skipped' : ''}" data-k="${esc(x.k)}" title="${esc(x.k)}">
+      <span class="sn">${n + 1}</span><span class="nm">${esc(x.name)}</span>${x.secs ? `<span class="len">${mmss(x.secs)}</span>` : ''}
+      ${x.skipped ? `<span class="tag">skipped${f ? ' — it comes another time' : ''}</span><button class="soon-btn small" data-songon title="Play it at ${esc(s.time)} after all">${icon('refresh')}<span>Undo</span></button>`
+        : `<button class="soon-btn small" data-songskip${f ? ' data-folder' : ''} title="Don’t play this song at ${esc(s.time)}${f ? ', or play another in its place' : ''}">${icon('next')}<span>Skip</span>${icon('chev')}</button>`}
+    </div>`).join('') + '</div>';
+}
 function renderSoon() {
   const list = Array.isArray(schedSoonList) ? schedSoonList : [];
-  const sig = JSON.stringify(list) + '|' + (sinkNow.out || '') + devList.length;
+  const sig = JSON.stringify(list) + '|' + (sinkNow.out || '') + devList.length + '|' + [...soonOpen].join(',') + (S.clock12 ? '|12' : '');
   if (sig === soonSig) return;
   soonSig = sig;
   const el = $('#schedSoon');
@@ -4724,19 +6418,66 @@ function renderSoon() {
   if (!list.length) { el.innerHTML = ''; return; }
   el.innerHTML = `<div class="soon-hdr">${icon('clock')}<span>Coming up — next hour</span></div>` + list.map(s => {
     const shown = (s.songs || []).slice(0, 3);
-    const songsTxt = shown.join(' · ') + (s.count > shown.length ? ` + ${s.count - shown.length} more` : '');
+    let songsTxt = shown.join(' · ') + (s.count > shown.length && shown.length ? ` + ${s.count - shown.length} more` : '');
     const main = isMainCard(s.card);
     const where = main ? 'the music fades out and it plays here' : `plays on ${deviceLabel(s.card) || 'another sound card'}, alongside the music`;
     const after = main ? { resume: 'then back to the song', next: 'then the next song', stop: 'then stop' }[s.after] || '' : '';
-    return `<div class="row soon-row" data-sid="${esc(s.id)}" title="Open this schedule">
-      <span class="soon-time"><b>${esc(s.time)}${s.until ? `–${esc(s.until)}` : ''}</b><small>${esc(soonWhen(s.mins))}</small></span>
+    const f = s.folder;
+    if (f && !shown.length) songsTxt = `${f.minutes ? `Songs for ${f.minutes} min` : s.count === 1 ? '1 song' : s.count + ' songs'} from “${f.name}”${f.order === 'name' ? ', by name' : ', at random'}`;
+    const what = f ? `from “${f.name}”${f.minutes && shown.length && f.secs ? ` (${mmss(f.secs)} of ${f.minutes} min)` : ''}${f.total ? `, ${f.played} of ${f.total} played this round` : ''}` : `${s.count} song${s.count === 1 ? '' : 's'}`;
+    const at = `data-sid="${esc(s.id)}" data-date="${esc(s.date)}" data-time="${esc(s.time)}"`;
+    const okey = `${s.id} ${s.date} ${s.time}`, n = (s.list || []).length, open = n && soonOpen.has(okey);
+    const nSkip = (s.list || []).filter(x => x.skipped).length;
+    const drop = n && !s.skipped ? `<button class="fo-drop ${open ? 'open' : ''}" data-soonopen title="${open ? 'Hide' : 'Show'} the songs it plays — each can be skipped">${n} song${n === 1 ? '' : 's'}${nSkip ? ` · ${nSkip} skipped` : ''}${icon('chev')}</button>` : '';
+    if (s.skipped) {
+      return `<div class="row soon-row skipped" ${at} title="Open this schedule">
+      <span class="soon-time"><b>${esc(hmShow(s.time))}${s.until ? `–${esc(hmShow(s.until))}` : ''}</b><small>skipped</small></span>
       <div class="t"><div>${esc(songsTxt || s.name || 'Scheduled songs')}</div>
-        <div class="sub">${esc(s.name || 'Schedule')} · ${s.count} song${s.count === 1 ? '' : 's'} · ${esc(where)}${after ? ', ' + esc(after) : ''}</div></div>
+        <div class="sub">${esc(s.name || 'Schedule')} · skipped${f ? ' — the song stays for next time' : ''}</div></div>
+      <button class="soon-btn" data-unskip title="Play it at ${esc(s.time)} after all">${icon('refresh')}<span>Undo</span></button>
     </div>`;
+    }
+    if (s.allSkipped) songsTxt = 'Every song skipped — nothing plays';
+    return `<div class="row soon-row ${s.allSkipped ? 'all-off' : ''}" ${at} title="Open this schedule">
+      <span class="soon-time"><b>${esc(hmShow(s.time))}${s.until ? `–${esc(hmShow(s.until))}` : ''}</b><small>${esc(soonWhen(s.mins))}</small></span>
+      <div class="t"><div class="soon-what"><span class="soon-names">${esc(songsTxt || s.name || 'Scheduled songs')}</span>${drop}</div>
+        <div class="sub">${esc(s.name || 'Schedule')} · ${esc(what)} · ${esc(where)}${after ? ', ' + esc(after) : ''}</div></div>
+      <button class="soon-btn" data-skip${f ? ' data-folder' : ''} title="Don’t play it this time, or today">${icon('next')}<span>Skip</span>${icon('chev')}</button>
+    </div>` + (open ? soonSongsHtml(s, at) : '');
   }).join('');
 }
 $('#schedSoon').addEventListener('click', async (e) => {
   const row = e.target.closest('[data-sid]'); if (!row) return;
+  const { sid, date, time } = row.dataset;
+  const done = (r) => { if (r) toast(r.msg || r.error || ''); };
+  if (e.target.closest('[data-unskip]')) { done(await api.sched.unskip(sid, date, time).catch(() => null)); return; }
+  // the songs of a time: shown / hidden; one of them skipped, put back, or another in its place
+  if (e.target.closest('[data-soonopen]')) { const k = `${sid} ${date} ${time}`; if (!soonOpen.delete(k)) soonOpen.add(k); renderSoon(); return; }
+  const song = e.target.closest('[data-k]');
+  if (song) {
+    const k = song.dataset.k, nm = song.querySelector('.nm')?.textContent || 'this song';
+    if (e.target.closest('[data-songon]')) { done(await api.sched.skipSong(sid, date, time, k, false).catch(() => null)); return; }
+    const b = e.target.closest('[data-songskip]');
+    if (b) {
+      const r = b.getBoundingClientRect();
+      showMenu({ preventDefault() {}, clientX: r.left, clientY: r.bottom + 2 }, [
+        { label: `Skip “${nm}” at ${time}${b.hasAttribute('data-folder') ? ' (it comes another time)' : ''}`, icon: 'next', action: async () => done(await api.sched.skipSong(sid, date, time, k, true).catch(() => null)) },
+        b.hasAttribute('data-folder') && { label: 'Play another song from the folder in its place', icon: 'shuffle', action: async () => done(await api.sched.swapSong(sid, k).catch(() => null)) },
+      ]);
+    }
+    return;
+  }
+  const sk = e.target.closest('[data-skip]');
+  if (sk) {
+    const b = sk.getBoundingClientRect();
+    showMenu({ preventDefault() {}, clientX: b.left, clientY: b.bottom + 2 }, [
+      { label: `Skip this time (${time} only)`, icon: 'next', action: async () => done(await api.sched.skip(sid, date, time, false).catch(() => null)) },
+      { label: 'Skip today (all its times today)', icon: 'x', action: async () => done(await api.sched.skip(sid, date, time, true).catch(() => null)) },
+      sk.hasAttribute('data-folder') && '-',
+      sk.hasAttribute('data-folder') && { label: 'Play another song from the folder', icon: 'shuffle', action: async () => done(await api.sched.another(sid).catch(() => null)) },
+    ]);
+    return;
+  }
   openScheduler();
   const r = await api.sched.list().catch(() => null);
   if (!r || !r.ok) return;
@@ -4750,6 +6491,9 @@ $('#schedList').addEventListener('click', async (e) => {
   const row = e.target.closest('[data-id]'); if (!row || !SCHED) return;
   const id = row.dataset.id, it = SCHED.items.find(x => x.id === id); if (!it) return;
   const act = e.target.closest('[data-act]')?.dataset.act;
+  if (act === 'history') { showSchedLog(`“${it.name || (it.rotation && it.rotation.folderName) || ''}”`); return; }
+  if (act === 'desc') return;
+  if (!act || act === 'expand') { if (!schedOpen.delete(id)) { schedOpen.add(id); loadSchedLog().then(() => renderSchedules()); } renderSchedules(); return; }
   if (act === 'enable') { await api.sched.enable(id, e.target.checked); loadSchedules(); return; }
   if (act === 'run') { api.sched.runNow(id); return; }
   if (act === 'delete') {
@@ -4765,6 +6509,11 @@ $('#schedList').addEventListener('click', async (e) => {
 function editSchedule(it) {
   seItem = it ? JSON.parse(JSON.stringify(it)) : { name: '', songs: [], times: [], ends: {}, repeat: 'daily', date: '', days: [], card: 'main', after: 'resume', volume: 80, enabled: true };
   if (!seItem.ends) seItem.ends = {};
+  seItem.source = seItem.source === 'folder' ? 'folder' : 'songs';
+  seItem.perRun = seItem.perRun || 1; seItem.order = seItem.order === 'name' ? 'name' : 'random';
+  seItem.limit = seItem.limit === 'time' ? 'time' : 'count'; seItem.minutes = seItem.minutes || 5;
+  seItem.savedFolder = it ? seItem.folder || '' : '';          // (its round is shown while the folder is the same)
+  seItem.savedLimit = seItem.limit; seItem.savedMinutes = seItem.minutes;
   $('#seUntil').value = '';
   seItem.ui = seItem.repeat === 'date' && SCHED && seItem.date === SCHED.today ? 'today' : seItem.repeat;
   if (!seItem.date && SCHED) seItem.date = SCHED.today;
@@ -4781,6 +6530,35 @@ function editSchedule(it) {
 }
 function renderEditor() {
   const it = seItem; if (!it) return;
+  // songs I choose, or songs from a folder in turn
+  const fold = it.source === 'folder';
+  $('#seSource').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.s === it.source));
+  $('#seFolderBox').hidden = !fold; $('#seSongsBox').hidden = fold;
+  $('#seFolderPath').textContent = it.folder || 'No folder chosen yet';
+  $('#seFolderPath').classList.toggle('none', !it.folder);
+  $('#seFolderPath').title = it.folder || '';
+  // each time: a number of songs, or minutes (as many whole songs as fit)
+  const timed = it.limit === 'time';
+  const box = $('#sePerRun');
+  box.max = timed ? '600' : '20';
+  if (document.activeElement !== box) box.value = String(timed ? it.minutes : it.perRun || 1);     // (not while it is typed in)
+  $('#seLimit').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.l === it.limit));
+  $('#seOrder').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.o === it.order));
+  const k = it.perRun || 1, words = k === 1 ? '1 song plays' : `${k} songs play`, m = it.minutes;
+  $('#seRotNote').textContent = (timed
+    ? (it.order === 'name'
+      ? `Each time, songs play in name order (1, 2, 3…) as long as they fit in ${m} min together — it stops before a song that would go over, so it is often a little less than ${m} min. No song is cut off.`
+      : `Each time, songs chosen at random that fit in ${m} min together — no song is cut off.`) + ` Songs longer than ${m} min are left out.`
+    : it.order === 'name' ? `Each time ${words} in name order (1, 2, 3…), going on from where the last time stopped.` : `Each time ${words}, chosen at random.`)
+    + ' No song plays again until every song in the folder (and its subfolders) has played. Songs you add to the folder join in. A time that is skipped, or when the computer is off, uses up no song.'
+    + (it.rotation && it.rotation.where === 'remote' && it.folder === it.savedFolder ? ' The folder is on a network / USB drive: the next songs are copied to this computer ahead of their time.' : '');
+  const rot = it.rotation;
+  $('#seRotRow').hidden = !(fold && rot && it.folder === it.savedFolder && rot.total);
+  const sameRule = rot && timed === (seItem.savedLimit === 'time') && (!timed || it.minutes === seItem.savedMinutes);
+  if (rot) $('#seRotInfo').textContent = `Round ${rot.round}: ${rot.played} of ${rot.total} played`
+    + (sameRule ? ` · next: ${(rot.next || []).join(' · ') || '—'}${timed && rot.secs ? ` (${mmss(rot.secs)})` : ''}` : ' · the next songs are chosen when you save')
+    + (sameRule && timed && rot.long ? ` · ${rot.long === 1 ? '1 song is' : rot.long + ' songs are'} longer than ${it.minutes} min (left out)` : '')
+    + (sameRule && timed && rot.unmeasured ? ` · ${rot.unmeasured} not measured yet` : '');
   const songsEl = $('#seSongs');
   songsEl.innerHTML = it.songs.length ? it.songs.map((s, i) => { const w = seWhere(s); return `<div class="row se-song" data-i="${i}">
       <span class="num">${i + 1}</span>
@@ -4941,6 +6719,37 @@ $('#seSongs').addEventListener('click', (e) => {
   if (b.dataset.act === 'down' && i < s.length - 1) [s[i + 1], s[i]] = [s[i], s[i + 1]];
   renderEditor();
 });
+$('#seSource').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-s]'); if (!b || !seItem) return;
+  seItem.source = b.dataset.s; renderEditor();
+  if (seItem.source === 'folder' && !seItem.folder) $('#seFolderPick').click();
+});
+$('#seFolderPick').onclick = async () => {
+  const it = seItem;
+  const f = await api.sched.pickFolder().catch(() => '');
+  if (!f || seItem !== it) return;
+  it.folder = f;
+  if (!$('#seName').value.trim()) $('#seName').value = folderName(f);
+  renderEditor();
+};
+// songs each time: a number, 1 to 20 (taken while it is typed; set right when the box is left)
+// (the same box: minutes, 1 to 600, when “minutes” is on)
+const perRunOf = (v) => { const n = Math.round(+v); return n >= 1 ? Math.min(seItem && seItem.limit === 'time' ? 600 : 20, n) : 0; };
+const perRunSet = (n) => { if (seItem.limit === 'time') seItem.minutes = n; else seItem.perRun = n; };
+const perRunNow = () => (seItem.limit === 'time' ? seItem.minutes : seItem.perRun) || 1;
+$('#sePerRun').addEventListener('input', (e) => { const n = perRunOf(e.target.value); if (seItem && n) { perRunSet(n); renderEditor(); } });
+$('#sePerRun').addEventListener('change', (e) => { if (!seItem) return; perRunSet(perRunOf(e.target.value) || perRunNow()); e.target.value = String(perRunNow()); renderEditor(); });
+$('#seLimit').addEventListener('click', (e) => { const b = e.target.closest('[data-l]'); if (b && seItem) { seItem.limit = b.dataset.l; renderEditor(); } });
+$('#seOrder').addEventListener('click', (e) => { const b = e.target.closest('[data-o]'); if (b && seItem) { seItem.order = b.dataset.o; renderEditor(); } });
+$('#seNewRound').onclick = async () => {
+  const it = seItem; if (!it || !it.id) return;
+  if (!(await api.confirm({ message: 'Start the round again?', detail: 'Every song of the folder can play again — also the ones that played in this round.', ok: 'Start again' }))) return;
+  const r = await api.sched.newRound(it.id).catch(() => null);
+  if (r) toast(r.msg || r.error || '');
+  const l = await api.sched.list().catch(() => null);
+  const now = l && l.ok && l.items.find(x => x.id === it.id);
+  if (now && seItem === it) { it.rotation = now.rotation; renderEditor(); }
+};
 $('#seTimeAdd').onclick = () => {
   const t = $('#seTime').value, u = $('#seUntil').value;
   if (!/^\d{2}:\d{2}$/.test(t)) { toast('Choose a time'); return; }
@@ -4978,6 +6787,7 @@ $('#seSave').onclick = async () => {
   const it = seItem; if (!it) return;
   const item = {
     id: it.id, name: $('#seName').value.trim(), songs: it.songs.map(s => ({ path: s.path, name: s.name, ...(s.from ? { from: s.from } : {}) })), times: it.times,
+    source: it.source, folder: it.folder || '', perRun: it.perRun || 1, order: it.order, limit: it.limit, minutes: it.minutes || 5,
     ends: Object.fromEntries(Object.entries(it.ends || {}).filter(([t]) => it.times.includes(t))),
     repeat: it.ui === 'today' ? 'date' : it.ui, date: it.ui === 'today' ? (SCHED ? SCHED.today : '') : $('#seDate').value,
     days: it.days, card: it.card || 'main', after: it.after || 'resume', volume: it.volume ?? 80, enabled: $('#seEnabled').checked,
@@ -4998,7 +6808,7 @@ async function loadSchedSettings() {
   const next = items.filter(i => i.enabled && i.next && !i.done).sort((a, b) => (a.next.date + a.next.time).localeCompare(b.next.date + b.next.time))[0];
   $('#setSchedSum').innerHTML = !items.length ? 'No schedules yet.'
     : `${items.length} schedule${items.length === 1 ? '' : 's'}` + (!r.on ? ' · <b>all off</b>'
-      : next ? ` · next: <b>${esc(next.next.today ? 'today ' + next.next.time : whenText(next.next))}</b> “${esc(next.name || (next.songs[0] && next.songs[0].name) || 'Schedule')}”` : '');
+      : next ? ` · next: <b>${esc(next.next.today ? 'today ' + next.next.time : whenText(next.next))}</b> “${esc(next.name || (next.rotation && next.rotation.folderName) || (next.songs[0] && next.songs[0].name) || 'Schedule')}”` : '');
   const c = r.copies || {};
   const mb = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
   $('#setSchedFolder').textContent = (r.folder || '') +

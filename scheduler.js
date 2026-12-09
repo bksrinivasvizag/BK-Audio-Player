@@ -14,6 +14,19 @@
 // (then what "after" says); the app opened between the start and the end still plays it (late). An end at or
 // before its start is the next day (23:00 – 01:00). A song may be a YouTube channel's live page (…/live): it plays
 // what the channel streams live at that time, and such a schedule needs an end for every time.
+//
+// A folder in rotation (source 'folder'): each time, perRun songs of the folder (and its subfolders) play — at
+// random or by name — and none plays again until every song of the folder has played (a round). rot keeps the
+// round: played (paths inside the folder), next (the songs of the next time: shown in “coming up”), last (the songs
+// that played last), round, total. A song that plays counts at once (also when it is stopped); a time that is
+// skipped or missed uses up no song; “Play it now” plays the next songs without counting them. Songs added to the
+// folder join the round; songs taken out are dropped from it. A folder on a network / USB drive: the next songs
+// are copied to this computer ahead of their time, so they play even when the drive is not there then.
+//
+// Skips (“coming up” › Skip): skips holds 'YYYY-MM-DD HH:MM' keys of times that are not to play; undone with Undo.
+// One song skipped at one time (“coming up” › its songs › Skip): songSkips { 'YYYY-MM-DD HH:MM': [the song] } — the
+// song's path (a list of songs) or its place in the folder (a folder): the other songs play; a folder's skipped song
+// is not counted as played, so it comes another time.
 const crypto = require('crypto');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -39,6 +52,95 @@ function isInside(child, parent) {
 }
 function withTimeout(p, ms, fallback) { return Promise.race([p, new Promise(r => setTimeout(() => r(fallback), ms))]); }
 
+// ---- a folder in rotation ----
+const ROT_MAX = 5000, ROT_DEPTH = 6, PER_RUN_MAX = 20, MINUTES_MAX = 600;
+const natural = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const isFolderItem = (it) => !!it && it.source === 'folder' && !!it.folder;
+const slen = (secs) => { secs = Math.max(0, Math.round(+secs || 0)); const h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60), x = secs % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
+const songName = (p) => String(p || '').split(/[\\/]/).pop().replace(/\.[^.]+$/, '');
+// the songs of a folder and its subfolders: paths inside it ('a/b.mp3'), by name — or null: it can't be read now
+async function scanFolder(dir, exts, timeoutMs = 20000, maxDepth = ROT_DEPTH) {
+  const out = [];
+  let unreadable = false;
+  const walk = async (d, rel, depth) => {
+    let ents;
+    try { ents = await fsp.readdir(d, { withFileTypes: true }); } catch { if (!rel) unreadable = true; return; }
+    const dirs = [];
+    for (const e of ents) {
+      if (out.length >= ROT_MAX) return;
+      if (e.name.startsWith('.')) continue;                  // (hidden, and copies being made)
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) dirs.push([path.join(d, e.name), r]);
+      else if (e.isFile() && exts.has(path.extname(e.name).toLowerCase())) out.push(r);
+    }
+    if (depth < maxDepth) for (const [full, r] of dirs) await walk(full, r, depth + 1);
+  };
+  const done = await withTimeout(walk(dir, '', 0).then(() => true), timeoutMs, false);
+  if (!done || unreadable) return null;
+  // by the song's own name (1, 2, 3…), wherever it is in the folder; then by its subfolder
+  const base = (r) => r.slice(r.lastIndexOf('/') + 1);
+  return out.sort((a, b) => natural.compare(base(a), base(b)) || natural.compare(a, b));
+}
+const emptyRot = () => ({ played: [], next: [], last: [], round: 1, total: 0 });
+// the songs for the next time. limit: { k } songs, or { secs, len } — songs that fit in secs together (len: the
+// length of each song; none is cut off): at random, any that still fit; by name, in order until the next one doesn't
+// fit (it is the first next time). From the songs not played in this round; when they run out, the first of a new
+// round (not the songs that just played, while there are others). exclude: not these (“play another song”)
+function pickRotation(files, rot, limit, order, rand = Math.random, exclude = []) {
+  if (typeof limit === 'number') limit = { k: limit };
+  const secs = limit.secs || 0, len = limit.len || {};
+  const k = secs ? Infinity : Math.min(limit.k || 1, files.length);
+  const played = new Set(rot.played || []), ex = new Set(exclude), out = [];
+  let left = secs, stopped = false;
+  const full = () => (secs ? stopped : out.length >= k);
+  const take = (pool) => {
+    while (!full() && pool.length) {
+      if (!secs) { out.push(pool.splice(order === 'name' ? 0 : Math.floor(rand() * pool.length), 1)[0]); continue; }
+      if (order === 'name') {
+        if (!(len[pool[0]] <= left)) { stopped = true; break; }
+        const f = pool.shift(); out.push(f); left -= len[f];
+      } else {
+        const fit = pool.filter(f => len[f] <= left);
+        if (!fit.length) break;
+        const f = fit[Math.floor(rand() * fit.length)];
+        pool.splice(pool.indexOf(f), 1); out.push(f); left -= len[f];
+      }
+    }
+  };
+  const last = new Set(rot.last || []);
+  const unplayed = files.filter(f => !played.has(f) && !ex.has(f));
+  take(unplayed.filter(f => !last.has(f)));            // (a round that just began: not the songs that just played)
+  take(unplayed.filter(f => last.has(f) && !out.includes(f)));
+  // a new round only once every song of this one is in (a song never plays twice in a round)
+  if (!full() && unplayed.every(f => out.includes(f))) {
+    const chosen = new Set(out);
+    const pool = files.filter(f => !chosen.has(f) && !ex.has(f));
+    const fresh = pool.filter(f => !last.has(f));
+    take(secs || fresh.length >= k - out.length ? fresh : pool);
+  }
+  if (!out.length || (!secs && out.length < k)) take(files.filter(f => !out.includes(f)));      // (only when exclude leaves too few)
+  return out;
+}
+// are the next songs still right? (all still in the folder, as many as wanted / fitting in the time; a played one
+// only once the round has no unplayed song left out of them)
+function nextValid(files, rot, limit) {
+  if (typeof limit === 'number') limit = { k: limit };
+  const next = rot.next || [], have = new Set(files), played = new Set(rot.played || []);
+  if (!next.length || new Set(next).size !== next.length || !next.every(f => have.has(f))) return false;
+  if (limit.secs) { if (next.reduce((t, f) => t + (limit.len[f] || Infinity), 0) > limit.secs) return false; }
+  else if (next.length !== Math.min(limit.k, files.length)) return false;
+  if (next.some(f => played.has(f))) return files.every(f => played.has(f) || next.includes(f));
+  return true;
+}
+// after picks played: they count; when every song of the folder has played, a new round (with the picks that
+// were already from it)
+function advanceRotation(files, rot, picks) {
+  const old = new Set(rot.played || []);
+  const merged = new Set([...old, ...picks]);
+  if (files.length && files.every(f => merged.has(f))) return { ...rot, played: picks.filter(p => old.has(p)), round: (rot.round || 1) + 1, last: picks };
+  return { ...rot, played: files.filter(f => merged.has(f)), last: picks };
+}
+
 // ---- network / USB drives: their songs are copied to this computer ----
 // Windows: \\server\share paths, and drive letters that are network (mapped) or removable (pendrives, card
 // readers) — asked from Windows now and then. Mac: other volumes under /Volumes. Linux: /media, /mnt, /run/media.
@@ -52,8 +154,9 @@ function refreshDrives() {
       if (!err) {
         const m = new Map();
         for (const line of String(out).split(/\r?\n/)) { const [l, t] = line.trim().split('|'); if (l && t) m.set(l.toUpperCase(), t); }
-        if (m.size) { driveTypes = m; drivesAt = Date.now(); }
+        if (m.size) driveTypes = m;
       }
+      drivesAt = Date.now();      // also after a failure (PowerShell blocked or slow): asked again in 5 minutes, not every tick
       resolve();
     });
   }).finally(() => { drivesAsking = null; });
@@ -78,6 +181,8 @@ class Scheduler {
   constructor(opts) {
     this.cfg = opts.cfg; this.notify = opts.notify || (() => {});
     this.log = opts.log || (() => {});
+    // the schedule log (schedule-log.js): lines for people to read — what played, when, what was skipped
+    this.hist = opts.history ? (lines) => { try { opts.history.write(lines); } catch {} } : () => {};
     this.now = opts.now || (() => new Date());
     this.tickMs = opts.tickMs || 5000;
     this.folder = opts.folder || null;
@@ -85,6 +190,10 @@ class Scheduler {
     this.timer = null;
     this.syncing = null; this.syncAgain = false; this.lastSync = 0; this.announce = false;
     this.soon = []; this.soonSig = '';
+    this.exts = new Set((opts.exts || ['.mp3', '.m4a', '.aac', '.wav', '.flac', '.ogg', '.opus', '.wma']).map(e => String(e).toLowerCase()));
+    this.rand = opts.rand || Math.random;
+    this.measure = opts.measure || null;          // (file) → its length in seconds (0: can't be read)
+    this.rotChain = Promise.resolve(); this.rotAt = 0;
   }
   items() { return this.cfg.get('schedules', []); }
   // the end of the time t (a start) on day — or null: no end time (the songs play to their end)
@@ -101,7 +210,7 @@ class Scheduler {
   lateLimit(it, t, at) { const end = this.endOf(it, t, at); return end ? Math.max(GRACE_MS, end - at - 30000) : GRACE_MS; }
   on() { return this.cfg.get('schedulerOn', true) !== false; }
   start() {
-    refreshDrives().then(() => this.syncCopies().catch(() => {}));
+    refreshDrives().then(() => this.refreshFolders()).then(() => this.syncCopies().catch(() => {}));
     this.tick(); this.timer = setInterval(() => this.tick(), this.tickMs);
   }
   stop() { clearInterval(this.timer); }
@@ -113,8 +222,12 @@ class Scheduler {
     const out = [];
     for (const it of this.items()) {
       if (!it.enabled) continue;
-      const songs = (it.songs || []).map(s => s.name || String(s.path || '').split(/[\\/]/).pop().replace(/\.[^.]+$/, ''));
-      for (let d = 0; d < 2; d++) {          // today, and tomorrow just after midnight
+      const fold = isFolderItem(it);
+      const rot = it.rot || emptyRot();
+      // the songs: [key (folder: its place in the folder; a list: the song's path), name, seconds]
+      const all = fold ? (rot.next || []).map(f => [f, songName(f), (rot.len || {})[f] || 0]) : (it.songs || []).map(s => [s.path, s.name || songName(s.path), s.dur || 0]);
+      const skips = it.skips || [], songSkips = it.songSkips || {};
+      for (let d = -1; d < 2; d++) {         // yesterday's still playing (past midnight), today, and tomorrow just after midnight
         const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
         if (!this.dayMatches(it, day)) continue;
         for (const t of it.times || []) {
@@ -122,12 +235,27 @@ class Scheduler {
           const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
           const end = this.endOf(it, t, day);
           if (at - now > within || now - at >= this.lateLimit(it, t, at) || (it.fired || []).includes(`${ymd(at)} ${t}`)) continue;
+          const off = new Set(songSkips[`${ymd(at)} ${t}`] || []);
+          const list = all.map(([k, n, secs]) => ({ k, name: n, ...(secs ? { secs: Math.round(secs) } : {}), ...(off.has(k) ? { skipped: true } : {}) }));
+          const songs = list.filter(x => !x.skipped).map(x => x.name);
           out.push({ id: it.id, name: it.name || '', time: t, ...(end ? { until: hm(end) } : {}), date: ymd(at), at: at.getTime(), mins: Math.max(0, Math.ceil((at - now) / 60000)),
-            songs: songs.slice(0, 20), count: songs.length, card: it.card || 'main', after: it.after || 'resume' });
+            songs: songs.slice(0, 20), count: fold ? (all.length ? songs.length : it.perRun || 1) : songs.length, list: list.slice(0, 200), card: it.card || 'main', after: it.after || 'resume',
+            ...(list.length && !songs.length ? { allSkipped: true } : {}),
+            ...(fold ? { folder: { name: path.basename(it.folder), path: it.folder, order: it.order || 'random', played: (rot.played || []).length, total: rot.total || 0,
+              ...(this.secsOf(it) ? { minutes: this.secsOf(it) / 60, secs: Math.round(list.filter(x => !x.skipped).reduce((t, x) => t + (x.secs || 0), 0)) } : {}) } } : {}),
+            ...(skips.includes(`${ymd(at)} ${t}`) ? { skipped: true } : {}) });
         }
       }
     }
-    return out.sort((a, b) => a.at - b.at);
+    out.sort((a, b) => a.at - b.at);
+    // a folder's next songs are those of its first time; a later time plays the songs after them (not known yet)
+    const seen = new Set();
+    for (const o of out) {
+      if (!o.folder) continue;
+      if (seen.has(o.id)) { o.songs = []; o.list = []; delete o.allSkipped; }
+      if (!o.skipped) seen.add(o.id);
+    }
+    return out;
   }
   // the window sees it; it changes as time goes by (checked with each tick)
   refreshSoon() {
@@ -152,31 +280,329 @@ class Scheduler {
     // songs still waiting to be copied (the drive couldn't be reached when the schedule was saved): every minute
     if (Date.now() - this.lastSync > 60000 && this.waitingCopies()) refreshDrives().then(() => this.syncCopies().catch(() => {}));
     if (Date.now() - drivesAt > 5 * 60000) refreshDrives();
+    // folders in rotation: songs added or taken out (every 10 minutes)
+    if (Date.now() - this.rotAt > 10 * 60000) this.refreshFolders();
   }
   fireDue() {
     const now = this.now();
     for (const it of this.items()) {
-      if (!it.enabled || !this.dayMatches(it, now)) continue;
-      for (const t of it.times || []) {
-        const [h, m] = t.split(':').map(Number);
-        const due = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0, 0);
-        const late = now - due;
-        // with an end time: still played late, until the end (the app opened during a live stream's time)
-        if (late < 0 || late > this.lateLimit(it, t, due)) continue;
-        const key = `${ymd(now)} ${t}`;
-        if ((it.fired || []).includes(key)) continue;
-        this.markFired(it.id, key);
-        const end = this.endOf(it, t, now);
-        this.log(`scheduler: “${it.name || 'schedule'}” due at ${t}${end ? ` until ${hm(end)}` : ''}${late > GRACE_MS ? ` (${Math.round(late / 60000)} min late)` : ''}`);
-        this.fire(it, t, end ? end.getTime() : 0);
+      if (!it.enabled) continue;
+      // today's times, and yesterday's: a time just before midnight, or one whose end is after midnight
+      // (23:00–01:00 and the app opened at 00:20), is still due after the date changed
+      for (const d of [0, -1]) {
+        const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
+        if (!this.dayMatches(it, day)) continue;
+        for (const t of it.times || []) {
+          const [h, m] = t.split(':').map(Number);
+          const due = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m, 0, 0);
+          const late = now - due;
+          // with an end time: still played late, until the end (the app opened during a live stream's time)
+          if (late < 0 || late > this.lateLimit(it, t, due)) continue;
+          const key = `${ymd(due)} ${t}`;
+          const cur = this.items().find(x => x.id === it.id);
+          if ((cur?.fired || []).includes(key)) continue;
+          if ((cur?.skips || []).includes(key)) {          // skipped (“coming up” › Skip): no song is used up
+            // (written once; not marked as played: Undo still plays it late, within its time)
+            this.skipLogged = this.skipLogged || new Set();
+            if (this.skipLogged.has(`${it.id} ${key}`)) continue;
+            this.skipLogged.add(`${it.id} ${key}`);
+            this.hist(`·  “${it.name || 'Schedule'}” at ${t} — skipped (Coming up › Skip): nothing played${isFolderItem(it) ? ', no song used up' : ''}`);
+            continue;
+          }
+          this.markFired(it.id, key);
+          const end = this.endOf(it, t, day);
+          this.log(`scheduler: “${it.name || 'schedule'}” due at ${t}${end ? ` until ${hm(end)}` : ''}${late > GRACE_MS ? ` (${Math.round(late / 60000)} min late)` : ''}`);
+          this.fire(it, t, end ? end.getTime() : 0, true, (cur?.songSkips || {})[key] || [], key);
+        }
       }
     }
   }
   // the window plays it: songs copied from a network / USB drive play from the copy (a copy that is gone: from where
   // it came from). endAt (ms, optional): the scheduled songs stop then
-  fire(it, label, endAt = 0) {
-    const paths = (it.songs || []).map(s => (s.from && !this.exists(s.path) ? s.from : s.path));
-    this.notify({ kind: 'fire', item: { id: it.id, name: it.name || '', card: it.card || 'main', after: it.after || 'resume', volume: it.volume ?? 80 }, paths, label, endAt });
+  // off: the songs skipped at this time (“coming up” › its songs › Skip)
+  fire(it, label, endAt = 0, count = true, off = [], key = '') {
+    if (isFolderItem(it)) { this.fireFolder(it, label, endAt, count, off, key).catch(e => this.log(`scheduler: ${e.message}`)); return; }
+    const skip = new Set(off);
+    const list = (it.songs || []).filter(s => !skip.has(s.path));
+    const paths = list.map(s => (s.from && !this.exists(s.path) ? s.from : s.path));
+    const nm = it.name || 'Schedule';
+    const lines = [`▶  “${nm}” at ${label}${count ? '' : ' (Run now — tried by hand)'} — ${paths.length} song${paths.length === 1 ? '' : 's'}${endAt ? `, until ${hm(new Date(endAt))}` : ''}${this.cardWords(it)}`];
+    if (list.length) lines.push(`     songs: ${list.map(s => s.name || songName(s.path)).join(' · ')}`);
+    if (skip.size) lines.push(`     skipped beforehand (Coming up): ${[...skip].map(songName).join(' · ')}`);
+    if (!paths.length) { lines.push('     every song was skipped — nothing played'); this.hist(lines); this.log(`scheduler: “${nm}”: every song skipped at ${label}`); return; }
+    this.hist(lines);
+    this.send(it, paths, label, endAt, { key, counted: false });
+  }
+  cardWords(it) { return it.card && it.card !== 'main' ? ' · on another sound card' : ''; }
+  // meta: { key ('YYYY-MM-DD HH:MM'), counted (a folder's songs were counted as played), rels (path → its place in
+  // the folder) } — the window reports back what really played (report())
+  send(it, paths, label, endAt, meta = {}) {
+    this.notify({ kind: 'fire', item: { id: it.id, name: it.name || '', card: it.card || 'main', after: it.after || 'resume', volume: it.volume ?? 80 }, paths, label, endAt, meta });
+  }
+  // ---- a folder in rotation ----
+  // one change of a rotation at a time (reading a folder takes a while: a schedule may be changed meanwhile)
+  serialRot(fn) { const p = this.rotChain.then(fn); this.rotChain = p.catch(() => {}); return p; }
+  setRot(id, rot) {
+    const list = this.items();
+    const old = list.find(x => x.id === id);
+    if (!old || JSON.stringify(old.rot || null) === JSON.stringify(rot)) return;
+    this.cfg.set({ schedules: list.map(x => (x.id === id ? { ...x, rot } : x)) });
+  }
+  perRun(it) { return Math.max(1, Math.min(PER_RUN_MAX, Math.round(+it.perRun) || 1)); }
+  // a time instead of a number of songs: the songs that fit in it, none cut off (seconds, or 0)
+  secsOf(it) { return it.limit === 'time' ? Math.max(1, Math.min(MINUTES_MAX, Math.round(+it.minutes) || 1)) * 60 : 0; }
+  // read the folder again: songs added / taken out, the next songs chosen when needed. mode 'another': other songs
+  // for the next time. → { it, files (null: can't be read now), rot }
+  rotation(id, mode = '') {
+    return this.serialRot(async () => {
+      let it = this.items().find(x => x.id === id);
+      if (!isFolderItem(it)) return null;
+      const folder = it.folder;
+      const files = await scanFolder(folder, this.exts);
+      // with a time: each song's length (measured once, kept in rot.len)
+      let len = null;
+      if (files && this.secsOf(it)) {
+        const have = new Set(files);
+        len = Object.fromEntries(Object.entries((it.rot || {}).len || {}).filter(([f, d]) => have.has(f) && d > 0));
+        if (this.measure) {
+          for (const f of files) {
+            if (len[f] > 0) continue;
+            const d = await Promise.resolve(this.measure(path.join(folder, f))).catch(() => 0);
+            if (d > 0) len[f] = Math.round(d * 10) / 10;
+          }
+        }
+      }
+      it = this.items().find(x => x.id === id);
+      if (!isFolderItem(it) || it.folder !== folder) return null;
+      let rot = { ...emptyRot(), ...(it.rot || {}) };
+      if (!files) return { it, files: null, pool: null, rot };
+      const secs = this.secsOf(it);
+      if (len) rot.len = len;
+      len = rot.len || {};
+      // with a time: the songs longer than it are left out (none is cut off); songs not measured yet wait
+      const pool = secs ? files.filter(f => len[f] > 0 && len[f] <= secs) : files;
+      const limit = secs ? { secs, len } : { k: this.perRun(it) };
+      const inPool = new Set(pool);
+      rot = { ...rot, played: (rot.played || []).filter(f => inPool.has(f)), total: pool.length,
+        long: secs ? files.filter(f => len[f] > secs).length : 0, unmeasured: secs ? files.filter(f => !(len[f] > 0)).length : 0 };
+      if (pool.length && rot.played.length >= pool.length) rot = { ...rot, played: [], round: (rot.round || 1) + 1 };
+      if (!pool.length) rot.next = [];
+      else if (mode === 'another') rot.next = pickRotation(pool, rot, limit, it.order, this.rand, rot.next);
+      else if (!nextValid(pool, rot, limit)) rot.next = pickRotation(pool, rot, limit, it.order, this.rand);
+      this.setRot(id, rot);
+      return { it, files, pool, limit, rot };
+    });
+  }
+  async refreshFolders() {
+    this.rotAt = Date.now();
+    const before = JSON.stringify(this.items().map(x => x.rot || null));
+    for (const it of this.items()) if (isFolderItem(it)) await this.rotation(it.id).catch(() => {});
+    if (JSON.stringify(this.items().map(x => x.rot || null)) !== before) { this.changed(); this.syncCopies().catch(() => {}); }
+  }
+  // where a song of the folder plays from: its copy on this computer (a network / USB folder), else the folder
+  folderPath(folder, rel) {
+    const abs = path.join(folder, rel);
+    if (!this.needsCopy(abs)) return abs;
+    const local = this.copyOf(abs);
+    return local && this.exists(local) ? local : abs;
+  }
+  copyOf(src) { for (const [l, s] of Object.entries(this.cfg.get('schedCopies', {}))) if (s === src) return l; return null; }
+  // the folder's songs to copy here (the next) and to keep (the next and the last: the last may still be playing)
+  folderSources(it, withLast = false) {
+    if (!isFolderItem(it) || !this.needsCopy(path.join(it.folder, 'x'))) return [];
+    const rot = it.rot || {};
+    return [...new Set([...(rot.next || []), ...(withLast ? rot.last || [] : [])])].map(r => path.join(it.folder, r));
+  }
+  async fireFolder(it, label, endAt, count, off = [], key = '') {
+    const r = await this.rotation(it.id);
+    if (!r) return;
+    let picks = r.rot.next || [];
+    const nm = it.name || 'Schedule', fname = path.basename(it.folder);
+    const secs = this.secsOf(it);
+    const head = `▶  “${nm}” at ${label}${count ? '' : ' (Run now — tried by hand, not counted)'} — from the folder “${fname}”, ${secs ? `songs for ${secs / 60} min` : `${this.perRun(it)} song${this.perRun(it) === 1 ? '' : 's'}`} ${it.order === 'name' ? 'by name' : 'at random'}${endAt ? `, until ${hm(new Date(endAt))}` : ''}${this.cardWords(it)}`;
+    if (!r.files) {
+      // the folder can't be read now (a NAS that is off, a pendrive taken out): the next songs that were copied here
+      // still play
+      if (!picks.length || !picks.every(p => { const l = this.copyOf(path.join(it.folder, p)); return l && this.exists(l); })) {
+        this.toast(`Scheduler: “${it.name || 'schedule'}” — the folder ${path.basename(it.folder)} can’t be read now, so nothing played`);
+        this.log(`scheduler: “${it.name || 'schedule'}”: folder ${it.folder} can't be read`);
+        this.hist([head, `     ✕ the folder can’t be read now (${it.folder}) — nothing played`]);
+        return;
+      }
+    } else if (!r.pool.length) {
+      this.toast(`Scheduler: “${it.name || 'schedule'}” — ${r.files.length ? `no song of the folder ${path.basename(it.folder)} is short enough for ${this.secsOf(r.it) / 60} min` : `no songs in the folder ${path.basename(it.folder)}`}`);
+      this.hist([head, `     ✕ ${r.files.length ? `no song of the folder is short enough for ${this.secsOf(r.it) / 60} min` : 'no songs in the folder'} — nothing played`]);
+      return;
+    }
+    // songs skipped this time: not played, and not counted (they come another time)
+    const skip = new Set(off);
+    const skipped = picks.filter(p => skip.has(p));
+    picks = picks.filter(p => !skip.has(p));
+    const r0 = { ...emptyRot(), ...(r.rot || {}) };
+    const lines = [head, `     round ${r0.round || 1}: ${(r0.played || []).length} of ${r0.total || '?'} songs had played · ${it.folder}`];
+    if (picks.length) lines.push(`     picked: ${picks.map(songName).join(' · ')}`);
+    if (skipped.length) lines.push(`     skipped beforehand (Coming up): ${skipped.map(songName).join(' · ')} — not counted, they come another time`);
+    if (!picks.length) { lines.push('     every song was skipped — nothing played'); this.hist(lines); this.log(`scheduler: “${it.name || 'schedule'}”: every song skipped at ${label}`); return; }
+    this.hist(lines);
+    const paths = picks.map(p => this.folderPath(it.folder, p));
+    if (count) {
+      // counted at once (written now: a restart doesn't play them again in this round), the songs after them chosen
+      await this.serialRot(async () => {
+        const cur = this.items().find(x => x.id === it.id);
+        if (!isFolderItem(cur)) return;
+        const before = { ...emptyRot(), ...(cur.rot || {}) };
+        let rot;
+        if (r.files) rot = advanceRotation(r.pool, before, picks);
+        else {        // (the folder can't be read: counted by the number of songs it had)
+          rot = { ...before, played: [...new Set([...(before.played || []), ...picks])], last: picks };
+          if (rot.total && rot.played.length >= rot.total) rot = { ...rot, played: [], round: (rot.round || 1) + 1 };
+        }
+        rot.next = r.files ? pickRotation(r.pool, rot, r.limit, cur.order, this.rand) : [];
+        if ((rot.round || 1) > (before.round || 1)) this.hist(`     every song of “${path.basename(cur.folder)}” has now been picked — round ${rot.round} begins`);
+        this.setRot(cur.id, rot);
+        this.cfg.saveNow();
+      });
+      this.changed();
+      this.syncCopies().catch(() => {});
+    }
+    this.log(`scheduler: “${it.name || 'schedule'}” from ${it.folder}: ${picks.join(', ')}${count ? '' : ' (not counted)'}`);
+    const rels = {};
+    picks.forEach((p, k) => { rels[paths[k]] = p; });
+    this.send(it, paths, label, endAt, { key, counted: !!count, rels });
+  }
+  // ---- what the window says really happened (the log; a folder's song that didn't play is not counted) ----
+  // ev: { kind: 'song', id, name, time, title, outcome: 'played'|'skipped'|'notReached'|'takenOut', why, from, to,
+  //       secs (played), dur, rel, counted }  |  { kind: 'end', id, name, time, how, then, played, skipped, from, to }
+  report(ev) {
+    if (!ev || typeof ev !== 'object') return { ok: false };
+    const it = this.items().find(x => x.id === ev.id);
+    const nm = String(ev.name || (it && it.name) || 'Schedule').slice(0, 120), title = String(ev.title || '').slice(0, 200);
+    const t = (ms) => (ms ? new Date(+ms).toTimeString().slice(0, 8) : '');
+    if (ev.kind === 'song') {
+      const fold = isFolderItem(it) && ev.rel && ev.counted;
+      if (ev.outcome === 'played') this.hist(`     ♪ played       ${title} — ${t(ev.from)}–${t(ev.to)} (${slen(ev.secs)}${ev.dur && Math.abs(ev.dur - ev.secs) > 3 ? ` of ${slen(ev.dur)}` : ''})${ev.why ? ` · ${ev.why}` : ''}`);
+      else {
+        const what = ev.outcome === 'takenOut' ? 'taken out  ' : ev.outcome === 'notReached' ? 'not played ' : 'skipped    ';
+        const when = ev.from ? ` — ${t(ev.from)}–${t(ev.to)}, after ${slen(ev.secs)}${ev.dur ? ` of ${slen(ev.dur)}` : ''}` : '';
+        this.hist(`     ⤼ ${what}  ${title}${when}${ev.why ? ` (${ev.why})` : ''}${fold ? ' · not counted: it comes another time' : ''}`);
+        if (fold) this.notPlayed(ev.id, String(ev.rel)).catch(() => {});
+      }
+      return { ok: true };
+    }
+    if (ev.kind === 'end') {
+      const mins = ev.from && ev.to ? Math.round((ev.to - ev.from) / 60000) : 0;
+      this.hist(`■  “${nm}” at ${ev.time} ${ev.how || 'finished'} — ${ev.played || 0} played${ev.skipped ? `, ${ev.skipped} skipped` : ''}${ev.from ? ` · ${t(ev.from).slice(0, 5)}–${t(ev.to).slice(0, 5)} (${mins} min)` : ''}${ev.then ? ` · then ${ev.then}` : ''}`);
+      this.notify({ kind: 'changed' });          // (History / a description shows it)
+      return { ok: true };
+    }
+    if (ev.kind === 'note') { this.hist(`·  “${nm}”${ev.time ? ` at ${ev.time}` : ''}: ${String(ev.text || '').slice(0, 300)}`); return { ok: true }; }
+    return { ok: false };
+  }
+  // a folder's song that was counted when its time came but didn't play (skipped, the schedule ended first): it
+  // is not counted any more, so it comes another time
+  notPlayed(id, rel) {
+    return this.serialRot(async () => {
+      const it = this.items().find(x => x.id === id);
+      if (!isFolderItem(it) || !it.rot) return;
+      const played = (it.rot.played || []).filter(f => f !== rel);
+      if (played.length !== (it.rot.played || []).length) { this.setRot(id, { ...it.rot, played }); this.cfg.saveNow(); this.changed(); }
+    });
+  }
+  async anotherSong(id) {
+    const r = await this.rotation(id, 'another').catch(() => null);
+    if (!r) return { ok: false, error: 'That schedule was not found' };
+    if (!r.files) return { ok: false, error: 'The folder can’t be read now' };
+    this.changed(); this.syncCopies().catch(() => {});
+    this.hist(`·  Coming up: “${r.it.name || 'Schedule'}” — other songs picked: ${(r.rot.next || []).map(songName).join(' · ')}`);
+    return { ok: true, msg: `Next: ${(r.rot.next || []).map(songName).join(' · ')}` };
+  }
+  async restartRound(id) {
+    await this.serialRot(async () => { const it = this.items().find(x => x.id === id); if (isFolderItem(it)) this.setRot(id, { ...emptyRot(), round: ((it.rot || {}).round || 1) + 1 }); });
+    const r = await this.rotation(id).catch(() => null);
+    if (!r) return { ok: false, error: 'That schedule was not found' };
+    this.changed(); this.syncCopies().catch(() => {});
+    this.hist(`·  “${r.it.name || 'Schedule'}”: round started again by hand — every song of “${path.basename(r.it.folder)}” can play again`);
+    return { ok: true, msg: 'A new round: every song of the folder can play again' };
+  }
+  // ---- skipping a time (“coming up” › Skip) ----
+  skip(id, date, time, wholeDay = false) {
+    if (!DATE_RE.test(String(date)) || !TIME_RE.test(String(time))) return { ok: false, error: 'That time was not found' };
+    const it = this.items().find(x => x.id === id);
+    if (!it) return { ok: false, error: 'That schedule was not found' };
+    const [y, mo, d] = date.split('-').map(Number);
+    const day = new Date(y, mo - 1, d);
+    const keys = wholeDay ? (this.dayMatches(it, day) ? it.times || [] : []).map(t => `${date} ${t}`) : [`${date} ${time}`];
+    if (!keys.includes(`${date} ${time}`)) keys.push(`${date} ${time}`);
+    const keep = this.keepSkips(it.skips);
+    const skips = [...new Set([...keep, ...keys])];
+    this.cfg.set({ schedules: this.items().map(x => (x.id === id ? { ...x, skips } : x)) }); this.cfg.saveNow();
+    this.changed();
+    this.hist(`·  Coming up: “${it.name || 'Schedule'}” ${wholeDay && keys.length > 1 ? `— all its times on ${date} skipped` : `at ${time} (${date}) will be skipped`}`);
+    return { ok: true, msg: wholeDay && keys.length > 1 ? `“${it.name || 'Schedule'}” skipped today` : `“${it.name || 'Schedule'}” at ${time} skipped` };
+  }
+  unskip(id, date, time) {
+    const it = this.items().find(x => x.id === id);
+    if (!it) return { ok: false, error: 'That schedule was not found' };
+    const skips = this.keepSkips(it.skips).filter(k => k !== `${date} ${time}`);
+    this.cfg.set({ schedules: this.items().map(x => (x.id === id ? { ...x, skips } : x)) }); this.cfg.saveNow();
+    this.changed();
+    this.hist(`·  Coming up: “${it.name || 'Schedule'}” at ${time} (${date}) — skip undone, it plays`);
+    return { ok: true, msg: `“${it.name || 'Schedule'}” at ${time} plays again` };
+  }
+  // ---- one song at one time (“coming up” › its songs) ----
+  skipSong(id, date, time, song, on = true) {
+    if (!DATE_RE.test(String(date)) || !TIME_RE.test(String(time)) || typeof song !== 'string' || !song) return { ok: false, error: 'That song was not found' };
+    const it = this.items().find(x => x.id === id);
+    if (!it) return { ok: false, error: 'That schedule was not found' };
+    const key = `${date} ${time}`;
+    const all = this.keepSongSkips(it.songSkips);
+    const cur = new Set(all[key] || []);
+    if (on) cur.add(song); else cur.delete(song);
+    if (cur.size) all[key] = [...cur].slice(-200); else delete all[key];
+    this.cfg.set({ schedules: this.items().map(x => (x.id === id ? { ...x, songSkips: all } : x)) }); this.cfg.saveNow();
+    this.changed();
+    const nm = songName(song);
+    this.hist(`·  Coming up: “${it.name || 'Schedule'}” at ${time} — “${nm}” ${on ? 'will be skipped' : 'skip undone, it plays'}`);
+    return { ok: true, msg: on ? `“${nm}” skipped at ${time}${isFolderItem(it) ? ' — it comes another time' : ''}` : `“${nm}” plays at ${time} again` };
+  }
+  keepSongSkips(obj) {
+    const n = this.now(), y = ymd(new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1));
+    const out = {};
+    for (const [k, v] of Object.entries(obj && typeof obj === 'object' ? obj : {})) if (k.slice(0, 10) >= y && Array.isArray(v)) out[k] = v.filter(x => typeof x === 'string');
+    return out;
+  }
+  // a folder: another song in place of one of the next songs (with a time: as many as fit in its place)
+  async swapSong(id, song) {
+    const r = await this.rotation(id).catch(() => null);
+    if (!r) return { ok: false, error: 'That schedule was not found' };
+    if (!r.files) return { ok: false, error: 'The folder can’t be read now' };
+    const res = await this.serialRot(async () => {
+      const it = this.items().find(x => x.id === id);
+      if (!isFolderItem(it)) return { ok: false, error: 'That schedule was not found' };
+      const rot = { ...emptyRot(), ...(it.rot || {}) }, next = rot.next || [];
+      const at = next.indexOf(song);
+      if (at < 0) return { ok: false, error: 'That song is no longer one of the next songs' };
+      const others = next.filter(f => f !== song), len = rot.len || {};
+      const secs = this.secsOf(it);
+      const limit = secs ? { secs: secs - others.reduce((t, f) => t + (len[f] || 0), 0), len } : { k: 1 };
+      // not the song itself, nor the other next songs
+      const pool = r.pool.filter(f => f !== song && !others.includes(f));
+      let put = pool.length && (!secs || limit.secs > 0) ? pickRotation(pool, rot, limit, it.order, this.rand) : [];
+      put = put.filter(f => f !== song && !others.includes(f));
+      if (!put.length) return { ok: false, error: secs ? 'No other song fits in the time left' : 'There is no other song in the folder' };
+      let nn = [...next.slice(0, at), ...put, ...next.slice(at + 1)];
+      if (it.order === 'name') { const pos = new Map(r.pool.map((f, i) => [f, i])); nn = nn.sort((a, b) => pos.get(a) - pos.get(b)); }   // (by name: still in name order)
+      this.setRot(id, { ...rot, next: nn });
+      this.hist(`·  Coming up: “${it.name || 'Schedule'}” — “${songName(song)}” swapped for ${put.map(f => `“${songName(f)}”`).join(' · ')} (it stays unplayed: it comes another time)`);
+      return { ok: true, msg: `“${songName(song)}” → ${put.map(songName).join(' · ')}` };
+    });
+    if (res.ok) { this.changed(); this.syncCopies().catch(() => {}); }
+    return res;
+  }
+  // skips of times long gone are dropped (from yesterday on are kept: a time past midnight)
+  keepSkips(list) {
+    const n = this.now(), y = ymd(new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1));
+    return (Array.isArray(list) ? list : []).filter(k => typeof k === 'string' && k.slice(0, 10) >= y).slice(-50);
   }
   markFired(id, key) {
     const list = this.items().map(x => (x.id === id ? { ...x, fired: [...(x.fired || []), key].slice(-20) } : x));
@@ -185,13 +611,14 @@ class Scheduler {
   // the next time a schedule plays (within 8 days), or null
   nextRun(it, from = this.now()) {
     if (!it.enabled || !(it.times || []).length) return null;
-    for (let d = 0; d < 8; d++) {
+    for (let d = -1; d < 8; d++) {         // from yesterday: a time whose end is after midnight may still start
       const day = new Date(from.getFullYear(), from.getMonth(), from.getDate() + d);
       if (!this.dayMatches(it, day)) continue;
       const times = [...it.times].sort();
       for (const t of times) {
         const [h, m] = t.split(':').map(Number);
         const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
+        if ((it.skips || []).includes(`${ymd(at)} ${t}`)) continue;
         if (at > from || (from - at < this.lateLimit(it, t, at) && !(it.fired || []).includes(`${ymd(at)} ${t}`))) return at;
       }
     }
@@ -211,7 +638,10 @@ class Scheduler {
         const n = this.nextRun(it, now);
         const done = it.repeat === 'date' && it.date < ymd(now);
         const songs = (it.songs || []).map(s => ({ ...s, where: this.songWhere(s) }));
-        return { ...it, songs, fired: undefined, summary: this.describe(it), next: n ? { date: ymd(n), time: hm(n), today: ymd(n) === ymd(now) } : null, done };
+        const rotation = isFolderItem(it) ? { played: (it.rot?.played || []).length, total: it.rot?.total || 0, round: it.rot?.round || 1,
+          next: (it.rot?.next || []).map(songName), folderName: path.basename(it.folder), long: it.rot?.long || 0, unmeasured: it.rot?.unmeasured || 0,
+          secs: Math.round((it.rot?.next || []).reduce((t, f) => t + ((it.rot?.len || {})[f] || 0), 0)), where: this.needsCopy(path.join(it.folder, 'x')) ? 'remote' : 'here' } : undefined;
+        return { ...it, songs, rot: undefined, skips: undefined, songSkips: undefined, rotation, fired: undefined, summary: this.describe(it), next: n ? { date: ymd(n), time: hm(n), today: ymd(n) === ymd(now) } : null, done };
       }).sort(byTime),            // arranged by time of day: the earliest time first (then the name)
     };
   }
@@ -242,6 +672,7 @@ class Scheduler {
     if (!this.folder) return 0;
     const src = new Set();
     for (const it of this.items()) for (const s of it.songs || []) { const c = this.copySource(s); if (c) src.add(c); }
+    for (const it of this.items()) for (const f of this.folderSources(it)) { const l = this.copyOf(f); if (!l || !this.exists(l)) src.add(f); }
     return src.size;
   }
   copyInfo() {
@@ -278,6 +709,7 @@ class Scheduler {
     const bySrc = new Map(Object.entries(copies).filter(([l]) => this.exists(l)).map(([l, s]) => [s, l]));
     const sources = new Set();
     for (const it of this.items()) for (const s of it.songs || []) { const c = this.copySource(s); if (c) sources.add(c); }
+    for (const it of this.items()) for (const f of this.folderSources(it)) sources.add(f);       // a folder's next songs
     if (sources.size) await fsp.mkdir(this.folder, { recursive: true }).catch(() => {});
     let copied = 0, waiting = 0, failed = 0;
     for (const src of sources) {
@@ -298,6 +730,7 @@ class Scheduler {
     // copies no schedule uses any more
     const used = new Set();
     for (const it of this.items()) for (const s of it.songs || []) used.add(s.path);
+    for (const it of this.items()) for (const f of this.folderSources(it, true)) { const l = this.copyOf(f); if (l) used.add(l); }
     const keep = {};
     let removed = 0;
     for (const [local, src] of Object.entries(this.cfg.get('schedCopies', {}))) {
@@ -322,7 +755,16 @@ class Scheduler {
         if (from && this.needsCopy(from) && this.folder && isInside(o.path, this.folder)) o.from = from;
         return o;
       }).filter(s => s.path);
-    if (!songs.length) return { error: 'Add at least one song' };
+    // a folder in rotation: perRun songs of it each time, at random or by name
+    const source = x.source === 'folder' ? 'folder' : 'songs';
+    let fold = {};
+    if (source === 'folder') {
+      const folder = String(x.folder || '').slice(0, 2000);
+      if (!folder || !path.isAbsolute(folder)) return { error: 'Choose the folder' };
+      fold = { source, folder, perRun: Math.max(1, Math.min(PER_RUN_MAX, Math.round(+x.perRun) || 1)), order: x.order === 'name' ? 'name' : 'random',
+        limit: x.limit === 'time' ? 'time' : 'count', minutes: Math.max(1, Math.min(MINUTES_MAX, Math.round(+x.minutes) || 5)) };
+      songs.length = 0;
+    } else if (!songs.length) return { error: 'Add at least one song' };
     const times = [...new Set((Array.isArray(x.times) ? x.times : []).map(String).filter(t => TIME_RE.test(t)))].sort();
     if (!times.length) return { error: 'Add at least one time' };
     const repeat = ['daily', 'date', 'days'].includes(x.repeat) ? x.repeat : 'daily';
@@ -342,7 +784,7 @@ class Scheduler {
     }
     // a channel's live page plays as long as it is live: it needs an end time
     if (songs.some(s => YT_LIVE_PAGE.test(s.path)) && times.some(t => !ends[t])) return { error: 'A YouTube live needs an end time for every start time (“until”)' };
-    return { item: { name, songs, times, ...(Object.keys(ends).length ? { ends } : {}), repeat, date, days, card, after, volume, enabled: x.enabled !== false } };
+    return { item: { name, ...fold, songs, times, ...(Object.keys(ends).length ? { ends } : {}), repeat, date, days, card, after, volume, enabled: x.enabled !== false } };
   }
   async upsert(x) {
     await refreshDrives();
@@ -351,12 +793,22 @@ class Scheduler {
     const list = this.items().slice();
     const i = x.id ? list.findIndex(s => s.id === x.id) : -1;
     const id = i >= 0 ? list[i].id : 's' + crypto.randomBytes(4).toString('hex');
-    const item = { id, ...c.item, fired: i >= 0 ? (list[i].fired || []) : [] };
+    const old = i >= 0 ? list[i] : null;
+    const item = { id, ...c.item, fired: old ? (old.fired || []) : [] };
+    if (old && old.skips) item.skips = old.skips;
+    if (old && old.songSkips) item.songSkips = old.songSkips;
+    // the same folder: its round goes on (another order or number: the next songs chosen again)
+    if (isFolderItem(item) && isFolderItem(old) && old.folder === item.folder && old.rot) {
+      const same = old.order === item.order && this.perRun(old) === this.perRun(item) && this.secsOf(old) === this.secsOf(item);
+      item.rot = same ? old.rot : { ...old.rot, next: [] };
+    }
     if (i >= 0) list[i] = item; else list.push(item);
     this.save(list);
     const n = this.nextRun(item);
     const toCopy = item.songs.filter(s => this.copySource(s)).length;
-    this.syncCopies(true).catch(() => {});        // network / USB songs → this computer; unused copies go
+    if (isFolderItem(item)) {           // the folder read, the next songs chosen (and copied here if it is on a drive)
+      this.rotation(id).then(() => { this.changed(); return this.syncCopies(true); }).catch(() => {});
+    } else this.syncCopies(true).catch(() => {});        // network / USB songs → this computer; unused copies go
     return { ok: true, id, msg: `Saved “${item.name || 'schedule'}”` + (n ? ` — next: ${ymd(n) === ymd(this.now()) ? 'today' : ymd(n)} ${hm(n)}` : '') +
       (toCopy ? ` · copying ${toCopy === 1 ? '1 song' : toCopy + ' songs'} to this computer` : '') };
   }
@@ -393,9 +845,9 @@ class Scheduler {
       const end = t && this.endOf(it, t, now);
       if (end) { const [h, m] = t.split(':').map(Number); endAt = now.getTime() + (end - new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m)); }
     }
-    this.fire(it, hm(now), endAt);
+    this.fire(it, hm(now), endAt, false);          // (a folder's next songs: not counted)
     return { ok: true };
   }
 }
 
-module.exports = { Scheduler, ymd, hm, isInside, isRemote, refreshDrives };
+module.exports = { Scheduler, ymd, hm, isInside, isRemote, refreshDrives, scanFolder, pickRotation, nextValid, advanceRotation };

@@ -39,14 +39,30 @@ function hardKill(p) {
   try { if (p.stdout) p.stdout.destroy(); } catch {}
   try { p.kill('SIGKILL'); } catch {}
 }
-function run(args, opts = {}) {
+// probe: a short look at a file (its length), never counted as a decoder and never stopped to make room
+function run(args, { probe = false, ...opts } = {}) {
   const p = spawn(ffmpegPath(), args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...opts });
+  p.probe = probe;
   procs.add(p);
   p.on('close', () => procs.delete(p));
   p.on('error', () => procs.delete(p));
-  // never let more than a handful of decoders pile up (each seek starts a new one)
-  if (procs.size > 10) { const old = procs.values().next().value; hardKill(old); procs.delete(old); }
+  // never let more than a handful of decoders pile up (each seek starts a new one): the oldest one of a sound the
+  // window no longer plays goes first — the sound playing now is only stopped when nothing else is left
+  const decs = [...procs].filter(x => !x.probe);
+  if (!probe && decs.length > 10) {
+    const old = decs.find(x => !inUse.has(decoders.get(x))) || decs[0];
+    hardKill(old); procs.delete(old); decoders.delete(old);
+  }
   return p;
+}
+// at most 3 files are measured at once; the others wait their turn
+const PROBES_AT_ONCE = 3;
+let probesRunning = 0;
+const probeWaiting = [];
+async function probeSlot(fn) {
+  if (probesRunning >= PROBES_AT_ONCE) await new Promise(r => probeWaiting.push(r));
+  probesRunning++;
+  try { return await fn(); } finally { probesRunning--; const next = probeWaiting.shift(); if (next) next(); }
 }
 function killAll() { for (const p of procs) hardKill(p); procs.clear(); }
 
@@ -62,6 +78,7 @@ const keyOfUrl = (u) => {
     const p = url.searchParams.get('p'); return p ? 'p:' + p : '';
   } catch { return ''; }
 };
+let inUse = new Set();          // the sounds the window uses now (keys), from releaseUnused
 const KEEP_PER_SOUND = 2;      // each seek starts a decoder: the newest ones of a sound in use are kept
 function trackDecoder(p, key) {
   decoders.set(p, key);
@@ -72,6 +89,7 @@ function trackDecoder(p, key) {
 }
 function releaseUnused(urlsInUse) {
   const keep = new Set((Array.isArray(urlsInUse) ? urlsInUse : []).map(keyOfUrl).filter(Boolean));
+  inUse = keep;
   let n = 0;
   for (const [p, key] of decoders) if (!keep.has(key)) { hardKill(p); decoders.delete(p); n++; }
   return n;
@@ -117,14 +135,19 @@ function parseInfo(text) {
     video: /Stream #\d+:\d+[^\n]*: Video:(?![^\n]*attached pic)/.test(text),
   };
 }
+// what ffmpeg wrote, and whether it ended by itself (complete: not stopped, not failed)
 function readStderr(p, limit, ms) {
   return new Promise((resolve) => {
-    let err = '';
+    let err = '', settled = false;
     const t = setTimeout(() => hardKill(p), ms);
     p.stderr.on('data', d => { if (err.length < limit) err += d; });
     p.stdout.resume();
-    const done = () => { clearTimeout(t); resolve(err); };
-    p.on('close', done); p.on('error', done);
+    const done = (code) => {
+      if (settled) return; settled = true;
+      clearTimeout(t);
+      resolve({ text: err, complete: !p.released && code === 0 });
+    };
+    p.on('close', (code) => done(code)); p.on('error', () => done(-1));
   });
 }
 async function mediaInfo(file) {
@@ -133,18 +156,21 @@ async function mediaInfo(file) {
   const key = file + '|' + st.size + '|' + st.mtimeMs;
   if (infoCache.has(key)) return infoCache.get(key);
   const job = (async () => {
-    const info = parseInfo(await readStderr(run(['-hide_banner', '-nostdin', '-i', file]), 400000, 20000));
+    // (ffmpeg -i with no output always ends with an error code: what it printed is what counts)
+    const info = parseInfo((await probeSlot(() => readStderr(run(['-hide_banner', '-nostdin', '-i', file], { probe: true }), 400000, 20000))).text);
     if (info.audio && !(info.duration > 0)) {
-      // no length in the file's header (some old MPG/FLV files): decode the sound once to measure it
-      const text = await readStderr(run(['-hide_banner', '-nostdin', '-i', file, '-map', '0:a:0', '-vn', '-f', 'null', '-']), 2000000, 180000);
-      const all = [...text.matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)].pop();
+      // no length in the file's header (some old MPG/FLV files): decode the sound once to measure it — only a
+      // run that reached the end counts (one stopped half way would give a length that is too short)
+      const r = await probeSlot(() => readStderr(run(['-hide_banner', '-nostdin', '-i', file, '-map', '0:a:0', '-vn', '-f', 'null', '-'], { probe: true }), 2000000, 180000));
+      const all = r.complete && [...r.text.matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)].pop();
       if (all) info.duration = (+all[1]) * 3600 + (+all[2]) * 60 + parseFloat(all[3]);
+      else info.unmeasured = true;
     }
     return info;
   })();
   infoCache.set(key, job);
   const r = await job;
-  if (!r.audio) infoCache.delete(key);
+  if (!r.audio || r.unmeasured) infoCache.delete(key);    // asked again next time (not kept as a wrong length)
   return r;
 }
 

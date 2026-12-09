@@ -246,6 +246,76 @@ window.HELP_TOPICS = [
 <p>Right-click a song (or several selected) in the queue or the song list → <span class="ui">Add to playlist…</span>, then choose a saved playlist or type a new name. Songs already in it are left out.</p>
 <img src="help/add-to-playlist.webp" alt="Add to playlist">` },
 
+{ id: 'play-at-time', group: 'Queue and playing', title: 'Play a song or folder at a specific time; the clock',
+  summary: 'Right-click anything in the queue › Play at a specific time… — it plays at that time; until then the queue passes it over. The clock at the top shows the time with seconds.',
+  words: 'play at time specific time set time clock seconds digital sync internet time ntp wrong clock correct cancel time',
+  see: ['queue', 'timeline', 'schedule-play'],
+  body: `
+<p><b>Play at a specific time…</b> (right-click a song or a folder in the queue): choose the time (or “in 5 / 10 / 15 / 30 min”, “in 1 hour”). A time that has passed today means tomorrow.</p>
+<ul>
+<li>Until then the queue <b>passes it over</b>: when the songs before it have played, it moves down, staying right after the song playing.</li>
+<li>It moves to its place in the queue: right after the song or folder that will be playing at that time, so the queue reads in time order. Its time shows in yellow.</li>
+<li>At its time the playing song fades out and it plays — also when nothing is playing then. Then the queue goes on after it. A schedule playing at that time goes first; it plays right after it.</li>
+<li>Its time shows beside it in the queue in yellow; <b>×</b> cancels it (it plays in its turn again). Starting it yourself (double-click) cancels the time too.</li>
+<li>The set time is kept when the player is closed and opened again; a time that passed while it was closed is dropped (you get a note).</li>
+</ul>
+<p><b>The clock</b> at the top shows the time now with seconds (Settings › Show / hide › Top bar). The <b>sync button</b> beside it checks the computer's clock with internet time; if it is off, it offers to set Windows' clock right (Windows asks for permission). The schedules and set times follow the computer's clock.</p>
+`},
+{ id: 'play-log', group: 'Queue and playing', title: 'History — everything played (the Play log)',
+  summary: 'Every song the player played — from the queue, folders and schedules — with its time, how long it played and how it ended.',
+  words: 'history log play log everything played record report what played when songs played list file audit',
+  see: ['song-timing', 'queue-folder', 'play-at-time'],
+  body: `
+<p><b>Queue › … › History — everything played…</b> (or <b>Scheduler › History › Everything played</b>) shows the Play log: a line for every song the player played, written when it stops — the song, where it came from (the queue, a folder, a schedule), from–to, how long it played, and how it ended: to the end, ✂ faded out (play only part, or a folder’s time), another song was started, a schedule cut in, or stopped.</p>
+<p>In between: 📁 a folder’s turn (how many songs were picked), ⌛ a wait after a song, ⏰ a set time, ■ the music stopped or the queue ended. <b>Find</b> keeps the lines that match (a song, a folder, a date).</p>
+<p><b>Schedules</b> (the other tab) is the schedule log: what each schedule did. Both are plain text files, one per month, kept for two years — <b>Open the log file</b> / <b>Open its folder</b>.</p>
+`},
+{ id: 'song-timing', group: 'Queue and playing', title: 'Play only part of a song; wait after a song',
+  summary: 'Right-click a song in the queue: play only its first few minutes then fade to the next, or wait some minutes after it before the next song.',
+  words: 'play only part first minutes cut short long song fade out next wait after song pause silence gap timer minutes countdown limit each song at most long songs rule',
+  see: ['queue', 'queue-folder', 'timeline'],
+  body: `
+<p><b>Play only part of it…</b> (right-click a song in the queue): type how much of it plays, in minutes and seconds (for example 2 min 30 sec). It plays that much, then fades out. <b>After it:</b> continue the queue, stop, or wait some time and then continue.</p>
+<p><b>Wait after this song…</b>: only the time — when the song has finished there is silence for that long (for example 4 min), then the next song plays. A strip right under the song in the queue shows the wait: while the song plays it counts down to the wait (“starts in 0:48”), for later songs it shows the clock times, and during the wait it counts down to the next song, with <b>Play now</b> to end it. For that song only.</p>
+<p>Both work on several selected songs at once, and are kept in the saved queue and in playlists.</p>
+<p><b>Double-click a tag</b> beside a song (✂, the hourglass or “stop”) to change it.</p>
+<p><b>A folder in the queue</b> (right-click it): <b>Play up to a time…</b> — its songs play for that long instead of its usual number of songs: when those have played and time is left, more are picked; at the time the song playing fades out and the queue goes on. For example, a folder set to 2 songs, with “up to 10 min”, plays songs for 10 minutes. <b>Wait after it…</b> — silence for that long after its songs, then the next. <b>Start at a specific time…</b> — it starts at that time.</p>
+<p><b>Folders in the queue:</b> Folder options › <b>Each song plays at most (min)</b> — every song of the folder that is longer is faded out after that time. With “minutes” each song counts as at most that long.</p>
+<p><b>Settings › Playback › Long songs:</b> every song longer than a time you set plays only its first minutes. A song’s own choice and a folder’s option come first. Live streams and scheduled songs are never cut.</p>
+`},
+{ id: 'timeline', group: 'Queue and playing', title: 'Timeline — what plays when',
+  summary: 'See the time now, when the song ends, what comes next and when each schedule cuts in — in a window, in the queue, or as a bar under the player.',
+  words: 'timeline what plays when next song ends start time schedule cuts in bar hour window queue times overview plan',
+  see: ['queue', 'schedule-play', 'queue-folder'],
+  body: `
+<p>The Timeline works out, from the song playing now, the queue after it and your schedules, <b>what will play at what time</b>. It is shown in three ways — use one, two or all three (<b>Settings › Show / hide › Timeline</b>):</p>
+<ul>
+<li><b>A — the Timeline window.</b> The button beside the Scheduler's clock in the queue. It shows the time now, the song playing and when it ends, then every song, folder and schedule after it with its start time, for the next 6 hours. Schedules are in amber; where one cuts into a song it says so, and “Back to …” shows where the music goes on. Double-click a song in it to play it now.</li>
+<li><b>B — times in the queue.</b> Each song in the queue shows the time it should start, and an amber mark shows where a schedule will cut into it.</li>
+<li><b>C — a bar under the player.</b> The next hour as coloured blocks: songs in your colour, folders in teal, schedules in amber. Point at a block to see what it is; click the bar to open the Timeline window.</li>
+<li><b>D — a panel on the right.</b> The same list as the window, inside the main window. Click the small <b>Timeline</b> tab at the right edge to open it; the small arrow on its divider folds it away again. Drag the divider to make it wider or narrower (double-click it: back to the usual width).</li>
+</ul>
+<p>The times follow the player's own rules: a schedule on the player's sound card fades the song out and plays at its time, then goes back to the song, to the next one or stops — as it is set. One on another sound card plays alongside. Shuffle, Loop one, Stop after each song, the sleep timer and a folder's “then” are all taken into account.</p>
+<p>A song whose length isn't known yet counts as about 4 minutes, shown with <b>~</b>. When the music is paused or stopped, the times are as if you press Play now. After the queue has played to its end, Play starts it again from the top (or from the song you select), and the times show it that way. With nothing playing, Play starts from the selected song — songs above it get no time.</p>
+`},
+{ id: 'queue-folder', group: 'Queue and playing', title: 'A folder in the queue (some of its songs each turn)',
+  summary: 'One queue entry for a whole folder: when its turn comes, a few of its songs play, then the queue goes on.',
+  words: 'folder in queue playlist rotation turn songs each time minutes random by name round not again repeat subfolders pass over play first new songs stop again defaults',
+  see: ['queue', 'playlists', 'schedule-make'],
+  body: `
+<p>A folder can be <b>one entry</b> in the queue. When its turn comes, some of its songs go in right under it (shown indented) and play; then the queue goes on. Its songs leave the queue when the music moves on — next time the folder plays other songs.</p>
+<ul>
+<li><b>Add one</b> — right-click a library folder (or a subfolder) → <span class="ui">Add to queue as a folder</span>, or the queue’s <b>⋯</b> menu → <span class="ui">Add a folder…</span> (any folder, also on a NAS or a pendrive).</li>
+<li><b>Its options</b> — right-click it → <span class="ui">Folder options…</span> (or the gear on its row). Without options of its own it follows <b>Settings › Folders in the queue</b>.</li>
+<li><b>Each time</b> — <i>all songs</i>, a number of <i>songs</i> (1–200), or <i>minutes</i> (1–600): as many whole songs as fit, none cut off (songs longer than the time are left out; by name it stops before a song that would go over).</li>
+<li><b>Order</b> — <i>At random</i>, or <i>By name</i> (1, 2, 3…), going on from where it stopped last time.</li>
+<li><b>Songs already played</b> — <i>Not again until every song has played</i> (remembered, also after a restart; the row shows <i>23 of 100 played</i>), or <i>Any song, chosen afresh each time</i>.</li>
+<li><b>Songs added to the folder later</b> — join in, or play first. <b>When every song has played</b> — start a new round, or pass the folder over (until you <span class="ui">Start its round again</span>).</li>
+<li><b>After the folder’s songs</b> — go on with the queue, play this folder again (it stays on the folder), or stop.</li>
+<li><b>With its subfolders</b> — on or off.</li>
+</ul>
+<div class="tip">With Shuffle on, a folder is one of the entries shuffled; its songs still play together. A folder is saved in playlists too (as one line other players skip).</div>` },
+
 // ---------------------------------------------------------------- YouTube
 { id: 'youtube', group: 'YouTube', title: 'YouTube: stream, download or save',
   summary: 'Play the sound of YouTube videos and playlists, or keep it as MP3.',
@@ -337,6 +407,7 @@ window.HELP_TOPICS = [
 <ol>
 <li><b>Name</b> — for example “Traffic control”.</li>
 <li><b>Songs</b> — they play one after another. Add them by searching the library, choosing a saved playlist, <span class="ui">Add the playing song</span>, <span class="ui">Add files…</span>, <span class="ui">Add a YouTube live channel…</span> (your channels from Settings › YouTube), or a YouTube link (streamed) — a video, or a <b>channel’s live page</b> (<i>youtube.com/@name/live</i>, <i>…/channel/…/live</i>): it plays what the channel streams live at that time, and it need not be live when you add it. The arrows change the order; × takes a song out.</li>
+<li><b>Songs from a folder, in turn</b> — instead of choosing songs, click <span class="ui">Choose folder…</span>. Each time, a number of its songs play (<i>songs</i>, 1 to 20) — or <i>minutes</i> (1 to 600): as many whole songs as fit in that time, none cut off (by name it stops before a song that would go over, so 8 minutes is often 6 or 7; songs longer than the time are left out) — <i>At random</i> or <i>By name</i> (1, 2, 3…). No song plays again until every song in the folder (and its subfolders) has played — with 10 songs and 1 a day, a song comes back after 10 days. Songs you add to the folder join in. A time that is skipped, or missed because the computer was off, uses up no song; <b>▶</b> (try it) plays the next song without counting it. The editor shows the round (<i>23 of 100 played · next: …</i>); <span class="ui">Start the round again</span> lets every song play again.</li>
 <li><b>Times</b> — choose a time and click <span class="ui">Add this time</span>. Add as many times a day as you like. <span class="ui">until</span> (optional) is when the scheduled songs stop — the time shows as <i>06:00 – 07:30</i>. An end at or before the start is the next day (23:00 – 01:00). A YouTube live needs an end for every time (a live stream never ends by itself); a time without one is outlined in amber.</li>
 <li><b>Play on</b> — <i>Every day</i>, <i>Today only</i>, <i>A date</i>, or <i>Selected days</i> (then click the days).</li>
 <li><b>Sound card</b> — the player’s own card (the music fades out for it), or another card (it plays alongside the music, with its own volume).</li>
@@ -347,17 +418,21 @@ window.HELP_TOPICS = [
 
 { id: 'schedule-play', group: 'Scheduler', title: 'What happens at a scheduled time',
   summary: 'The fade, the amber songs in the queue, "Coming up", and what follows.',
-  words: 'amber orange yellow coming up next hour fade interrupted resume afterwards stop alongside other card network usb copied countdown glow until end time late youtube live not live waiting reconnect',
+  words: 'amber orange yellow coming up skip skipped undo today history log record played counted describe description arrow songs list dropdown each song another song swap right-click end now fade keep shuffle turn off after it next hour fade interrupted resume afterwards stop alongside other card network usb copied countdown glow until end time late youtube live not live waiting reconnect',
   see: ['scheduler', 'schedule-make'],
   body: `
 <img src="help/scheduled-queue.webp" alt="Coming up, and a scheduled song playing in amber">
 <span class="cap">“Coming up — next hour” above the queue, and a scheduled song playing (amber).</span>
 <ul>
-<li><b>Coming up</b> — what plays within the next hour is shown above the queue, with the time and a countdown. Click it to open that schedule.</li>
+<li><b>Coming up</b> — what plays within the next hour is shown above the queue, with the time and a countdown. Click it to open that schedule. <span class="ui">Skip</span> on it: <i>Skip this time</i>, <i>Skip today</i> (all its times today), or for a folder schedule <i>Play another song from the folder</i>. A skipped time stays there, crossed out, with <span class="ui">Undo</span> until its time has gone; it uses up no song.</li>
+<li><b>Its songs, one by one</b> — the small <span class="ui">7 songs ▾</span> on a time in Coming up shows the songs it will play (with their lengths when known). <span class="ui">Skip</span> on a song: <i>Skip it at this time</i> (the others play; a folder’s skipped song is not counted, so it comes another time), or for a folder schedule <i>Play another song from the folder in its place</i> (with minutes: as many as fit in its place; by name: still in name order). A skipped song shows crossed out with <span class="ui">Undo</span>.</li>
+<li><b>Right-click a scheduled (amber) song in the queue</b> — for that song: <i>Play this song now</i>, <i>Play it next</i>, <i>Skip this song</i> / <i>Take this song out of the schedule</i>. For this time’s songs: <i>End it now</i>, <i>Fade out and end it</i>, <i>After it:</i> back to the music / the next song in the queue / stop (this time only), <i>Play all its songs</i> (not stopped at its end time), <i>Shuffle the songs still to come</i>, <i>Keep its songs in the queue</i> (they become ordinary songs and stay). For the schedule: <i>Skip it for the rest of today</i>, <i>Open this schedule…</i>, <i>Turn this schedule off</i>.</li>
 <li><b>On the player’s card</b> — at the time the music fades out (fade-out length), and the scheduled songs play, shown in <b>amber</b> right after the playing song. Each leaves the queue when it has played. Then what you chose: back to the interrupted song, the next song, or stop. Music that wasn’t playing is not started afterwards.</li>
 <li><b>On another card</b> — the songs play there, alongside the music; the music keeps playing.</li>
 <li>While a scheduled song plays, the clock button glows. <span class="ui">Next</span> skips to the next scheduled song; <span class="ui">Stop</span> (or Stop in the Scheduler) ends them; choosing another song ends them too.</li>
 <li>Two schedules at the same time: the second one’s songs follow the first.</li>
+<li><b>What a schedule does</b> — in the Scheduler, the small <span class="ui">▸</span> on a schedule (or a click on its row) shows in plain words when it plays, which songs or which folder (how many, in what order, how far the round is, the next songs), how it plays and what follows, and its last times. Nothing can be changed there; only <span class="ui">✎</span> opens it to edit.</li>
+<li><b>History (the schedule log)</b> — Scheduler › <span class="ui">History</span>: when each schedule started (▶), each song played with its times (♪), each song skipped or not reached and why (⤼), how it ended and what followed (■), and the changes made in Coming up (·). <i>Find</i> keeps what matches (a schedule’s name, a song, a date). <span class="ui">Open the log file</span> opens it as a text file (one per month, kept two years). A song counts as played when it played to the end or more than half of it; a folder’s song that was skipped or didn’t get its turn is not counted as played, so it comes another time.</li>
 <li><b>Until</b> — at the end time the scheduled songs stop (“Schedule … ended at 07:30”), then what you chose. With an end time, a schedule missed at its start (the app was closed or busy) still starts late, any time before its end. “Coming up” and the list show <i>06:00–07:30</i>. <span class="ui">▶</span> (try it) plays until the end of the time it is in, or as long as its first time lasts.</li>
 <li><b>YouTube live</b> — at the start time the player asks YouTube what the channel streams live now and plays that. Not live yet: it says so and tries again every 30 seconds until the end time, while the music goes on. If the stream drops before the end it reconnects by itself (also to the channel’s next broadcast). <span class="ui">Stop</span> in the Scheduler also ends the waiting.</li>
 </ul>
@@ -384,7 +459,7 @@ window.HELP_TOPICS = [
 <span class="cap">The buttons at the bottom switch between the player, the queue, the library, playlists and more. Here the library: search, folders, favourites, recent and most played.</span>
 <ul>
 <li><b>Customize</b> (⚙ on the phone) — which parts and buttons show (<i>Simple</i> or <i>Everything</i>), the layout (player at the bottom or on top; on a tablet on the right or the left), icons only or names, dark or light, text size.</li>
-<li>The <b>remote key</b> keeps others out. <span class="ui">Type my own key</span> lets you type your own (4–20 letters or numbers); <span class="ui">New random key</span> makes one. Old links stop working — scan the new QR code.</li>
+<li>The <b>remote key</b> keeps others out. <span class="ui">Type my own key</span> lets you type your own (8–40 letters or numbers); <span class="ui">New random key</span> makes one. Old links stop working — scan the new QR code. A phone that tries too many wrong keys has to wait a few minutes before it can try again.</li>
 <li>The phone remembers the key, so the page also opens later without it.</li>
 <li>The top of the phone shows the <b>player’s name</b> (Settings › Display › <span class="ui">Player name</span>; empty: the computer’s name), so with several players on one network you can see which one this phone controls. On a narrow phone only the name shows there.</li>
 </ul>
@@ -429,7 +504,7 @@ window.HELP_TOPICS = [
 <ul>
 <li><b>Theme</b> — Midnight, Studio, Serene (light) or Serene Dark: in Settings › Theme or the picker in the top bar.</li>
 <li><b>Interface size</b> (Settings › Display) — makes everything bigger or smaller (<kbd>Ctrl</kbd> + plus / minus, <kbd>Ctrl</kbd>+<kbd>0</kbd> for automatic). <b>Text size</b> changes only the text (<kbd>Ctrl</kbd>+<kbd>Shift</kbd> + plus / minus).</li>
-<li><b>Player name</b> (Settings › Display) — a name for this player, up to 40 letters, for example <i>Hall PC</i>. It shows as a small pill beside “BK Audio Player” in the top bar, in the window title and on the phone remote — handy when several players run on one network. Type it and click <span class="ui">Save</span> (or press <kbd>Enter</kbd>); empty means the computer’s own name.</li>
+<li><b>Player name</b> (Settings › Display) — a name for this player, up to 40 letters, for example <i>Hall PC</i>. It shows as a small pill on the left of the top bar (the playing song is in the middle), it is the window’s title (only the name, never the song — so other programs can find this player’s window by it) and it shows on the phone remote — handy when several players run on one network. Type it and click <span class="ui">Save</span> (or press <kbd>Enter</kbd>); empty means the computer’s own name.</li>
 <li><b>Show / hide</b> — untick the parts and buttons you don’t use; <span class="ui">Show everything</span> brings them all back.</li>
 <li>Hide the whole library panel with the button in the top bar or <kbd>Ctrl</kbd>+<kbd>B</kbd>. Fold away <span class="ui">Library Folders</span> or the song list with their arrows. Drag the dividers to change the sizes (double-click a divider to reset it).</li>
 </ul>

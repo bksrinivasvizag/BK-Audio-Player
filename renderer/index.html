@@ -11,7 +11,8 @@
 <div id="app" class="theme-midnight">
 
   <header class="toolbar">
-    <div class="brand" id="tbBrand"><i data-icon="note" id="tbIcon"></i><span id="tbNow" class="tb-now">BK Audio Player</span><span id="tbName" class="tb-name" title="This player’s name — change it in Settings" hidden></span></div>
+    <div class="brand" id="tbBrand"><i data-icon="note" id="tbIcon"></i><span id="tbName" class="tb-name" title="This player’s name (also the window’s title) — change it in Settings" hidden></span><span id="tbNow" class="tb-now">BK Audio Player</span></div>
+    <span class="tb-clock-box" id="tbClockBox"><span id="tbClock" class="tb-clock" title="The time now">00:00:00</span><button id="clockSync" class="icon-btn small tb-sync" title="Check the clock with internet time (and set it right if it is off)"><i data-icon="refresh"></i></button></span>
     <button id="updateBtn" class="update-pill" hidden></button>
     <label class="theme-pick" title="Change the look of the player">
       <span>Theme</span>
@@ -85,6 +86,7 @@
             <button id="undoQueueBtn" class="text-btn" title="Undo the last bulk queue removal (Ctrl+Z)" hidden>Undo</button>
             <button id="ytBtn" class="icon-btn yt-btn" title="Add from YouTube — stream or download the sound (Ctrl+V or drag a link also opens it)"><i data-icon="yt"></i></button>
             <button id="schedBtn" class="icon-btn sched-btn" title="Scheduler — play songs at set times"><i data-icon="clock"></i></button>
+            <button id="tlBtn" class="icon-btn tl-btn" title="Timeline — what plays when: the song now, the queue after it and the schedules"><i data-icon="timeline"></i></button>
             <span class="q-tools">
               <button id="savePlBtn" class="icon-btn" title="Save queue as playlist"><i data-icon="save"></i></button>
               <button id="loadPlBtn" class="icon-btn" title="Playlists"><i data-icon="list"></i></button>
@@ -121,6 +123,8 @@
           <input type="range" id="seek" class="range" min="0" max="1000" value="0" step="1">
           <span id="durTime" class="time time-toggle" title="Click to change how times are shown">0:00</span>
         </div>
+        <!-- the next hour: songs, folders and schedules (click: the Timeline window) -->
+        <div class="tl-bar" id="tlBar" title="The next hour — click for the Timeline"></div>
 
         <div class="gap-note" id="gapNote" hidden></div>
         <div class="btn-row">
@@ -137,6 +141,7 @@
             <button id="stopBtn" class="icon-btn" title="Stop"><i data-icon="stop"></i></button>
             <button id="playBtn" class="play" title="Play / Pause (Space)"><i data-icon="play"></i></button>
             <button id="fadeBtn" class="icon-btn" title="Fade out and stop"><i data-icon="fade"></i></button>
+            <button id="fadeLenBtn" class="fade-len def" title="How long the fade-out takes — click to choose (the default, from Settings, is in yellow)">3s</button>
             <button id="nextBtn" class="icon-btn" title="Next (Ctrl/⌘ + →)"><i data-icon="next"></i></button>
           </div>
           <div class="group vol-g">
@@ -203,6 +208,21 @@
         </div>
       </div>
     </section>
+
+    <!-- the Timeline panel on the right: the small arrow on its divider folds it away / opens it -->
+    <div class="splitter v tl-splitter" id="tlSplitter" title="Drag to resize">
+      <button class="split-arrow tl-arrow" id="tlArrow" title="Hide the Timeline panel"><i data-icon="chev"></i></button>
+    </div>
+    <section class="box tl-side" id="tlSide">
+      <div class="tl-window tl-docked">
+        <div class="tl-head"><div class="tl-now" id="tlsNow"></div><div class="tl-cur" id="tlsCur"></div></div>
+        <div class="tl-notes" id="tlsNotes" hidden></div>
+        <div class="tl-list" id="tlsList"></div>
+        <div class="tl-foot"><button id="tlsWin" title="Open the Timeline in a window of its own"><i data-icon="reveal"></i><span>Window</span></button><span class="spacer"></span><button id="tlsSched"><i data-icon="clock"></i><span>Scheduler</span></button></div>
+      </div>
+    </section>
+    <!-- shown only while the Timeline panel is folded away -->
+    <button class="lib-tab tl-tab" id="tlTab" title="Show the Timeline panel"><i data-icon="chev"></i><span>Timeline</span></button>
   </main>
 
   <!-- Settings -->
@@ -232,7 +252,7 @@
 
         <h4>Display</h4>
         <div class="set-row player-name-row">Player name
-          <input id="playerNameIn" type="text" maxlength="40" spellcheck="false" autocomplete="off" title="This player’s own name — in the top bar, the window title and on the phone remote">
+          <input id="playerNameIn" type="text" maxlength="40" spellcheck="false" autocomplete="off" title="This player’s own name — in the top bar, as the window’s title and on the phone remote">
           <button id="playerNameSave">Save</button>
         </div>
         <div class="set-note player-name-note" id="playerNameNote"></div>
@@ -261,6 +281,7 @@
           <label><input type="checkbox" id="pLeft"> Library panel (left side)</label>
           <label><input type="checkbox" id="pFolders"> Library folders section</label>
           <label><input type="checkbox" id="pResults"> Song list / search results</label>
+          <label title="The Timeline in the main window: what plays when (a narrow window has no room for it)"><input type="checkbox" id="pTimeline"> Timeline panel (right side)</label>
         </div>
         <div id="showChecks" class="show-checks"></div>
         <div class="set-row"><button id="showAllBtn" class="link-btn">Show everything</button></div>
@@ -287,8 +308,10 @@
           </select>
         </label>
         <label class="set-row">Fade-out length
-          <select id="fadeLen"><option value="2">2 s</option><option value="3">3 s</option><option value="5">5 s</option><option value="8">8 s</option></select>
+          <select id="fadeLen"><option value="1">1 s</option><option value="2">2 s</option><option value="3">3 s</option><option value="5">5 s</option><option value="8">8 s</option><option value="10">10 s</option><option value="15">15 s</option><option value="20">20 s</option><option value="30">30 s</option></select>
         </label>
+        <div class="set-row inline long-cut"><label class="check"><input type="checkbox" id="longCutOn"> Long songs: play only the first</label><input type="number" id="longCutPlay" class="fo-num" min="1" max="600" step="1" value="3"><span>min, when a song is longer than</span><input type="number" id="longCutOver" class="fo-num" min="1" max="600" step="1" value="10"><span>min</span></div>
+        <div class="set-note" id="longCutNote"></div>
         <label class="set-row check"><input type="checkbox" id="resumeLong" checked> Remember where I stopped in long tracks (10 min or more)</label>
         <label class="set-row check"><input type="checkbox" id="resumeOnStart"> When BK Audio Player opens, carry on playing if it was playing when it was closed</label>
         <label class="set-row check"><input type="checkbox" id="startLogin"> <span id="startLoginLabel">Open BK Audio Player when I log in</span></label>
@@ -296,6 +319,10 @@
         <div class="set-note" id="shellMenuNote">Right-click a folder → “Add to BK Audio Player library”, or an audio or video file → “Add to BK Audio Player queue”, “Add to BK Audio Player playlist” (your saved playlists, or a new one) or “Play in BK Audio Player”. On Windows 11 these are under “Show more options” (or Shift + right-click).</div>
         <label class="set-row check"><input type="checkbox" id="globalKeys"> Global shortcuts (work while the app is in the background): <span class="mod">Ctrl</span> + <span class="alt">Alt</span> + <span class="shift">Shift</span> + Space / ← / → / ↑ / ↓</label>
         <div class="set-note warn" id="globalKeysNote" hidden></div>
+
+        <h4>Folders in the queue</h4>
+        <div class="set-note fo-intro">A folder can be one entry in the queue (or in a playlist): when its turn comes, some of its songs play, then the queue goes on. Add one with right-click on a library folder › “Add to queue as a folder”, or the queue’s ⋯ menu › “Add a folder”. These options are for every folder without options of its own — right-click a folder in the queue › “Folder options…” to give it its own.</div>
+        <div class="fo-form" id="foDefForm"></div>
 
         <h4>Extra features</h4>
         <label class="set-row check"><input type="checkbox" id="stopEachSet"> Stop after each song (cue mode — press Play for the next one)</label>
@@ -370,9 +397,9 @@
         <label class="set-row check"><input type="checkbox" id="remoteLan"> Allow phones and tablets on the same Wi-Fi</label>
         <div id="remoteInfo" class="remote-info" hidden>
           <div class="set-row rq-key-row" id="remoteKeyView">Remote key: <b id="remoteKey" class="rkey"></b>
-            <span class="rq-key-btns"><button id="remoteKeyEdit" title="Type a key of your own (4 to 20 letters or numbers)">Type my own key</button><button id="remoteNewKey" title="Make a random key">New random key</button></span></div>
+            <span class="rq-key-btns"><button id="remoteKeyEdit" title="Type a key of your own (8 to 40 letters or numbers)">Type my own key</button><button id="remoteNewKey" title="Make a random key">New random key</button></span></div>
           <div class="set-row rq-key-row" id="remoteKeyEditRow" hidden>Remote key:
-            <input id="remoteKeyInput" class="rq-key" maxlength="20" spellcheck="false" autocomplete="off">
+            <input id="remoteKeyInput" class="rq-key" maxlength="40" spellcheck="false" autocomplete="off">
             <button id="remoteKeySave" class="primary">Save</button> <button id="remoteKeyCancel">Cancel</button></div>
           <div class="set-note rq-key-note" id="remoteKeyNote" hidden></div>
           <div id="remoteLinks"></div>
@@ -536,6 +563,61 @@
   </div>
 
   <!-- Scheduler: songs that play at set times (every day, a date, selected days), on the player's card or another -->
+  <!-- a folder in the queue: how its songs play when its turn comes -->
+  <div class="modal" id="folderModal" hidden>
+    <div class="dialog fo-dialog">
+      <div class="dlg-hdr" title="Drag to move"><span id="foTitle">Folder options</span><button class="icon-btn" data-close title="Close"><i data-icon="x"></i></button></div>
+      <div class="dlg-body">
+        <div class="sub fo-path" id="foPath"></div>
+        <label class="set-row check"><input type="checkbox" id="foUseDef"> Use the default options (Settings › Folders in the queue)</label>
+        <div class="fo-form" id="foForm"></div>
+        <div class="set-row inline fo-round" id="foRoundRow" hidden><span class="sub" id="foRound"></span><button id="foNewRound" title="Every song of the folder can play again">Start the round again</button></div>
+        <div class="yt-actions"><button id="foCancel">Cancel</button><button id="foSave" class="primary">Save</button></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- right-click a song › Play only part of it… / Wait after this song… -->
+  <div class="modal" id="timingModal" hidden>
+    <div class="dialog fo-dialog tm-dialog">
+      <div class="dlg-hdr" title="Drag to move"><span id="tmTitle">Song timing</span><button class="icon-btn" data-close title="Close"><i data-icon="x"></i></button></div>
+      <div class="dlg-body">
+        <div class="sub fo-path" id="tmWhat"></div>
+        <div id="tmCutBox">
+          <div class="tm-h" id="tmCutH">How much of it plays</div>
+          <span class="seg se-seg" id="tmPfKind" hidden><button type="button" data-v="for">For a length of time</button><button type="button" data-v="until">Until a time of day</button></span>
+          <div class="tm-line" id="tmUntilLine" hidden><span>Play until</span><input type="time" id="tmUntil" class="at-time" step="60"><span class="sub" id="tmUntilIn"></span></div>
+          <div class="tm-line" id="tmForLine"><span id="tmCutLbl">The first</span><input type="number" class="fo-num tm-n" id="tmCutM" min="0" max="600" step="1" title="Minutes"><span class="sub">min</span><input type="number" class="fo-num tm-n" id="tmCutS" min="0" max="59" step="1" title="Seconds"><span class="sub">sec</span></div>
+          <div class="set-note" id="tmCutNote"></div>
+          <div class="tm-h" id="tmAfterH">After it</div>
+          <span class="seg se-seg" id="tmAfter"><button type="button" data-v="next">Continue the queue</button><button type="button" data-v="stop">Stop</button><button type="button" data-v="wait">Wait, then continue</button></span>
+          <div class="set-note" id="tmAfterNote"></div>
+        </div>
+        <div id="tmWaitBox">
+          <div class="tm-h" id="tmWaitH">How long to wait after it</div>
+          <div class="tm-line"><span>Wait</span><input type="number" class="fo-num tm-n" id="tmWaitM" min="0" max="600" step="1" title="Minutes"><span class="sub">min</span><input type="number" class="fo-num tm-n" id="tmWaitS" min="0" max="59" step="1" title="Seconds"><span class="sub">sec, then the next song plays</span></div>
+          <div class="set-note" id="tmWaitNote"></div>
+        </div>
+        <div class="set-note" id="tmOnly">Only this song in the queue — kept when the queue is saved as a playlist.</div>
+        <div class="yt-actions"><button id="tmCancel">Cancel</button><button id="tmSave" class="primary">Save</button></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- right-click › Play at a specific time… -->
+  <div class="modal" id="atModal" hidden>
+    <div class="dialog fo-dialog tm-dialog">
+      <div class="dlg-hdr" title="Drag to move"><span id="atTitle">Play at a specific time</span><button class="icon-btn" data-close title="Close"><i data-icon="x"></i></button></div>
+      <div class="dlg-body">
+        <div class="tm-h">Play it at</div>
+        <div class="tm-line"><input type="time" id="atTime" class="at-time" step="60"></div>
+        <div class="tm-quick" id="atQuick"><button type="button" data-in="5">in 5 min</button><button type="button" data-in="10">in 10 min</button><button type="button" data-in="15">in 15 min</button><button type="button" data-in="30">in 30 min</button><button type="button" data-in="60">in 1 hour</button></div>
+        <div class="set-note" id="atNote"></div>
+        <div class="yt-actions"><button id="atRemove" hidden>Cancel the set time</button><span style="flex:1"></span><button id="atCancel">Cancel</button><button id="atSave" class="primary">Save</button></div>
+      </div>
+    </div>
+  </div>
+
   <div class="modal" id="schedModal" hidden>
     <div class="dialog sched-dialog">
       <div class="dlg-hdr" title="Drag to move"><span id="schedTitle">Scheduler</span>
@@ -548,13 +630,40 @@
           <div class="sched-list" id="schedList"></div>
           <div class="sched-foot">
             <button id="schedAddBtn" class="primary"><i data-icon="plus"></i><span>Add schedule</span></button>
+            <button id="schedLogBtn" title="What each schedule played, when, and what was skipped (the schedule log)"><i data-icon="list"></i><span>History</span></button>
             <span class="spacer"></span><span class="sub" id="schedClock"></span>
           </div>
+        </div>
+        <!-- the schedule log -->
+        <div id="schedLogView" hidden>
+          <div class="sched-log-bar">
+            <button id="schedLogBack"><i data-icon="chev"></i><span>Schedules</span></button>
+            <span class="seg se-seg" id="logKind"><button type="button" data-k="sched" class="on" title="What each schedule played, and what was skipped">Schedules</button><button type="button" data-k="play" title="Every song the player played — from the queue, folders and schedules — and how it ended">Everything played</button></span>
+            <input id="schedLogFind" type="search" placeholder="Find (a schedule’s name, a song, a date…)" autocomplete="off" spellcheck="false">
+            <button id="schedLogRefresh" class="icon-btn" title="Read it again"><i data-icon="refresh"></i></button>
+          </div>
+          <div class="set-note sched-log-note" id="schedLogNotePlay" hidden>♪ a song played: from–to, how long, and how it ended (to the end, ✂ faded out, another song started, stopped) · ⤼ not played · 📁 a folder’s turn · ⌛ a wait · ⏰ a set time · ■ the music stopped. The time in front is when it was written (when the song ended).</div>
+          <div class="set-note sched-log-note" id="schedLogNoteSched">▶ a schedule started · ♪ a song played (from–to) · ⤼ skipped / not played (and why) · ■ how it ended · · Coming up changes. A song of a folder that didn’t play is not counted, so it comes another time.</div>
+          <pre class="sched-log" id="schedLogText"></pre>
+          <div class="sched-foot"><button id="schedLogFile"><i data-icon="reveal"></i><span>Open the log file</span></button><button id="schedLogFolder"><i data-icon="folderOpen"></i><span>Open its folder</span></button><span class="spacer"></span><span class="sub" id="schedLogInfo"></span></div>
         </div>
         <!-- one schedule -->
         <div id="schedEditView" hidden>
           <label class="set-row">Name <input id="seName" type="text" maxlength="80" placeholder="For example: Traffic control" autocomplete="off"></label>
-          <h4>Songs <span class="sub">— they play one after another</span></h4>
+          <h4>Songs</h4>
+          <span class="seg se-seg" id="seSource"><button data-s="songs">Songs I choose</button><button data-s="folder">Songs from a folder, in turn</button></span>
+          <div id="seFolderBox" hidden>
+            <div class="set-row inline se-folder-row"><span class="se-folder-path" id="seFolderPath"></span><button id="seFolderPick"><i data-icon="folder"></i> Choose folder…</button></div>
+            <div class="se-rot-opts">
+              <label class="se-per">Each time <input id="sePerRun" type="number" min="1" max="20" step="1" value="1" title="How many songs (1 to 20), or how many minutes of songs (1 to 600), play each time"></label>
+              <span class="seg se-seg" id="seLimit"><button data-l="count" title="This many songs each time">songs</button><button data-l="time" title="As many whole songs as fit in this many minutes — none is cut off">minutes</button></span>
+              <span class="seg se-seg" id="seOrder"><button data-o="random">At random</button><button data-o="name">By name (1, 2, 3…)</button></span>
+            </div>
+            <div class="set-note" id="seRotNote"></div>
+            <div class="set-row inline se-rot-row" id="seRotRow" hidden><span class="sub" id="seRotInfo"></span><button id="seNewRound" title="Every song of the folder can play again, from the start">Start the round again</button></div>
+          </div>
+          <div id="seSongsBox">
+          <div class="sub se-songs-head">They play one after another</div>
           <div class="se-songs" id="seSongs"></div>
           <div class="search se-search"><i data-icon="search"></i><input id="seSearch" type="search" placeholder="Search the library to add songs…" autocomplete="off" spellcheck="false"></div>
           <div class="se-results" id="seResults" hidden></div>
@@ -566,6 +675,7 @@
           </div>
           <div class="set-row inline"><input id="seYt" type="text" placeholder="Or paste a YouTube link — a video, or a channel’s live page (…/live)" spellcheck="false" autocomplete="off"><button id="seYtAdd">Add</button></div>
           <div class="set-note se-copy-note">Songs on a network drive (NAS) or a USB drive are copied to this computer when you save, so they play even when the NAS is off or the pendrive is out.</div>
+          </div>
           <h4>Times</h4>
           <div class="se-times" id="seTimes"></div>
           <div class="set-row inline se-time-row"><input id="seTime" type="time" value="07:00" step="60"><label class="se-until">until <input id="seUntil" type="time" step="60" title="Optional: the scheduled songs stop at this time — needed for a YouTube live"></label><button id="seTimeAdd">Add this time</button></div>

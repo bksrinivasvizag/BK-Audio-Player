@@ -7332,6 +7332,9 @@ async function recListen(sourceId = recCfg.source) {
     if (actx.state !== 'running') actx.resume().catch(() => {});
     tap = actx.createMediaStreamDestination(); aVol.connect(tap); stream = tap.stream;
   } else {
+    // (without the system's permission a Mac gives silence, not an error: asked for first, and said when refused)
+    const mic = await api.rec.mic().catch(() => 'granted');
+    if (mic !== 'granted') throw Object.assign(new Error('no permission to use a sound input'), { name: 'NotAllowedError' });
     stream = await navigator.mediaDevices.getUserMedia({ video: false, audio: {
       ...(sourceId && sourceId !== 'default' ? { deviceId: { exact: sourceId } } : {}),
       echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } } });   // (the sound as it is: nothing "improved")

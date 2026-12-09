@@ -35,7 +35,7 @@ contextBridge.exposeInMainWorld('api', {
   silenceOf: (p) => ipcRenderer.invoke('silence:get', p),
   // the Recorder: the window sends the sound, the main process writes the file
   rec: { info: () => ipcRenderer.invoke('rec:info'), start: (o) => ipcRenderer.invoke('rec:start', o), data: (buf) => ipcRenderer.send('rec:data', buf),
-    stop: () => ipcRenderer.invoke('rec:stop'), choose: () => ipcRenderer.invoke('rec:choose'), open: () => ipcRenderer.invoke('rec:open') },
+    stop: () => ipcRenderer.invoke('rec:stop'), choose: () => ipcRenderer.invoke('rec:choose'), open: () => ipcRenderer.invoke('rec:open'), mic: () => ipcRenderer.invoke('rec:mic') },
   onRecEnded: (fn) => ipcRenderer.on('rec:ended', (_e, info) => fn(info)),
   playlists: {
     list: () => ipcRenderer.invoke('playlists:list'),

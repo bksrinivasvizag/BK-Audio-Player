@@ -1,5 +1,5 @@
 // BK Audio Player — Electron main process (Windows + macOS)
-const { app, BrowserWindow, ipcMain, dialog, shell, session, globalShortcut, screen, Menu, clipboard, powerSaveBlocker } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, session, globalShortcut, screen, Menu, clipboard, powerSaveBlocker, systemPreferences } = require('electron');
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
@@ -911,8 +911,17 @@ Closing BK Audio Player stops the recording. What has been recorded is saved.`,
     return true;
   } finally { recAsking = false; }
 }
+// may a sound input be used? macOS asks the user the first time (and gives silence, not an error, to an app that
+// was never allowed); Windows has a switch for all desktop apps
+ipcMain.handle('rec:mic', async () => {
+  try {
+    const st = systemPreferences.getMediaAccessStatus('microphone');
+    if (process.platform === 'darwin' && st === 'not-determined') return (await systemPreferences.askForMediaAccess('microphone')) ? 'granted' : 'denied';
+    return st === 'denied' || st === 'restricted' ? 'denied' : 'granted';
+  } catch { return 'granted'; }
+});
 ipcMain.handle('rec:info', () => ({ folder: recDir(), ...recorder.state() }));
-ipcMain.handle('rec:start', (_e, o) => recorder.start({ ...(o || {}), dir: recDir() }));
+ipcMain.handle('rec:start', (_e, o) => { recQuitOk = false; return recorder.start({ ...(o || {}), dir: recDir() }); });      // (a Mac keeps running when its window is closed: every recording is asked about anew)
 ipcMain.on('rec:data', (_e, buf) => { try { recorder.write(Buffer.from(buf)); } catch {} });
 ipcMain.handle('rec:stop', () => recorder.stop());
 ipcMain.handle('rec:choose', async (e) => {

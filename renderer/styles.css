@@ -97,8 +97,9 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .box {
   display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
   background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
-  backdrop-filter: blur(14px);
 }
+/* the blur behind a panel: only the themes whose panels are see-through (elsewhere it cost drawing time for nothing) */
+.theme-serene .box, .theme-serene-dark .box { backdrop-filter: blur(14px); }
 .box.left { flex: 0 0 38%; }
 .box.right { flex: 1 1 0; }
 .pane { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
@@ -1178,5 +1179,107 @@ body.cue-off [data-act="cue"], body.cue-off #cueRow, body.cue-off .cue-only,   /
 /* the playing row: its time and tags readable on every theme (Serene themes: a solid row with white text) */
 .row.q.cur .qtime { color: var(--cur-text); }
 .theme-serene .row.q.cur .qtag, .theme-serene-dark .row.q.cur .qtag,
-.theme-serene .row.q.cur .qat, .theme-serene-dark .row.q.cur .qat { color: #fff; background: rgba(255, 255, 255, .22); border-color: rgba(255, 255, 255, .5); }
-.theme-serene .row.q.cur .qtime.set, .theme-serene-dark .row.q.cur .qtime.set { color: #fff !important; background: rgba(255, 255, 255, .22); box-shadow: 0 0 0 1px rgba(255, 255, 255, .6); }
+.theme-serene .row.q.cur .qat, .theme-serene-dark .row.q.cur .qat { color: #fff; background: rgba(10, 16, 60, .38); border-color: rgba(255, 255, 255, .55); }
+.theme-serene .row.q.cur .qtime.set, .theme-serene-dark .row.q.cur .qtime.set { color: #fff !important; background: rgba(10, 16, 60, .38); box-shadow: 0 0 0 1px rgba(255, 255, 255, .6); }
+
+/* ---- readability and reach (the screen check) ---- */
+/* Midnight: white on the light purple was hard to read — the filled buttons and chosen tabs are a deeper purple */
+.theme-midnight .dlg-body button.primary:not(.icon-btn):not([data-theme]),
+.theme-midnight .dlg-body .yt-seg button.on,
+.theme-midnight .dlg-body .se-seg button.on,
+.theme-midnight .dlg-body .se-days button.on { background: #6d4df2 !important; border-color: #6d4df2 !important; color: #fff !important; }
+/* every scrolling part has the player's own slim scrollbar (Coming up and the Timeline had Windows' bright ones) */
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-thumb { background: var(--track, rgba(128, 128, 128, .5)); border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
+*::-webkit-scrollbar-track, *::-webkit-scrollbar-corner { background: transparent; }
+/* small buttons: easier to hit — a click a few pixels beside them still counts (their size on screen stays) */
+.mode-btn, .qat .qat-x { position: relative; }
+.ctrl.fit-s .btn-row .mode-btn::after, .ctrl.fit-xs .btn-row .mode-btn::after { content: ""; position: absolute; inset: -3px; }
+.qat .qat-x::after { content: ""; position: absolute; inset: -5px; }
+.tl-foot button { padding: 5px 8px; border-radius: 6px; }
+.tl-foot button:hover { background: var(--hover); }
+/* the Timeline panel's heading: a long song name takes two lines at most (it pushed the list down) */
+#tlsCur { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* keyboard: what has the focus is always marked */
+#app button:focus-visible, #app select:focus-visible, #app input[type="range"]:focus-visible, #app input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Serene dark: the same for its filled buttons (white on the light blue was hard to read) */
+.theme-serene-dark .dlg-body button.primary:not(.icon-btn):not([data-theme]),
+.theme-serene-dark .dlg-body .yt-seg button.on,
+.theme-serene-dark .dlg-body .se-seg button.on,
+.theme-serene-dark .dlg-body .se-days button.on,
+.theme-serene-dark .dlg-body .tm-quick button.on:not(.icon-btn) { background: #4c62e6 !important; border-color: #4c62e6 !important; color: #fff !important; }
+
+/* ---- the options added with the operator lock: PIN boxes, the lock's button, the announcement button ---- */
+#lockBtn[hidden], #annBtn[hidden], #lockOff[hidden], .play-export[hidden], .awake-hours[hidden], #awakeScreenRow[hidden] { display: none !important; }
+#lockBtn { color: #f5c400; }
+#lockBtn.lock-open { color: var(--muted); }
+.pin-in { width: 120px; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--input); color: var(--text); outline: none; font: inherit; letter-spacing: 3px; text-align: center; }
+.pin-in:focus { border-color: var(--accent); }
+.pin-dialog .pin-in { width: 170px; font-size: calc(18px * var(--fs)); }
+.pin-dialog { width: min(400px, 92vw); }
+.lock-row, .ab-row, .ann-row, .awake-hours { gap: 8px; align-items: center; }
+.awake-hours input[type="time"] { padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--input); color: var(--text); font: inherit; }
+/* announcement on: the button is lit (the music is lowered) */
+#annBtn.on { color: #ff8a3d !important; background: rgba(255, 138, 61, .2); box-shadow: 0 0 0 1px rgba(255, 138, 61, .55); }
+.theme-serene #annBtn.on { color: #b54a00 !important; }
+.play-export { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; }
+.play-export select { padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--input); color: var(--text); font: inherit; }
+
+/* ---- the Recorder: its button in the top bar, and its window ---- */
+.rec-btn { color: #ff5b5b; }
+.rec-btn.rec-on { width: auto; padding: 0 10px 0 8px; gap: 6px; border-radius: 999px; background: rgba(229, 57, 53, .18); box-shadow: 0 0 0 1px rgba(229, 57, 53, .6); color: #ff6b6b; font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: calc(12px * var(--fs)); font-weight: 600; }
+.rec-btn.rec-on i { animation: recBlink 1.2s steps(2, start) infinite; }
+.rec-btn.rec-paused i { animation: none; opacity: .45; }
+.theme-serene .rec-btn, .theme-serene .rec-btn.rec-on { color: #c62828; }
+#recBtnTime[hidden] { display: none; }
+#app.hide-recBtn #recBtn:not(.rec-on) { display: none; }
+@keyframes recBlink { to { opacity: .25; } }
+.rec-window { display: flex; flex-direction: column; min-height: 100vh; padding: 14px 16px; gap: 10px; box-sizing: border-box; background: var(--bg); color: var(--text); font-size: calc(13px * var(--fs)); }
+.rec-top { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.rec-time { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: calc(34px * var(--fs)); font-weight: 600; letter-spacing: 1px; }
+.rec-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--track); flex: none; }
+.rec-dot.on { background: #e53935; animation: recBlink 1.2s steps(2, start) infinite; }
+.rec-dot.paused { background: #f5a623; }
+.rec-status { text-align: center; color: var(--muted); min-height: 1.4em; overflow-wrap: anywhere; }
+.rec-status.warn { color: #ff6b6b; }
+.theme-serene .rec-status.warn { color: #c62828; }
+.rec-meters { display: grid; gap: 6px; }
+.rec-m { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.rec-m > span { width: 10px; }
+.rec-bar { position: relative; flex: 1; height: 10px; border-radius: 5px; background: var(--track); overflow: hidden; }
+.rec-bar i { display: block; height: 100%; width: 0; background: #37b36b; border-radius: 5px; }
+.rec-bar i.hot { background: #e0a100; }
+.rec-bar i.clip { background: #e53935; }
+.rec-bar b { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); opacity: 0; }
+.rec-btns { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin: 2px 0 4px; }
+.rec-window button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--hover); color: var(--text); font: inherit; cursor: pointer; }
+.rec-window button:hover:not(:disabled) { filter: brightness(1.12); }
+.rec-window button:disabled { opacity: .45; cursor: default; }
+.rec-window button svg { width: 15px; height: 15px; }
+.rec-window button.rec-go { background: #d32f2f; border-color: #d32f2f; color: #fff; font-weight: 600; padding: 9px 18px; }
+.rec-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: 8px; }
+.rec-row > span { color: var(--muted); }
+.rec-row[hidden] { display: none; }
+.rec-window select, .rec-window input[type="text"] { min-width: 0; width: 100%; box-sizing: border-box; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--border); background: var(--input); color: var(--text); font: inherit; outline: none; }
+.rec-window select:focus, .rec-window input[type="text"]:focus { border-color: var(--accent); }
+.rec-window select:disabled, .rec-window input:disabled { opacity: .55; }
+.rec-check { display: flex; align-items: flex-start; gap: 8px; }
+.rec-note { color: var(--muted); font-size: calc(12px * var(--fs)); line-height: 1.45; }
+.rec-folder { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--hover); }
+.rec-folder .t { flex: 1; min-width: 0; }
+.rec-folder .sub { color: var(--muted); font-size: calc(12px * var(--fs)); overflow-wrap: anywhere; }
+.rec-last { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(55, 179, 107, .5); background: rgba(55, 179, 107, .12); overflow-wrap: anywhere; }
+.rec-last[hidden] { display: none; }
+.rec-last span { flex: 1; min-width: 0; }
+
+/* the Recorder's window: the recording volume and the line that says what is recorded */
+.rec-vol { display: flex; align-items: center; gap: 10px; }
+.rec-vol > span { color: var(--muted); white-space: nowrap; }
+.rec-vol input[type="range"] { flex: 1; min-width: 0; }
+.rec-vol b { min-width: 44px; text-align: right; font-weight: 600; }
+.rec-sum { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--hover); }
+.rec-sum .t { flex: 1; min-width: 0; color: var(--muted); font-size: calc(12px * var(--fs)); line-height: 1.5; overflow-wrap: anywhere; }
+.rec-sum .t b { color: var(--text); }
+.rec-name-row input[type="text"] { max-width: 260px; }
+#recKbpsSetRow[hidden] { display: none; }
+.rec-vol .range::-webkit-slider-thumb { opacity: 1; }

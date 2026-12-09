@@ -33,13 +33,13 @@ async function download() {
   await fsp.mkdir(toolDir(), { recursive: true });
   notify({ kind: 'tool', pct: 0 });
   // the checksum list must come first: without it (GitHub busy, an error page) nothing is downloaded or run
-  const sumsRes = await net.fetch(RELEASES + 'SHA2-256SUMS');
+  const sumsRes = await net.fetch(RELEASES + 'SHA2-256SUMS', { signal: AbortSignal.timeout(60000) });
   if (!sumsRes.ok) throw new Error(`could not get the checksum list (${sumsRes.status})`);
   const sums = await sumsRes.text();
   const line = sums.split(/\r?\n/).find(l => l.trim().split(/\s+/).pop() === ASSET);
   const want = line && line.trim().split(/\s+/)[0].toLowerCase();
   if (!want || !/^[0-9a-f]{64}$/.test(want)) throw new Error('the checksum list has no entry for ' + ASSET);
-  const res = await net.fetch(RELEASES + ASSET);
+  const res = await net.fetch(RELEASES + ASSET, { signal: AbortSignal.timeout(15 * 60000) });
   if (!res.ok) throw new Error(`download failed (${res.status})`);
   const total = +res.headers.get('content-length') || 0;
   const reader = res.body.getReader();
@@ -73,22 +73,40 @@ function commonArgs() {
     '--ffmpeg-location', media.ffmpegPath()];
 }
 // runs yt-dlp; onLine gets every line it prints; resolves {code, out, err}
-function runTool(args, { onLine, timeout = 120000 } = {}) {
+// the tool and what it started (ffmpeg): all of it ends — on Windows killing the tool alone leaves ffmpeg running
+const toolProcs = new Set();
+function killTree(p) {
+  if (!p || p.exitCode !== null) return;
+  if (process.platform === 'win32' && p.pid) { try { spawn('taskkill', ['/pid', String(p.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {}); return; } catch {} }
+  try { p.kill('SIGKILL'); } catch {}
+}
+function killAll() { for (const p of toolProcs) killTree(p); toolProcs.clear(); }
+// timeout: its longest run; stall: ended when it has said nothing for that long (a download that hangs)
+function runTool(args, { onLine, timeout = 120000, stall = 0 } = {}) {
   return new Promise((resolve) => {
     const p = spawn(toolPath(), [...commonArgs(), ...args], { windowsHide: true, env: ytEnv() });
-    let out = '', err = '', partial = '';
-    const t = timeout ? setTimeout(() => { try { p.kill(); } catch {} }, timeout) : null;
+    toolProcs.add(p);
+    let out = '', err = '', partial = '', finished = false, stallT = null;
+    const t = timeout ? setTimeout(() => killTree(p), timeout) : null;
+    const alive = () => { if (!stall) return; clearTimeout(stallT); stallT = setTimeout(() => { err += '\nstopped: no progress for a long time'; killTree(p); }, stall); };
+    alive();
     p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8');
     p.stdout.on('data', d => {
+      alive();
       out += d;
       if (!onLine) return;
       partial += d;
       const lines = partial.split(/\r?\n|\r/); partial = lines.pop();
       for (const l of lines) if (l.trim()) onLine(l.trim());
     });
-    p.stderr.on('data', d => { if (err.length < 20000) err += d; });
-    const done = (code) => { if (t) clearTimeout(t); if (onLine && partial.trim()) onLine(partial.trim()); resolve({ code, out, err }); };
+    p.stderr.on('data', d => { alive(); if (err.length < 20000) err += d; });
+    const done = (code) => {
+      if (finished) return; finished = true;
+      if (t) clearTimeout(t); clearTimeout(stallT); toolProcs.delete(p);
+      if (onLine && partial.trim()) onLine(partial.trim()); resolve({ code, out, err });
+    };
     p.on('close', done);
+    p.on('exit', (code) => setTimeout(() => done(code), 1500));      // (a child still holding its output open must not keep it waiting)
     p.on('error', (e) => { err += String(e.message || e); done(-1); });
   });
 }
@@ -357,7 +375,7 @@ async function doSave(id, quality, folder) {
     '--embed-metadata', '--no-mtime', '--no-overwrites', '--newline', '--progress',
     '--progress-template', 'download:BKP %(progress._percent_str)s',
     '-P', folder, '-o', filename, '--print', 'after_move:BKF %(filepath)j', watchUrl(id)], {
-    timeout: 0,
+    timeout: 3 * 3600000, stall: 5 * 60000,      // (a download that hangs would hold up every download after it)
     onLine: (l) => {
       if (l.startsWith('BKP ')) { const pct = parseFloat(l.slice(4)); if (isFinite(pct)) notify({ kind: 'save', id, pct: Math.min(99, Math.floor(pct)) }); }
       else if (l.startsWith('BKF ')) {
@@ -394,5 +412,5 @@ function autoUpdate() {
   setTimeout(() => { update().catch(() => {}); }, 30000);
 }
 
-module.exports = { init, ensure, resolve, resolveVideo, resolvePlaylist, liveNow, stream, invalidate, streamFailed, lastFailure, save, saveFolder, defaultFolder, version, update, autoUpdate, watchUrl, toolPath, exists,
+module.exports = { killAll, init, ensure, resolve, resolveVideo, resolvePlaylist, liveNow, stream, invalidate, streamFailed, lastFailure, save, saveFolder, defaultFolder, version, update, autoUpdate, watchUrl, toolPath, exists,
   isInside, nasInfo, setNas, toNas, nasExisting, scheduleNas, movedTo };

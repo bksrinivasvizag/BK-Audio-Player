@@ -30,6 +30,9 @@
       "schedule-log.js",
       "updater.js",
       "backup.js",
+      "silence.js",
+      "recorder.js",
+      "play-report.js",
       "update-key.js",
       "remote-ui/**/*",
       "renderer/**/*"
@@ -73,7 +76,7 @@
       "identity": "-",
       "hardenedRuntime": false,
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "BK Audio Player never records sound. macOS asks because the chosen sound output also has microphone inputs (for example Jump Desktop Audio or a virtual audio cable). Choosing an output-only device in Settings › Sound output avoids this question."
+        "NSMicrophoneUsageDescription": "BK Audio Player uses a sound input only when you record with its Recorder. macOS also asks when the chosen sound output has microphone inputs of its own (for example Jump Desktop Audio or a virtual audio cable); choosing an output-only device in Settings › Sound output avoids that."
       }
     },
     "directories": {

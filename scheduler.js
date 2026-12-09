@@ -167,6 +167,8 @@ function isRemote(p) {
   if (process.platform === 'win32') {
     if (/^\\\\/.test(p)) return true;                                   // \\server\share
     const t = driveTypes.get(p[0].toUpperCase());
+    // a letter Windows doesn't have now: a pendrive taken out, a network drive not connected — not "this computer"
+    if (t === undefined && driveTypes.size) return true;
     return t === 'Network' || t === 'Removable';
   }
   if (process.platform === 'darwin') {
@@ -187,6 +189,8 @@ class Scheduler {
     this.tickMs = opts.tickMs || 5000;
     this.folder = opts.folder || null;
     this.isRemote = opts.isRemote || isRemote;
+    // does Windows' answer about the drives exist yet? (until then nothing is known about a drive letter)
+    this.drivesKnown = opts.drivesKnown || (opts.isRemote ? () => true : () => process.platform !== 'win32' || driveTypes.size > 0);
     this.timer = null;
     this.syncing = null; this.syncAgain = false; this.lastSync = 0; this.announce = false;
     this.soon = []; this.soonSig = '';
@@ -211,9 +215,10 @@ class Scheduler {
   on() { return this.cfg.get('schedulerOn', true) !== false; }
   start() {
     refreshDrives().then(() => this.refreshFolders()).then(() => this.syncCopies().catch(() => {}));
+    clearInterval(this.timer);
     this.tick(); this.timer = setInterval(() => this.tick(), this.tickMs);
   }
-  stop() { clearInterval(this.timer); }
+  stop() { clearInterval(this.timer); this.timer = null; }
   changed() { this.refreshSoon(); this.notify({ kind: 'changed' }); }
   toast(msg) { this.notify({ kind: 'toast', msg }); }
   // what plays within the next hour: shown above the queue (amber), with the time and the songs
@@ -402,9 +407,9 @@ class Scheduler {
   // where a song of the folder plays from: its copy on this computer (a network / USB folder), else the folder
   folderPath(folder, rel) {
     const abs = path.join(folder, rel);
-    if (!this.needsCopy(abs)) return abs;
     const local = this.copyOf(abs);
-    return local && this.exists(local) ? local : abs;
+    if (local && this.exists(local)) return local;      // (a copy that is here plays, whatever is known about the drive now)
+    return abs;
   }
   copyOf(src) { for (const [l, s] of Object.entries(this.cfg.get('schedCopies', {}))) if (s === src) return l; return null; }
   // the folder's songs to copy here (the next) and to keep (the next and the last: the last may still be playing)
@@ -733,8 +738,18 @@ class Scheduler {
     for (const it of this.items()) for (const f of this.folderSources(it, true)) { const l = this.copyOf(f); if (l) used.add(l); }
     const keep = {};
     let removed = 0;
+    // never while its drive is not there (a pendrive taken out, a NAS that is off) or while Windows hasn't said what
+    // the drives are: then the copy is all there is to play, and it is not known that no schedule needs it
+    const known = this.drivesKnown(), rootUp = new Map();
+    const rootThere = async (src) => {
+      if (typeof src !== 'string' || !path.isAbsolute(src)) return true;
+      const root = path.parse(src).root || src;
+      if (!rootUp.has(root)) rootUp.set(root, await withTimeout(fsp.stat(root).then(() => true, () => false), 10000, false));
+      return rootUp.get(root);
+    };
     for (const [local, src] of Object.entries(this.cfg.get('schedCopies', {}))) {
       if (used.has(local) || !isInside(local, this.folder)) { keep[local] = src; continue; }
+      if (!known || !(await rootThere(src))) { keep[local] = src; continue; }
       await fsp.unlink(local).catch(() => {}); removed++;
     }
     if (removed || Object.keys(keep).length !== Object.keys(this.cfg.get('schedCopies', {})).length) this.cfg.set({ schedCopies: keep });

@@ -8,6 +8,9 @@ contextBridge.exposeInMainWorld('api', {
   getConfig: () => ipcRenderer.invoke('config:get'),
   hostname: () => ipcRenderer.invoke('app:hostname'),           // this computer's name (the player's name when none is chosen)
   setConfig: (partial) => ipcRenderer.send('config:set', partial),
+  setPosition: (partial) => ipcRenderer.send('config:pos', partial),      // where the music is (written less often)
+  durations: { load: () => ipcRenderer.invoke('durations:load'), save: (o) => ipcRenderer.invoke('durations:save', o) },
+  libraryCached: (root) => ipcRenderer.invoke('library:cached', root),   // a library folder's last scan
   pickFolders: () => ipcRenderer.invoke('folders:pick'),
   scanFolder: (root) => ipcRenderer.invoke('library:scan', root),
   tracksFromPaths: (paths) => ipcRenderer.invoke('tracks:fromPaths', paths),
@@ -23,7 +26,17 @@ contextBridge.exposeInMainWorld('api', {
   globalShortcutState: () => ipcRenderer.invoke('shortcuts:state'),
   confirm: (o) => ipcRenderer.invoke('dialog:confirm', o),
   clock: { check: () => ipcRenderer.invoke('clock:check'), fix: (ms) => ipcRenderer.invoke('clock:fix', ms) },
-  playlog: { write: (lines) => ipcRenderer.send('playlog:write', lines), recent: () => ipcRenderer.invoke('playlog:recent'), open: (which) => ipcRenderer.invoke('playlog:open', which) },
+  playlog: { write: (lines) => ipcRenderer.send('playlog:write', lines), recent: () => ipcRenderer.invoke('playlog:recent'), open: (which) => ipcRenderer.invoke('playlog:open', which),
+    months: () => ipcRenderer.invoke('playlog:months'), exportMonth: (month) => ipcRenderer.invoke('playlog:export', month) },   // (a month as a table for Excel)
+  // a backup by itself once a day · keeping the computer awake · silence at the start and end of a song
+  autoBackup: { get: () => ipcRenderer.invoke('autobackup:get'), set: (p) => ipcRenderer.invoke('autobackup:set', p), choose: () => ipcRenderer.invoke('autobackup:choose'),
+    now: () => ipcRenderer.invoke('autobackup:now'), open: () => ipcRenderer.invoke('autobackup:open') },
+  awakeState: () => ipcRenderer.invoke('awake:state'),
+  silenceOf: (p) => ipcRenderer.invoke('silence:get', p),
+  // the Recorder: the window sends the sound, the main process writes the file
+  rec: { info: () => ipcRenderer.invoke('rec:info'), start: (o) => ipcRenderer.invoke('rec:start', o), data: (buf) => ipcRenderer.send('rec:data', buf),
+    stop: () => ipcRenderer.invoke('rec:stop'), choose: () => ipcRenderer.invoke('rec:choose'), open: () => ipcRenderer.invoke('rec:open') },
+  onRecEnded: (fn) => ipcRenderer.on('rec:ended', (_e, info) => fn(info)),
   playlists: {
     list: () => ipcRenderer.invoke('playlists:list'),
     save: (name, paths) => ipcRenderer.invoke('playlists:save', name, paths),

@@ -1,5 +1,5 @@
 // BK Audio Player — Electron main process (Windows + macOS)
-const { app, BrowserWindow, ipcMain, dialog, shell, session, globalShortcut, screen, Menu, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, session, globalShortcut, screen, Menu, clipboard, powerSaveBlocker } = require('electron');
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
@@ -22,18 +22,74 @@ let win = null;
 let config = {};
 let saveTimer = null;
 let restoring = false;     // a backup is being put back (Settings › Backup): nothing may change the restored settings
+// the page can take what the scheduler sends only while it is loaded: a scheduled time that comes while it is not
+// (it crashed and is starting again) waits for it — up to 3 minutes, then it is written down as not played
+let pageUp = false, pageCrashes = [];
+const heldEvents = [];
+function toPage(ev) {
+  if (win && !win.isDestroyed() && pageUp) { win.webContents.send('sched:event', ev); return; }
+  if (ev && ev.kind === 'fire') { heldEvents.push({ ev, at: Date.now() }); if (heldEvents.length > 20) heldEvents.shift(); }
+}
+function flushHeld() {
+  for (const h of heldEvents.splice(0)) {
+    if (Date.now() - h.at < 180000 && win && !win.isDestroyed()) { win.webContents.send('sched:event', h.ev); continue; }
+    try { schedLog && schedLog.write([`     ✕ “${(h.ev.item && h.ev.item.name) || 'Schedule'}” at ${h.ev.label || ''} — the player’s window was not ready, so nothing played`]); } catch {}
+  }
+}
 
 // ---------- config persistence ----------
+// Saved so that a power cut can't leave a half-written file: written to a .tmp file, flushed to the disk, then put in
+// place — and the last good file is kept as config.json.bak (renewed every 10 minutes). A file that can't be read at
+// start-up is never saved over: it is set aside (config.damaged-….json) and the .bak copy is used instead.
+let configNote = null, bakAt = 0, lastConfigWrite = 0;
 function loadConfig() {
-  try { config = JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch { config = {}; }
+  const read = (f) => { const o = JSON.parse(fs.readFileSync(f, 'utf8')); if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('not settings'); return o; };
+  const bak = configFile + '.bak';
+  if (!fs.existsSync(configFile)) {                 // the first start — or the file is gone: the last good copy, if there is one
+    try { config = read(bak); configNote = { how: 'missing', from: fs.statSync(bak).mtimeMs, aside: '' }; } catch { config = {}; }
+    return;
+  }
+  try { config = read(configFile); return; } catch {}
+  let aside = '';
+  try { aside = path.join(userDir, `config.damaged-${new Date().toISOString().replace(/[:.]/g, '-')}.json`); fs.renameSync(configFile, aside); } catch { aside = ''; }
+  try { config = read(bak); configNote = { how: 'bak', from: fs.statSync(bak).mtimeMs, aside }; }
+  catch { config = {}; configNote = { how: 'lost', aside }; }
+}
+// said once, when the window is there
+function tellConfigNote() {
+  const n = configNote; if (!n || !win || win.isDestroyed()) return;
+  configNote = null;
+  const when = n.from ? new Date(n.from).toLocaleString() : '';
+  const kept = n.aside ? `\n\nThe damaged file was kept as:\n${n.aside}` : '';
+  const message = n.how === 'lost' ? 'The settings file was damaged, and there was no good copy of it.'
+    : n.how === 'missing' ? 'The settings file was missing. The last good copy is in use.'
+    : 'The settings file was damaged (often after a power cut). The last good copy is in use.';
+  const detail = n.how === 'lost'
+    ? `The player started with empty settings. If you have a backup file, Settings › Backup › Restore brings everything back.${kept}`
+    : `The copy was saved on ${when}. Changes made after that time are lost — please check your schedules.${kept}`;
+  dialog.showMessageBox(win, { type: 'warning', title: 'BK Audio Player', message, detail, buttons: ['OK'] }).catch(() => {});
 }
 function writeConfigNow() {
   clearTimeout(saveTimer); saveTimer = null;
   try {
     fs.mkdirSync(userDir, { recursive: true });
-    fs.writeFileSync(configFile + '.tmp', JSON.stringify(config, null, 2));
-    fs.renameSync(configFile + '.tmp', configFile);
+    const tmp = configFile + '.tmp';
+    const fd = fs.openSync(tmp, 'w');
+    try { fs.writeFileSync(fd, JSON.stringify(config)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }   // (really on the disk before it replaces the old file)
+    lastConfigWrite = Date.now();
+    // the file in place now is a good one (read at start-up, or flushed when it was written): it becomes the .bak
+    if (Date.now() - bakAt > 600000) { bakAt = Date.now(); try { if (fs.existsSync(configFile)) fs.copyFileSync(configFile, configFile + '.bak'); } catch {} }
+    fs.renameSync(tmp, configFile);
   } catch (e) { console.error('config save failed', e); }
+}
+// a file (a playlist) written the same way: a power cut leaves the old file or the new one, never half of one
+async function writeFileSafe(file, text) {
+  const tmp = file + '.tmp';
+  try {
+    const fh = await fsp.open(tmp, 'w');
+    try { await fh.writeFile(text, 'utf8'); await fh.sync(); } finally { await fh.close(); }
+    await fsp.rename(tmp, file);
+  } catch (e) { await fsp.unlink(tmp).catch(() => {}); throw e; }
 }
 function saveConfigSoon() {
   clearTimeout(saveTimer);
@@ -89,23 +145,52 @@ function isUnfinishedDownload(name) {
   return /\.(part|ytdl)$/i.test(name) || /\.temp\.\w+$/i.test(name) || /\.f\d+\.\w+$/i.test(name) ||
     /\[[\w-]{11}\] \[\d+k\]\.(?!mp3$)\w+$/i.test(name);
 }
+// fn for every item, n at a time, the results in the items' order
+async function mapPool(items, n, fn) {
+  const out = new Array(items.length); let k = 0;
+  const worker = async () => { for (;;) { const i = k++; if (i >= items.length) return; out[i] = await fn(items[i], i); } };
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
+  return out;
+}
 async function scanFolder(root) {
   const out = [];
-  async function walk(dir, depth) {
-    if (depth > 25) return;
-    let entries;
-    try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      if (e.name.startsWith('.') || e.name.startsWith('$')) continue;
-      const full = path.join(dir, e.name);
-      if (e.isDirectory()) await walk(full, depth + 1);
-      else if (e.isFile() && isMedia(e.name) && !isUnfinishedDownload(e.name)) out.push(makeTrack(full, root));
-    }
+  // level by level, 12 folders at a time (one at a time, a big library on a network drive took minutes)
+  let dirs = [root];
+  for (let depth = 0; dirs.length && depth <= 25; depth++) {
+    const next = [];
+    await mapPool(dirs, 12, async (dir) => {
+      let entries;
+      try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch { return; }
+      for (const e of entries) {
+        if (e.name.startsWith('.') || e.name.startsWith('$')) continue;
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) next.push(full);
+        else if (e.isFile() && isMedia(e.name) && !isUnfinishedDownload(e.name)) out.push(makeTrack(full, root));
+      }
+    });
+    dirs = next;
   }
-  await walk(root, 0);
   const coll = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
   out.sort((a, b) => coll.compare(a.rel, b.rel) || coll.compare(a.name, b.name));
   return media.markVideos(out);
+}
+// the last scan of each library folder is kept (its songs' places under the folder), so the library is there at
+// once at the next start — the folder is read again behind it
+const libCacheDir = path.join(userDir, 'library-cache');
+const libCacheFile = (root) => path.join(libCacheDir, require('crypto').createHash('sha1').update(String(root).toLowerCase()).digest('hex') + '.json');
+async function libCacheSave(root, tracks) {
+  try {
+    await fsp.mkdir(libCacheDir, { recursive: true });
+    await writeFileSafe(libCacheFile(root), JSON.stringify({ root, at: Date.now(), files: tracks.map(t => path.relative(root, t.path)), videos: tracks.map((t, i) => (t.video ? i : -1)).filter(i => i >= 0) }));
+  } catch {}
+}
+async function libCacheLoad(root) {
+  try {
+    const d = JSON.parse(await fsp.readFile(libCacheFile(root), 'utf8'));
+    if (!d || d.root !== root || !Array.isArray(d.files)) return null;
+    const vid = new Set(d.videos || []);
+    return d.files.map((rel, i) => { const t = makeTrack(path.join(root, rel), root); if (vid.has(i)) t.video = true; return t; });
+  } catch { return null; }
 }
 
 // ---------- right-click in any text box (YouTube links box, search…): Cut / Copy / Paste / Select all ----------
@@ -192,6 +277,19 @@ function createWindow() {
         },
       };
     }
+    if (frameName === 'apRecorder') {
+      // the Recorder: a window of its own (it stays when the player's window is minimized)
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          ...onPlayerScreen(features),
+          title: 'Recorder — BK Audio Player', minWidth: 340, minHeight: 380,
+          autoHideMenuBar: true, backgroundColor: '#171a23', icon: path.join(__dirname, 'renderer', 'icon.png'),
+          fullscreenable: false, maximizable: false,
+          webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+        },
+      };
+    }
     if (frameName === 'apYouTube') {
       // "Add from YouTube": its own window, can be moved anywhere on the screen
       return {
@@ -237,6 +335,24 @@ function createWindow() {
   });
   win.webContents.on('did-finish-load', () => {
     if (pendingActions.folders.length || pendingActions.queue.length || pendingActions.play.length) setTimeout(flushActions, 800);
+    pageUp = true; flushHeld();
+    setTimeout(tellConfigNote, 1500);
+  });
+  // the page crashed (or Windows ended it for memory): it is loaded again, and the music carries on — not in a loop
+  win.webContents.on('render-process-gone', (_e, d) => {
+    pageUp = false;
+    try { recorder.end(); } catch {}             // (a recording: what was recorded so far is kept, its file closed)
+    if (!d || d.reason === 'clean-exit') return;
+    const now = Date.now();
+    pageCrashes = pageCrashes.filter(t => now - t < 300000); pageCrashes.push(now);
+    console.error('the window stopped working:', d.reason);
+    try { schedLog && schedLog.write([`⚠  The player’s window stopped working (${d.reason}) — ${pageCrashes.length > 3 ? 'for the 4th time in 5 minutes: not started again' : 'it starts again by itself'}`]); } catch {}
+    if (pageCrashes.length > 3) {
+      dialog.showMessageBox({ type: 'error', title: 'BK Audio Player', message: 'The player stopped working several times in a row.', detail: 'Please close it and open it again. If it keeps happening, restart the computer.', buttons: ['OK'] }).catch(() => {});
+      return;
+    }
+    config.resumeAfterUpdate = true; writeConfigNow();      // (it carries on where it was playing, as after an update)
+    setTimeout(() => { if (win && !win.isDestroyed()) win.webContents.reload(); }, 1500);
   });
 
   const rememberBounds = () => {
@@ -253,6 +369,12 @@ function createWindow() {
   win.on('move', rememberBounds);
   win.on('maximize', rememberBounds);
   win.on('unmaximize', rememberBounds);
+  // a recording is running: closing the player asks first (closing ends the recording)
+  win.on('close', (e) => {
+    if (recQuitOk || !recorder.active()) return;
+    e.preventDefault();
+    recConfirmQuit().then((ok) => { if (ok && win && !win.isDestroyed()) win.close(); });
+  });
   win.on('closed', () => { win = null; });
 }
 
@@ -283,29 +405,46 @@ function applyGlobalShortcuts(enabled) {
 
 // ---------- IPC ----------
 ipcMain.handle('config:get', () => config);
-ipcMain.on('config:set', (_e, partial) => { if (restoring) return; Object.assign(config, partial); saveConfigSoon(); });
+ipcMain.on('config:set', (_e, partial) => { if (restoring) return; Object.assign(config, partial); saveConfigSoon(); if (partial && 'keepAwake' in partial) awakeCheck(); });
+// where the music is (sent every 15 s while it plays): kept, and written with the next save — by itself only every
+// 30 s, so a day of music isn't thousands of rewrites of the whole settings file
+ipcMain.on('config:pos', (_e, partial) => {
+  if (restoring) return;
+  Object.assign(config, partial);
+  if (!saveTimer && Date.now() - lastConfigWrite > 30000) saveConfigSoon();
+});
+// song lengths (path → seconds): kept in their own file, so they are known at once at the next start — read from
+// the songs again (a NAS: one by one, for minutes) the times in the queue and the Timeline were guesses meanwhile
+const durationsFile = path.join(userDir, 'durations.json');
+ipcMain.handle('durations:load', async () => { try { const o = JSON.parse(await fsp.readFile(durationsFile, 'utf8')); return o && typeof o === 'object' ? o : {}; } catch { return {}; } });
+ipcMain.handle('durations:save', async (_e, o) => { try { if (o && typeof o === 'object') await writeFileSafe(durationsFile, JSON.stringify(o)); return true; } catch { return false; } });
 
 ipcMain.handle('folders:pick', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Add music folders', properties: ['openDirectory', 'multiSelections'] });
   return r.canceled ? [] : r.filePaths;
 });
 ipcMain.handle('library:scan', async (_e, root) => {
-  try { if (!(await fsp.stat(root)).isDirectory()) return null; } catch { return null; }   // drive / folder not available
-  return scanFolder(root);
+  // drive / folder not available — a network drive that doesn't answer in 10 s counts as that (asked again later)
+  const there = await Promise.race([fsp.stat(root).then(st => st.isDirectory(), () => false), new Promise(r => setTimeout(() => r(false), 10000))]);
+  if (!there) return null;
+  const tracks = await scanFolder(root);
+  libCacheSave(root, tracks);
+  return tracks;
 });
+ipcMain.handle('library:cached', (_e, root) => libCacheLoad(String(root || '')));
 
 ipcMain.handle('tracks:fromPaths', async (_e, paths) => {
-  const out = [];
-  for (const p of paths || []) {
-    if (fq.isFolderLine(p)) { const t = fq.folderTrack(p); if (t) out.push(t); continue; }     // a folder entry
+  // 16 at a time, in the order given (one at a time, a long queue on a network drive held up the start for a minute)
+  const got = await mapPool(Array.isArray(paths) ? paths : [], 16, async (p) => {
+    if (fq.isFolderLine(p)) return fq.folderTrack(p) || null;     // a folder entry
     const yt = YT_WATCH.exec(String(p));
-    if (yt) { out.push(ytTrack(yt[1])); continue; }
-    if (YT_LIVE_PAGE.test(String(p))) { out.push(channelTrack(String(p))); continue; }
-    try { if ((await fsp.stat(p)).isFile() && isMedia(p)) { out.push(makeTrack(p)); continue; } } catch {}
+    if (yt) return ytTrack(yt[1]);
+    if (YT_LIVE_PAGE.test(String(p))) return channelTrack(String(p));
+    try { if ((await fsp.stat(p)).isFile() && isMedia(p)) return makeTrack(p); } catch {}
     const to = youtube.movedTo(String(p));     // a YouTube song moved to the NAS folder since (Settings › YouTube)
-    if (to) out.push(makeTrack(to));
-  }
-  return media.markVideos(out);
+    return to ? makeTrack(to) : null;
+  });
+  return media.markVideos(got.filter(Boolean));
 });
 
 // dropped items: folders become library folders, files go to the queue
@@ -525,7 +664,7 @@ function makeScheduler() {
       set: (o) => { if (restoring) return; Object.assign(config, o); saveConfigSoon(); },
       saveNow: () => writeConfigNow(),
     },
-    notify: (ev) => { if (win && !win.isDestroyed()) win.webContents.send('sched:event', ev); },
+    notify: (ev) => toPage(ev),
     folder: path.join(app.getPath('music'), 'BK Audio Player Scheduled'),
     exts: media.MEDIA_EXTS,
     measure: async (f) => { const i = await media.mediaInfo(f); return (i && i.audio && i.duration) || 0; },     // (a folder schedule with a time)
@@ -590,6 +729,35 @@ ipcMain.handle('playlog:open', async (_e, which) => {
   if (which === 'file') { await playLog.chain; if (!fs.existsSync(f)) await fsp.writeFile(f, '', 'utf8').catch(() => {}); return shell.openPath(f); }
   return shell.openPath(playLog.dir);
 });
+// the Play log of a month as a table for Excel (play-report.js): one file with every line, one with each song's total
+const playReport = require('./play-report');
+ipcMain.handle('playlog:months', async () => {
+  if (!playLog) return [];
+  await playLog.chain;
+  try { return (await fsp.readdir(playLog.dir)).filter(f => /^\d{4}-\d{2}\.txt$/.test(f)).map(f => f.slice(0, 7)).sort().reverse(); } catch { return []; }
+});
+ipcMain.handle('playlog:export', async (e, month) => {
+  if (!playLog || !/^\d{4}-\d{2}$/.test(String(month))) return { error: 'Choose a month' };
+  await playLog.chain;
+  let text;
+  try { text = await fsp.readFile(path.join(playLog.dir, `${month}.txt`), 'utf8'); } catch { return { error: `Nothing was played in ${month}` }; }
+  const rows = playReport.parseLog(text);
+  if (!rows.length) return { error: `Nothing was played in ${month}` };
+  const parent = BrowserWindow.fromWebContents(e.sender) || win;
+  const r = await dialog.showSaveDialog(parent, {
+    title: 'Save the Play log as a table (CSV, opens in Excel)', defaultPath: path.join(config.playReportDir && fs.existsSync(config.playReportDir) ? config.playReportDir : app.getPath('documents'), `BK Audio Player - Play log ${month}.csv`),
+    filters: [{ name: 'CSV (Excel)', extensions: ['csv'] }],
+  });
+  if (r.canceled || !r.filePath) return { canceled: true };
+  try {
+    const file = r.filePath, totals = file.replace(/(\.csv)?$/i, ' - songs.csv');
+    await writeFileSafe(file, playReport.detailCsv(rows));
+    await writeFileSafe(totals, playReport.totalsCsv(rows, month));
+    config.playReportDir = path.dirname(file); saveConfigSoon();
+    shell.showItemInFolder(file);
+    return { ok: true, file, totals, rows: rows.length, played: rows.filter(x => x.event === 'Played').length, songs: playReport.songTotals(rows).length };
+  } catch (err) { return { error: String((err && err.message) || err) }; }
+});
 ipcMain.handle('sched:logRecent', async () => ({ lines: await schedLog.recent(), file: schedLog.file(), folder: schedLog.dir }));
 ipcMain.handle('sched:logOpen', async (_e, which) => {
   await fsp.mkdir(schedLog.dir, { recursive: true }).catch(() => {});
@@ -612,7 +780,7 @@ ipcMain.handle('login:set', (_e, on) => { app.setLoginItemSettings({ ...LOGIN_OP
 // ---------- backup: every setting in one file, put back in one go (Settings › Backup; see backup.js) ----------
 const backup = require('./backup');
 const backupCtx = () => ({
-  userDir, playlistDir, playlistFolder: userPlFolder(), schedFolder: scheduler.folder, music: app.getPath('music'), home: app.getPath('home'),
+  userDir, playlistDir, playlistFolder: plFolderNow(), schedFolder: scheduler.folder, music: app.getPath('music'), home: app.getPath('home'),
   version: app.getVersion(), platform: process.platform, computer: os.hostname(),
   openAtLogin: app.isPackaged ? app.getLoginItemSettings(LOGIN_OPTS).openAtLogin : undefined,
 });
@@ -627,6 +795,7 @@ ipcMain.handle('backup:save', async (e) => {
   });
   if (r.canceled || !r.filePath) return { canceled: true };
   try {
+    await userPlFolder();
     const out = await backup.save(r.filePath, config, backupCtx());
     config.lastBackup = { at: Date.now(), file: r.filePath, size: out.size }; saveConfigSoon();
     return { ok: true, ...out, last: config.lastBackup };
@@ -647,19 +816,165 @@ ipcMain.handle('backup:restore', async (e) => {
     message: 'Restore this backup?', detail: backup.describe(info, process.platform),
   });
   if (ask.response !== 0) return { canceled: true };
+  await userPlFolder();
   restoring = true;                        // from here on the window's own saving can't overwrite the restored settings
+  try { scheduler && scheduler.stop(); } catch {}        // (the scheduler rests meanwhile: nothing it does could be saved)
   try {
     const res = await backup.restore(file, config, backupCtx());
     try { fs.copyFileSync(configFile, path.join(userDir, 'config.before-restore.json')); } catch {}
     config = res.config;
     writeConfigNow();
     if (app.isPackaged && typeof res.openAtLogin === 'boolean') { try { app.setLoginItemSettings({ ...LOGIN_OPTS, openAtLogin: res.openAtLogin }); } catch {} }
-  } catch (err) { restoring = false; return { error: String((err && err.message) || err) }; }
+  } catch (err) { restoring = false; try { scheduler && scheduler.start(); } catch {} return { error: String((err && err.message) || err) }; }
   setTimeout(() => {                       // start again with the restored settings
-    try { globalShortcut.unregisterAll(); remote.stop(); media.killAll(); } catch {}
+    try { globalShortcut.unregisterAll(); remote.stop(); media.killAll(); youtube.killAll(); } catch {}
     app.relaunch(); app.exit(0);
   }, 400);
   return { ok: true };
+});
+
+// ---------- a backup by itself, once a day (Settings › Backup — off until it is turned on) ----------
+// One file a day in a folder of its own (the same file as “Save backup file…”); the oldest go when there are more
+// than the number kept. Tried again every 15 minutes while it could not be written (a NAS that is off).
+const AUTO_RE = /^BK Audio Player backup \d{4}-\d{2}-\d{2} \(auto\)\.bkbackup$/;
+const autoDir = () => config.autoBackupFolder || path.join(app.getPath('documents'), 'BK Audio Player backups');
+let autoBusy = false;
+async function autoBackupRun(force = false) {
+  if (autoBusy || restoring) return { error: 'Busy — try again in a moment' };
+  if (!force && (!config.autoBackupOn || config.autoBackupLast === dayStamp())) return null;
+  autoBusy = true;
+  try {
+    const dir = autoDir();
+    await Promise.race([fsp.mkdir(dir, { recursive: true }), new Promise((_r, no) => setTimeout(() => no(new Error('The folder does not answer (is the drive connected?)')), 15000))]);
+    const file = path.join(dir, `BK Audio Player backup ${dayStamp()} (auto).bkbackup`);
+    await userPlFolder();
+    const out = await backup.save(file, config, backupCtx());
+    config.autoBackupLast = dayStamp(); config.autoBackupInfo = { at: Date.now(), file, size: out.size }; delete config.autoBackupError;
+    const keep = Math.max(1, Math.min(365, Math.round(+config.autoBackupKeep) || 14));
+    const old = (await fsp.readdir(dir)).filter(f => AUTO_RE.test(f)).sort().reverse().slice(keep);
+    for (const f of old) await fsp.unlink(path.join(dir, f)).catch(() => {});
+    saveConfigSoon();
+    return { ok: true, file };
+  } catch (err) {
+    config.autoBackupError = { at: Date.now(), msg: String((err && err.message) || err) }; saveConfigSoon();
+    return { error: config.autoBackupError.msg };
+  } finally { autoBusy = false; }
+}
+const autoBackupState = () => ({ on: !!config.autoBackupOn, folder: autoDir(), keep: Math.round(+config.autoBackupKeep) || 14, info: config.autoBackupInfo || null, error: config.autoBackupError || null });
+app.whenReady().then(() => { setTimeout(() => autoBackupRun(), 90000); setInterval(() => autoBackupRun(), 15 * 60000); });
+ipcMain.handle('autobackup:get', () => autoBackupState());
+ipcMain.handle('autobackup:set', async (_e, p) => {
+  if (restoring || !p) return autoBackupState();
+  if ('on' in p) config.autoBackupOn = !!p.on;
+  if ('keep' in p) config.autoBackupKeep = Math.max(1, Math.min(365, Math.round(+p.keep) || 14));
+  saveConfigSoon();
+  if (config.autoBackupOn && 'on' in p) await autoBackupRun();          // (turned on: today's file is written now)
+  return autoBackupState();
+});
+ipcMain.handle('autobackup:choose', async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender) || win, { title: 'Folder for the daily backups', defaultPath: autoDir(), properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled || !r.filePaths[0] || restoring) return autoBackupState();
+  config.autoBackupFolder = r.filePaths[0]; delete config.autoBackupLast; saveConfigSoon();
+  if (config.autoBackupOn) await autoBackupRun();
+  return autoBackupState();
+});
+ipcMain.handle('autobackup:now', async () => { const r = await autoBackupRun(true); return { ...autoBackupState(), result: r }; });
+ipcMain.handle('autobackup:open', async () => { const d = autoDir(); await fsp.mkdir(d, { recursive: true }).catch(() => {}); return shell.openPath(d); });
+
+// ---------- the Recorder (recorder.js): sound from an input — or from the player — written to a file ----------
+const { Recorder } = require('./recorder');
+const recorder = new Recorder({ ffmpeg: media.ffmpegPath, onEnd: (info) => { if (win && !win.isDestroyed()) win.webContents.send('rec:ended', info); } });
+const recDir = () => config.recFolder || path.join(app.getPath('music'), 'BK Audio Player recordings');
+// the window was loaded again (after it stopped working): it knows of no recording — the file is finished as it is
+app.on('web-contents-created', (_e, wc) => wc.on('did-finish-load', () => { if (win && !win.isDestroyed() && wc === win.webContents && recorder.active()) recorder.stop().catch(() => {}); }));
+// closing the player while it records: say so, and let the user choose. true: the recording was stopped and saved
+let recQuitOk = false, recAsking = false;
+async function recConfirmQuit() {
+  if (recAsking) return false;
+  recAsking = true;
+  try {
+    const st = recorder.state();
+    if (!st.on) return true;
+    const secs = Math.round(st.secs), len = `${Math.floor(secs / 3600)}:${String(Math.floor((secs % 3600) / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
+    if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); }
+    const opts = {
+      type: 'warning', buttons: ['Keep recording', 'Stop the recording and close'], defaultId: 0, cancelId: 0, noLink: true,
+      title: 'BK Audio Player', message: 'A recording is running',
+      detail: `“${path.basename(st.file)}” — ${len} recorded so far.
+
+Closing BK Audio Player stops the recording. What has been recorded is saved.`,
+    };
+    const r = win && !win.isDestroyed() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
+    if (r.response !== 1) return false;
+    await recorder.stop();
+    recQuitOk = true;
+    return true;
+  } finally { recAsking = false; }
+}
+ipcMain.handle('rec:info', () => ({ folder: recDir(), ...recorder.state() }));
+ipcMain.handle('rec:start', (_e, o) => recorder.start({ ...(o || {}), dir: recDir() }));
+ipcMain.on('rec:data', (_e, buf) => { try { recorder.write(Buffer.from(buf)); } catch {} });
+ipcMain.handle('rec:stop', () => recorder.stop());
+ipcMain.handle('rec:choose', async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender) || win, { title: 'Folder for recordings', defaultPath: recDir(), properties: ['openDirectory', 'createDirectory'] });
+  if (!r.canceled && r.filePaths[0] && !restoring) { config.recFolder = r.filePaths[0]; saveConfigSoon(); }
+  return recDir();
+});
+ipcMain.handle('rec:open', async () => { const d = recDir(); await fsp.mkdir(d, { recursive: true }).catch(() => {}); return shell.openPath(d); });
+
+// ---------- keep the computer awake (Settings › Running unattended — off until it is turned on) ----------
+// config.keepAwake: { mode: 'off' | 'always' | 'hours', from: 'HH:MM', to: 'HH:MM', screen: bool }. Windows / macOS
+// are asked not to go to sleep while the player is open (the screen may still turn off, unless “screen” is on).
+// A computer that is already asleep can't be woken by the player: the hours must begin while it is still awake.
+let awakeId = null, awakeKind = '';
+function awakeWanted(now = new Date()) {
+  const k = config.keepAwake;
+  if (!k || !k.mode || k.mode === 'off') return '';
+  let on = k.mode === 'always';
+  if (k.mode === 'hours') {
+    const mins = (s) => { const m = /^(\d\d):(\d\d)$/.exec(String(s || '')); return m ? +m[1] * 60 + +m[2] : null; };
+    const f = mins(k.from), t = mins(k.to), n = now.getHours() * 60 + now.getMinutes();
+    on = f !== null && t !== null && (f === t || (f < t ? n >= f && n < t : n >= f || n < t));       // (from 22:00 to 06:00: over midnight)
+  }
+  return on ? (k.screen ? 'prevent-display-sleep' : 'prevent-app-suspension') : '';
+}
+function awakeCheck() {
+  const want = restoring ? '' : awakeWanted();
+  if (want === awakeKind) return;
+  if (awakeId !== null) { try { powerSaveBlocker.stop(awakeId); } catch {} awakeId = null; }
+  if (want) { try { awakeId = powerSaveBlocker.start(want); } catch { awakeId = null; } }
+  awakeKind = awakeId !== null ? want : '';
+}
+app.whenReady().then(() => { awakeCheck(); setInterval(awakeCheck, 30000); });
+ipcMain.handle('awake:state', () => { awakeCheck(); return { on: awakeId !== null && powerSaveBlocker.isStarted(awakeId), screen: awakeKind === 'prevent-display-sleep' }; });
+
+// ---------- silence at the start and end of a song (Settings › Playback — off until it is turned on; silence.js) ----------
+// Measured once for each file (again when the file changes) and kept in a small file of its own.
+const silence = require('./silence');
+const silenceFile = path.join(userDir, 'silence.json');
+let silenceMap = null, silenceTimer = null, silenceChain = Promise.resolve();
+async function silenceLoad() {
+  if (silenceMap) return silenceMap;
+  try { silenceMap = new Map(Object.entries(JSON.parse(await fsp.readFile(silenceFile, 'utf8')))); } catch { silenceMap = new Map(); }
+  return silenceMap;
+}
+ipcMain.handle('silence:get', async (_e, p) => {
+  p = String(p || '');
+  if (!p || /^[a-z][a-z0-9+.-]+:\/\//i.test(p) || !media.isAudio(p)) return null;
+  const map = await silenceLoad();
+  let st; try { st = await fsp.stat(p); } catch { return null; }
+  const had = map.get(p);
+  if (had && had.s === st.size && had.m === Math.round(st.mtimeMs)) return { a: had.a, b: had.b };
+  // (one file at a time)
+  const job = silenceChain.then(() => silence.analyse(p, media.run)).catch(() => null);
+  silenceChain = job.then(() => {});
+  const r = await job;
+  if (!r) return null;
+  if (map.size > 30000) map.delete(map.keys().next().value);
+  map.set(p, { s: st.size, m: Math.round(st.mtimeMs), a: r.a, b: r.b });
+  clearTimeout(silenceTimer);
+  silenceTimer = setTimeout(() => writeFileSafe(silenceFile, JSON.stringify(Object.fromEntries(map))).catch(() => {}), 10000);
+  return { a: r.a, b: r.b };
 });
 
 // watch library folders so new / removed songs show up without a manual rescan
@@ -694,7 +1009,22 @@ ipcMain.handle('shortcuts:state', () => shortcutState);
 // If the user picks a playlists folder, they are saved there as standard .m3u8 files
 // (other players can open them, and any .m3u/.m3u8 put in that folder shows up in the app).
 const safeName = (n) => String(n).replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '_').trim().slice(0, 100) || 'Playlist';
-const userPlFolder = () => (config.playlistFolder && fs.existsSync(config.playlistFolder) ? config.playlistFolder : null);
+// The user's own playlists folder, when it can be reached. Asked without blocking — a folder on a NAS that is switched
+// off would freeze the whole player (the scheduler too) for Windows' network timeout at each use — and the answer is
+// kept for 20 s.
+let plFolderSeen = { f: '', ok: false, at: 0 }, plFolderAsking = null;
+async function userPlFolder() {
+  const f = config.playlistFolder;
+  if (!f) return null;
+  if (plFolderSeen.f === f && Date.now() - plFolderSeen.at < 20000) return plFolderSeen.ok ? f : null;
+  if (!plFolderAsking || plFolderAsking.f !== f) {
+    const p = Promise.race([fsp.stat(f).then(st => st.isDirectory(), () => false), new Promise(r => setTimeout(() => r(false), 10000))])
+      .then((ok) => { plFolderSeen = { f, ok, at: Date.now() }; if (plFolderAsking && plFolderAsking.p === p) plFolderAsking = null; return ok ? f : null; });
+    plFolderAsking = { f, p };
+  }
+  return plFolderAsking.p;
+}
+const plFolderNow = () => (config.playlistFolder && plFolderSeen.f === config.playlistFolder && plFolderSeen.ok ? config.playlistFolder : null);   // (the last answer)
 const isM3U = (f) => /\.m3u8?$/i.test(f);
 
 // items are paths, or {path, name} (YouTube links keep their titles)
@@ -723,9 +1053,15 @@ function withTiming(t, tm) {
   if (t.kind === 'folder' && /^\d\d:\d\d$/.test(pu || '')) { t.playUntil = pu; delete t.playFor; }
   return t;
 }
+// a playlist file's text: UTF-8 — or, a file another program saved in the Windows code page (names with accents
+// would be lost), read as that
+function m3uDecode(buf) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch {}
+  try { return new TextDecoder('windows-1252').decode(buf); } catch { return buf.toString('latin1'); }
+}
 async function readM3U(file) {
   const base = path.dirname(file);
-  const all = (await fsp.readFile(file, 'utf8')).replace(/^﻿/, '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const all = m3uDecode(await fsp.readFile(file)).replace(/^﻿/, '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   const tracks = [];
   let title = '', count = 0, timing = null;
   for (let l of all) {
@@ -741,7 +1077,7 @@ async function readM3U(file) {
     if (fq.isFolderLine(l)) { const t = fq.folderTrack(l, title); if (t) out.push(t); title = ''; continue; }      // a folder entry
     title = '';
     if (l.startsWith('file://')) { try { l = require('url').fileURLToPath(l); } catch { continue; } }
-    const p = path.isAbsolute(l) ? l : path.resolve(base, l);
+    const p = path.resolve(base, l);      // (a line without a drive — \Music\a.mp3 — is on the playlist's own drive)
     try { await fsp.access(p); if (isMedia(p)) out.push(makeTrack(p)); } catch {}
   }
   await media.markVideos(tracks);
@@ -758,7 +1094,7 @@ async function m3uFileFor(folder, name) {
 }
 
 async function listPlaylists() {
-  const folder = userPlFolder();
+  const folder = await userPlFolder();
   const list = [];
   if (folder) {
     for (const f of await fsp.readdir(folder).catch(() => [])) {
@@ -799,13 +1135,13 @@ async function addToPlaylist(name, items) {
     if (have.has(k) || seen.has(k)) return false;
     seen.add(k); return true;
   });
-  const folder = userPlFolder();
+  const folder = await userPlFolder();
   let created = false, add;
   if (folder) {
     const f = await m3uFileFor(folder, name);
     if (!f) {
       created = true; add = newOnes(new Set());
-      await fsp.writeFile(path.join(folder, safeName(name) + '.m3u8'), m3uText(name, add), 'utf8');
+      await writeFileSafe(path.join(folder, safeName(name) + '.m3u8'), m3uText(name, add));
     } else {
       const text = (await fsp.readFile(f, 'utf8')).replace(/^﻿/, '');
       const base = path.dirname(f), have = new Set();
@@ -837,7 +1173,7 @@ async function addToPlaylist(name, items) {
     }
     d.saved = Date.now();
     await fsp.mkdir(playlistDir, { recursive: true });
-    await fsp.writeFile(file, JSON.stringify(d, null, 2));
+    await writeFileSafe(file, JSON.stringify(d, null, 2));
   }
   if (created) syncShellPlaylists();
   return { name, added: add.length, already: items.length - add.length, created };
@@ -845,9 +1181,11 @@ async function addToPlaylist(name, items) {
 ipcMain.handle('playlists:add', (_e, name, items) => addToPlaylist(name, items));
 
 ipcMain.handle('playlists:save', async (_e, name, paths) => {
-  const folder = userPlFolder();
+  const folder = await userPlFolder();
   if (folder) {
-    await fsp.writeFile(path.join(folder, safeName(name) + '.m3u8'), m3uText(name, paths), 'utf8');
+    // (a playlist made by another program — Name.m3u — is saved to its own file: a second one would show it twice)
+    const own = await m3uFileFor(folder, name).catch(() => null);
+    await writeFileSafe(own || path.join(folder, safeName(name) + '.m3u8'), m3uText(name, paths));
   } else {
     await fsp.mkdir(playlistDir, { recursive: true });
     const names = {};
@@ -855,13 +1193,13 @@ ipcMain.handle('playlists:save', async (_e, name, paths) => {
     const list = paths.map(it => (typeof it === 'string' ? it : it.path));
     const timing = {};
     paths.forEach((it, k) => { if (typeof it === 'object' && it && (it.cut || it.wait || it.stop || it.pf || it.pu)) timing[k] = { ...(it.cut ? { cut: it.cut } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.stop ? { stop: 1 } : {}), ...(it.pf ? { pf: it.pf } : {}), ...(it.pu ? { pu: it.pu } : {}) }; });
-    await fsp.writeFile(path.join(playlistDir, safeName(name) + '.json'), JSON.stringify({ name, saved: Date.now(), paths: list, names, ...(Object.keys(timing).length ? { timing } : {}) }, null, 2));
+    await writeFileSafe(path.join(playlistDir, safeName(name) + '.json'), JSON.stringify({ name, saved: Date.now(), paths: list, names, ...(Object.keys(timing).length ? { timing } : {}) }, null, 2));
   }
   syncShellPlaylists();
   return true;
 });
 ipcMain.handle('playlists:load', async (_e, name) => {
-  const folder = userPlFolder();
+  const folder = await userPlFolder();
   if (folder) {
     const f = await m3uFileFor(folder, name);
     if (!f) return { tracks: [], missing: 0 };
@@ -931,7 +1269,7 @@ ipcMain.handle('dialog:confirm', async (e, o = {}) => {
   return r.response === 0;
 });
 ipcMain.handle('playlists:delete', async (_e, name) => {
-  const folder = userPlFolder();
+  const folder = await userPlFolder();
   if (folder) {
     const f = await m3uFileFor(folder, name);
     if (f) { try { await shell.trashItem(f); } catch { await fsp.unlink(f).catch(() => {}); } }   // to the Recycle Bin / Trash
@@ -942,7 +1280,7 @@ ipcMain.handle('playlists:delete', async (_e, name) => {
   return true;
 });
 // where playlists are kept
-ipcMain.handle('playlists:folder', () => ({ folder: userPlFolder(), appFolder: playlistDir }));
+ipcMain.handle('playlists:folder', async () => ({ folder: await userPlFolder(), appFolder: playlistDir }));
 ipcMain.handle('playlists:chooseFolder', async () => {
   const r = await dialog.showOpenDialog(win, {
     title: 'Choose a folder for your playlists', properties: ['openDirectory', 'createDirectory'],
@@ -967,13 +1305,13 @@ ipcMain.handle('playlists:chooseFolder', async () => {
   return { folder, copied };
 });
 ipcMain.handle('playlists:useAppFolder', () => { config.playlistFolder = null; saveConfigSoon(); syncShellPlaylists(); return true; });
-ipcMain.handle('playlists:openFolder', () => shell.openPath(userPlFolder() || playlistDir));
+ipcMain.handle('playlists:openFolder', async () => shell.openPath((await userPlFolder()) || playlistDir));
 
 // save any list of songs as an .m3u8 file wherever the user wants
 ipcMain.handle('m3u:export', async (_e, paths, suggested) => {
   const r = await dialog.showSaveDialog(win, {
     title: 'Save as playlist file',
-    defaultPath: path.join(userPlFolder() || app.getPath('music'), safeName(suggested || 'Playlist') + '.m3u8'),
+    defaultPath: path.join((await userPlFolder()) || app.getPath('music'), safeName(suggested || 'Playlist') + '.m3u8'),
     filters: [{ name: 'M3U Playlist', extensions: ['m3u8', 'm3u'] }],
   });
   if (r.canceled || !r.filePath) return null;
@@ -983,7 +1321,7 @@ ipcMain.handle('m3u:export', async (_e, paths, suggested) => {
 ipcMain.handle('m3u:import', async () => {
   const r = await dialog.showOpenDialog(win, {
     title: 'Open playlist file', properties: ['openFile'],
-    defaultPath: userPlFolder() || app.getPath('music'),
+    defaultPath: (await userPlFolder()) || app.getPath('music'),
     filters: [{ name: 'M3U Playlist', extensions: ['m3u8', 'm3u'] }],
   });
   if (r.canceled || !r.filePaths[0]) return null;
@@ -1180,5 +1518,11 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', writeConfigNow);
-app.on('will-quit', () => { globalShortcut.unregisterAll(); remote.stop(); media.killAll(); });
+// (quitting another way — the tray, the keyboard, a new version being put in place — asks the same)
+app.on('before-quit', (e) => {
+  if (recQuitOk || !recorder.active()) return;
+  e.preventDefault();
+  recConfirmQuit().then((ok) => { if (ok) app.quit(); });
+});
+app.on('will-quit', () => { globalShortcut.unregisterAll(); remote.stop(); media.killAll(); try { youtube.killAll(); } catch {} try { recorder.end(); } catch {} });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

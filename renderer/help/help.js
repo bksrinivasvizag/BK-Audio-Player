@@ -594,6 +594,117 @@ window.HELP_TOPICS = [
 <div class="warn">The songs themselves are not in the backup file — keep them on another drive or a NAS. Save a new backup after big changes (new folders, schedules or playlists).</div>
 <div class="tip">A backup made on Windows can be restored on a Mac (and the other way round), but the folder places differ there: add the library folders again.</div>` },
 
+// ---------------------------------------------------------------- options that are off until turned on
+{ id: 'operator-lock', group: 'Look and comfort', title: 'Operator lock: a PIN for Settings and the Scheduler',
+  summary: 'Volunteers can play and stop; Settings and the Scheduler ask for a PIN.',
+  words: 'lock pin password operator volunteer volunteers protect protection settings scheduler locked forgot forgotten padlock admin child safe',
+  see: ['settings', 'scheduler', 'backup'],
+  body: `
+<p>Off until you turn it on — in Settings › <b>Operator lock</b>: type a PIN of 4 to 8 digits twice and press <span class="ui">Turn the lock on</span>.</p>
+<ul>
+<li><b>Locked:</b> opening Settings (also Help, which is inside Settings), opening the Scheduler and its History, and skipping or changing a schedule in “Coming up”.</li>
+<li><b>Free:</b> everything used to play music — Play, Stop, Next, the queue, the library and search, playlists, the volume, the Timeline, the mini player.</li>
+<li>A padlock appears in the top bar. After the right PIN, Settings and the Scheduler stay open to you until two minutes after you close them; click the padlock to lock at once.</li>
+<li>Five wrong tries: 30 seconds of waiting.</li>
+<li><span class="ui">Change the PIN</span> and <span class="ui">Turn the lock off</span> are in the same place (you are asked for the PIN on the way into Settings).</li>
+</ul>
+<div class="warn"><b>Forgotten the PIN?</b> Close BK Audio Player. Open its settings folder (Windows: type <i>%APPDATA%\\BK Audio Player</i> in File Explorer’s address bar), open <i>config.json</i> in Notepad, delete the part that begins with <i>"operatorLock"</i> up to its closing <i>}</i> (and the comma after it), save, and start the player again. Or restore a backup made before the lock was turned on.</div>
+<div class="tip">The lock keeps changes from being made by mistake; it is not a safe. Someone who can edit the settings file can remove it, as described above.</div>` },
+
+{ id: 'unattended', group: 'Look and comfort', title: 'Running unattended: keep the computer awake, daily backup',
+  summary: 'Stop the computer going to sleep before a schedule; a backup file written by itself every day.',
+  words: 'awake sleep sleeping standby hibernate screen off unattended alone by itself all day power keep awake daily backup automatic auto every day crash reload restart window',
+  see: ['backup', 'scheduler', 'start'],
+  body: `
+<p>For a computer that plays by itself all day. Both are off until you turn them on.</p>
+<p><b>Keep the computer awake</b> — Settings › <b>Running unattended</b>:</p>
+<ul>
+<li><span class="ui">Always, while BK Audio Player is open</span>, or <span class="ui">Between two times of the day</span> (for example 05:00 to 22:00; 22:00 to 06:00 goes over midnight).</li>
+<li>The screen may still turn off; tick <span class="ui">Keep the screen on too</span> if you want it lit.</li>
+<li>A sleeping computer plays nothing, and the player can’t wake it. Choose hours that begin while the computer is still awake, and that cover all your schedules.</li>
+</ul>
+<p><b>A backup by itself every day</b> — Settings › <b>Backup</b> › <span class="ui">Save a backup by itself every day</span>:</p>
+<ul>
+<li>One file a day (<i>BK Audio Player backup 2026-12-09 (auto).bkbackup</i>), written the first time the player is open that day — the same file as <span class="ui">Save backup file…</span>.</li>
+<li>They go to <i>Documents › BK Audio Player backups</i>, or the folder you choose — another disk, a NAS or a cloud drive is safest. The last 14 are kept (you can change the number).</li>
+<li>When the folder can’t be reached (a NAS that is off) Settings › Backup says so, and it is tried again every 15 minutes.</li>
+</ul>
+<div class="tip">If the window ever stops working, the player opens it again by itself and carries on with the music. That needs no setting.</div>` },
+
+{ id: 'announce', group: 'Queue and playing', title: 'Announcement button: lower the music while you speak',
+  summary: 'One press lowers the music softly; another press brings it back.',
+  words: 'announce announcement microphone mic speak talk duck ducking lower music volume down background talk over voice',
+  see: ['controls', 'sound', 'keys'],
+  body: `
+<p>Off until you turn it on — Settings › <b>Extra features</b> › <span class="ui">Announcement button</span>, and choose how low the music goes (10% to 50% of its volume).</p>
+<ul>
+<li>A megaphone button appears beside the volume. Press it (or the key <b>A</b>) before you speak: the music goes down in half a second and keeps playing.</li>
+<li>Press it again: the music comes back up gently.</li>
+<li>Nothing else changes meanwhile — the queue, schedules, set times and the sleep timer go on as usual. A scheduled song that starts during an announcement is lowered too, until you press the button again.</li>
+<li>The Play log notes when an announcement began and ended.</li>
+</ul>
+<div class="tip">The player does not handle the microphone itself — that goes through your mixer or amplifier as before.</div>` },
+
+{ id: 'skip-silence', group: 'Queue and playing', title: 'Skip silence at the start and end of songs',
+  summary: 'Songs start at their first sound; the next one starts when the last sound has ended.',
+  words: 'silence silent quiet gap trim cut start end beginning empty seconds pause between songs dead air blank',
+  see: ['transitions', 'song-timing'],
+  body: `
+<p>Off until you turn it on — Settings › <b>Playback</b> › <span class="ui">Skip silence at the start and the end of songs</span>.</p>
+<ul>
+<li>Some recordings have a few quiet seconds before the music or after it. With this on, a song starts at its first sound, and counts as ended when only silence is left.</li>
+<li>For songs in your folders. Not for YouTube streams, live streams or video files.</li>
+<li>Each file is measured once, the first time it plays (the first and last 40 seconds are listened to); the song after it is measured ahead of its turn. The files themselves are never changed.</li>
+<li>“Silence” is anything quieter than −50 dB for at least a third of a second. A very soft ending fades into that and is shortened a little.</li>
+<li>If you move the progress bar into the silence at the end, the song plays to the file’s real end that time.</li>
+</ul>` },
+
+{ id: 'play-report', group: 'Scheduler', title: 'Play log as a monthly report for Excel',
+  summary: 'Save a month of the Play log as a table (CSV), with each song’s total.',
+  words: 'report export excel csv spreadsheet table month monthly play log history list songs played statistics count total royalty',
+  see: ['play-log', 'scheduler'],
+  body: `
+<p>Scheduler › <span class="ui">History</span> › <span class="ui">Everything played</span>: choose a month at the bottom and press <span class="ui">Export to Excel…</span>.</p>
+<ul>
+<li>Two files are saved, and the folder opens: <i>BK Audio Player - Play log 2026-12.csv</i> — one row for every line of the log (date, song, where it came from, started, ended, how long it played, how it ended) — and <i>… - songs.csv</i> — each song with how many times it played and for how long, most played first.</li>
+<li>Double-click a file to open it in Excel (or LibreOffice, Google Sheets). Names in any language read correctly.</li>
+<li>The song playing at the moment is written to the log when it ends, so it is in the next export.</li>
+</ul>` },
+
+{ id: 'schedule-overlap', group: 'Scheduler', title: 'Warning when schedules overlap',
+  summary: 'Be told, when saving a schedule, that it runs into another one.',
+  words: 'overlap overlapping clash conflict same time two schedules warning warn collide cut in together',
+  see: ['schedule-make', 'schedule-play'],
+  body: `
+<p>Off until you turn it on — Settings › <b>Scheduler</b> › <span class="ui">Warn me when a schedule I save overlaps another one</span>.</p>
+<ul>
+<li>When you press Save, the schedule’s times are compared with every other schedule that is on, plays on the same days and uses the same sound card. If one would start while another is still playing, a list is shown and you choose <span class="ui">Save anyway</span> or go back.</li>
+<li>How long a time lasts: until its end time if it has one; else the length of its songs. “About” means some lengths are not known yet and were counted as 4 minutes a song.</li>
+<li>A schedule on the second sound card plays beside the music, so it is not counted as a clash with one on the main card.</li>
+</ul>` },
+
+{ id: 'recorder', group: 'Look and comfort', title: 'Recorder: record from a microphone, a mixer or the player',
+  summary: 'A part of its own: record a class, a talk or a programme to MP3, WAV or FLAC.',
+  words: 'record recording recorder microphone mic line in mixer input capture save class talk murli programme mp3 wav flac format folder volume level meter gain pause stop',
+  see: ['settings', 'sound', 'announce'],
+  body: `
+<p>The Recorder has nothing to do with playing: it records while the music plays, while it is stopped, or while a schedule runs. Click the round red button in the top bar.</p>
+<ul>
+<li><span class="ui">Record</span> starts, <span class="ui">Pause</span> / <span class="ui">Resume</span> leaves a part out, <span class="ui">Stop and save</span> finishes the file. <span class="ui">Show in folder</span> then finds it.</li>
+<li>The two bars (L, R) show how loud the sound comes in, before and during a recording. Green and yellow are good; red at the right end is too loud and will sound distorted.</li>
+<li><span class="ui">Recording volume</span>: 100% is the sound as it comes in; lower it when the bars reach red, raise it (up to 200%) for a quiet input. Double-click the slider for 100%.</li>
+<li>While it records, the top bar shows a red time. The Recorder’s window can be closed; the recording goes on. Click the red time to open it again.</li>
+</ul>
+<p>Everything else is in Settings › <b>Recording</b>:</p>
+<ul>
+<li><span class="ui">Record from</span> — any sound input of the computer (a microphone, the line input, a USB mixer or sound card), or <i>What this player plays</i>: the music as it goes to the sound card.</li>
+<li><span class="ui">Format</span> — MP3 (small; choose the quality, 64 to 320 kbps), WAV (nothing lost, about 690 MB an hour) or FLAC (nothing lost, about half of WAV). <span class="ui">Mono</span> is enough for a talk.</li>
+<li><span class="ui">File name starts with</span> — for example “Murli class”; the date and time are added: <i>Murli class 2026-12-09 06-30-00.mp3</i>.</li>
+<li>The folder the recordings are saved in (at first <i>Music › BK Audio Player recordings</i>).</li>
+</ul>
+<div class="tip">To record a speaker, plug the mixer’s recording output into the computer’s line input (or use a USB mixer) and choose that input. The player does not play the input back, so nothing can howl.</div>
+<div class="warn">If no input is listed, or the bars stay empty: Windows Settings › Privacy &amp; security › Microphone must allow desktop apps to use the microphone. If the computer goes to sleep the recording ends there — see “Running unattended”.</div>` },
+
 // ---------------------------------------------------------------- Problems
 { id: 'trouble', group: 'Problems', title: 'Something doesn’t work — what to try',
   summary: 'No sound, a song won’t play, YouTube, the phone, the Scheduler, the Mac.',

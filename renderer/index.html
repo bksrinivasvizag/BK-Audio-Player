@@ -24,7 +24,9 @@
       </select>
     </label>
     <button id="libBtn" class="icon-btn toggle on" title="Hide the library panel (Ctrl+B)"><i data-icon="sidebar"></i></button>
+    <button id="recBtn" class="icon-btn rec-btn" title="Recorder — record from a microphone, a line input or a mixer (or what the player plays)"><i data-icon="rec"></i><span id="recBtnTime" hidden></span></button>
     <button id="miniBtn" class="icon-btn" title="Mini player (small window that stays on top)"><i data-icon="mini"></i></button>
+    <button id="lockBtn" class="icon-btn" hidden title="Operator lock"><i data-icon="lock"></i></button>
     <button id="settingsBtn" class="icon-btn" title="Settings and Help (F1 opens Help)"><i data-icon="gear"></i></button>
   </header>
 
@@ -120,7 +122,7 @@
 
         <div class="seek-row">
           <span id="curTime" class="time">0:00</span>
-          <input type="range" id="seek" class="range" min="0" max="1000" value="0" step="1">
+          <input type="range" id="seek" class="range" min="0" max="1000" value="0" step="1" aria-label="Position in the song">
           <span id="durTime" class="time time-toggle" title="Click to change how times are shown">0:00</span>
         </div>
         <!-- the next hour: songs, folders and schedules (click: the Timeline window) -->
@@ -145,8 +147,9 @@
             <button id="nextBtn" class="icon-btn" title="Next (Ctrl/⌘ + →)"><i data-icon="next"></i></button>
           </div>
           <div class="group vol-g">
+            <button id="annBtn" class="icon-btn toggle" hidden title="Announcement (A): lower the music while you speak — press again to bring it back"><i data-icon="announce"></i></button>
             <button id="muteBtn" class="icon-btn" title="Mute (M)"><i data-icon="vol"></i></button>
-            <input type="range" id="volume" class="range vol" min="0" max="100" value="80">
+            <input type="range" id="volume" class="range vol" min="0" max="100" value="80" aria-label="Volume">
           </div>
         </div>
 
@@ -312,6 +315,8 @@
         </label>
         <div class="set-row inline long-cut"><label class="check"><input type="checkbox" id="longCutOn"> Long songs: play only the first</label><input type="number" id="longCutPlay" class="fo-num" min="1" max="600" step="1" value="3"><span>min, when a song is longer than</span><input type="number" id="longCutOver" class="fo-num" min="1" max="600" step="1" value="10"><span>min</span></div>
         <div class="set-note" id="longCutNote"></div>
+        <label class="set-row check"><input type="checkbox" id="trimSilenceSet"> Skip silence at the start and the end of songs</label>
+        <div class="set-note">A song starts at its first sound, and the next one starts when its last sound has ended — the quiet seconds some recordings have at either end are passed over. Songs in your folders only (not YouTube streams, live streams or video files); each file is measured once, the first time it plays.</div>
         <label class="set-row check"><input type="checkbox" id="resumeLong" checked> Remember where I stopped in long tracks (10 min or more)</label>
         <label class="set-row check"><input type="checkbox" id="resumeOnStart"> When BK Audio Player opens, carry on playing if it was playing when it was closed</label>
         <label class="set-row check"><input type="checkbox" id="startLogin"> <span id="startLoginLabel">Open BK Audio Player when I log in</span></label>
@@ -338,6 +343,9 @@
         </label>
         <label class="set-row check"><input type="checkbox" id="levelingSet"> Even out loudness (quiet and loud recordings play at a similar level)</label>
         <label class="set-row check"><input type="checkbox" id="miniMinSet" checked> Minimize the main window when the mini player opens</label>
+        <div class="set-row inline ann-row"><label class="check"><input type="checkbox" id="annOnSet"> Announcement button — lowers the music to</label>
+          <select id="annLevelSet"><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option></select><span>of its volume</span></div>
+        <div class="set-note">A button beside the volume (and the key <b>A</b>): press it before you speak into the microphone — the music goes down softly and keeps playing; press it again and it comes back up. Schedules, the queue and the timers go on as usual meanwhile.</div>
 
         <h4>YouTube</h4>
         <div class="set-note">Use the YouTube button above the queue, <span class="mod">Ctrl</span>+V or drag a link from your browser — the “Add from YouTube” window opens. Choose <b>Stream</b> or <b>Download</b> (MP3) for each link. Only the sound plays. Right-click a YouTube song → “Save sound” to keep it later.</div>
@@ -380,6 +388,7 @@
         <h4>Scheduler</h4>
         <div class="set-note">Songs that play at set times — every day, today only, on a date or on selected days. The yellow clock above the queue opens the Scheduler too. Schedules play while BK Audio Player is open.</div>
         <label class="set-row check"><input type="checkbox" id="setSchedOn"> Scheduler on — schedules play at their times</label>
+        <label class="set-row check"><input type="checkbox" id="schedWarnSet"> Warn me when a schedule I save overlaps another one</label>
         <div class="set-row sched-sum" id="setSchedSum"></div>
         <div class="set-row inline">
           <button id="setSchedAdd" class="primary"><i data-icon="plus"></i> Add a new schedule</button>
@@ -391,6 +400,57 @@
         </div>
         <div class="set-row inline"><button id="setSchedFolderOpen">Open folder</button></div>
         <div class="set-note">Songs chosen from a network drive (NAS) or a USB drive are copied to this folder when a schedule is saved, so they play at their time even when the NAS is off or the pendrive is out. Copies no schedule uses any more are removed by themselves.</div>
+
+        <h4>Recording</h4>
+        <div class="set-note">The Recorder is a part of its own: the round red button in the top bar opens it. It records from a microphone, a line input or a mixer — whatever the music is doing — and has only Record, Pause, Stop and the recording volume. Everything else about a recording is chosen here.</div>
+        <div class="set-row">Record from
+          <select id="recSourceSet" title="Every sound input this computer has — and the player itself"></select>
+          <button id="recSourceRefresh" title="Look for sound inputs again (after plugging one in)">Refresh</button>
+        </div>
+        <div class="set-note" id="recSourceSetNote"></div>
+        <label class="set-row">Format
+          <select id="recFormatSet">
+            <option value="mp3">MP3 — small files, plays everywhere</option>
+            <option value="wav">WAV — nothing lost, large files</option>
+            <option value="flac">FLAC — nothing lost, about half of WAV</option>
+          </select>
+        </label>
+        <label class="set-row" id="recKbpsSetRow">MP3 quality
+          <select id="recKbpsSet">
+            <option value="64">64 kbps — speech, smallest</option><option value="96">96 kbps — speech</option><option value="128">128 kbps</option>
+            <option value="192">192 kbps (recommended)</option><option value="256">256 kbps</option><option value="320">320 kbps — best</option>
+          </select>
+        </label>
+        <label class="set-row check"><input type="checkbox" id="recMonoSet"> Mono — one channel (enough for a talk; WAV and FLAC files are half the size)</label>
+        <div class="set-row inline rec-name-row">File name starts with
+          <input id="recPrefixSet" type="text" maxlength="60" spellcheck="false" autocomplete="off" placeholder="Recording">
+        </div>
+        <div class="set-note" id="recNameNote"></div>
+        <div class="pl-folder">
+          <i data-icon="folder"></i>
+          <div class="t"><div>Recordings are saved in this folder</div><div class="sub" id="recFolderSet"></div></div>
+        </div>
+        <div class="set-row inline">
+          <button id="recChooseSet">Choose folder…</button>
+          <button id="recOpenSet">Open folder</button>
+          <button id="recOpenWin"><i data-icon="rec"></i> Open the Recorder</button>
+        </div>
+        <div class="set-note" id="recSizeSetNote"></div>
+        <div class="set-note">A change made while a recording is running counts from the next recording. The Recorder’s button can be hidden in Show / hide › Top bar.</div>
+
+        <h4>Running unattended</h4>
+        <div class="set-note">For a computer that plays by itself all day. Everything here is off until you turn it on.</div>
+        <label class="set-row">Keep the computer awake
+          <select id="awakeMode" title="Windows / macOS are asked not to go to sleep while BK Audio Player is open">
+            <option value="off">No — the computer sleeps as usual</option>
+            <option value="always">Always, while BK Audio Player is open</option>
+            <option value="hours">Between two times of the day</option>
+          </select>
+        </label>
+        <div class="set-row inline awake-hours" id="awakeHours" hidden><span>From</span><input type="time" id="awakeFrom" step="60" value="05:00" aria-label="Keep awake from"><span>to</span><input type="time" id="awakeTo" step="60" value="22:00" aria-label="Keep awake until"></div>
+        <label class="set-row check" id="awakeScreenRow" hidden><input type="checkbox" id="awakeScreen"> Keep the screen on too</label>
+        <div class="set-note" id="awakeNote">A sleeping computer plays nothing — no schedule, no queue. Choose hours that cover your schedules and begin while the computer is still awake: the player can keep it from going to sleep, but can’t wake it up.</div>
+        <div class="set-note">If the window ever stops working, the player opens it again by itself and carries on with the music — that needs no setting.</div>
 
         <h4>Remote control (Stream Deck / phone)</h4>
         <label class="set-row check"><input type="checkbox" id="remoteOn"> Turn on remote control</label>
@@ -419,6 +479,24 @@
         </div>
         <div class="set-note backup-note" id="backupNote"></div>
         <div class="set-note backup-note">The songs themselves are not in the file — keep them on another drive or a NAS.</div>
+        <div class="set-row inline ab-row"><label class="check"><input type="checkbox" id="abOn"> Save a backup by itself every day — keep the last</label><input type="number" id="abKeep" class="fo-num" min="1" max="365" step="1" value="14"><span>days</span></div>
+        <div class="pl-folder">
+          <i data-icon="folder"></i>
+          <div class="t"><div>Daily backups go to this folder</div><div class="sub" id="abFolder"></div></div>
+        </div>
+        <div class="set-row inline">
+          <button id="abChoose" title="A folder on another disk, a NAS or a cloud drive is safest">Choose folder…</button>
+          <button id="abOpen">Open folder</button>
+          <button id="abNow" title="Write today’s backup file now">Back up now</button>
+        </div>
+        <div class="set-note backup-note" id="abNote"></div>
+
+        <h4>Operator lock</h4>
+        <div class="set-note">With the lock on, Settings and the Scheduler (and skipping a schedule in “Coming up”) ask for a PIN. Everything else stays free: playing, stopping, the queue, the library, playlists, the volume. For halls where volunteers run the music.</div>
+        <div class="set-row inline lock-row"><span id="lockPinLabel">PIN (4 to 8 digits)</span><input type="password" id="lockPin1" class="pin-in" inputmode="numeric" maxlength="8" autocomplete="new-password" aria-label="PIN"><span>again</span><input type="password" id="lockPin2" class="pin-in" inputmode="numeric" maxlength="8" autocomplete="new-password" aria-label="The PIN again"></div>
+        <div class="set-row inline"><button id="lockSave" class="primary">Turn the lock on</button><button id="lockOff" hidden>Turn the lock off</button></div>
+        <div class="set-note" id="lockNote"></div>
+        <div class="set-note">After the PIN is typed, Settings and the Scheduler stay open to you until two minutes after you close them — or press the padlock in the top bar to lock at once. Forgotten the PIN? Help › “Operator lock” says how to remove it.</div>
 
         <h4>Keyboard shortcuts</h4>
         <table class="keys">
@@ -428,6 +506,7 @@
           <tr><td><span class="mod">Ctrl</span> + ← / →</td><td>Previous / next song</td></tr>
           <tr><td>↑ / ↓</td><td>Volume</td></tr>
           <tr><td>M</td><td>Mute</td></tr>
+          <tr><td>A</td><td>Announcement: lower the music / bring it back (when the Announcement button is on)</td></tr>
           <tr><td><span class="mod">Ctrl</span> + B</td><td>Hide / show the library panel</td></tr>
           <tr><td>L</td><td>Loop: off → all → one</td></tr>
           <tr><td>S</td><td>Shuffle</td></tr>
@@ -604,13 +683,26 @@
     </div>
   </div>
 
+  <!-- operator lock: the PIN is asked -->
+  <div class="modal" id="pinModal" hidden>
+    <div class="dialog fo-dialog tm-dialog pin-dialog">
+      <div class="dlg-hdr" title="Drag to move"><span>Operator lock</span><button class="icon-btn" data-close title="Close"><i data-icon="x"></i></button></div>
+      <div class="dlg-body">
+        <div class="set-note" id="pinWhat">Settings and the Scheduler are locked. Type the PIN to open them.</div>
+        <div class="tm-line"><input type="password" id="pinIn" class="pin-in" inputmode="numeric" maxlength="8" autocomplete="off" aria-label="PIN"></div>
+        <div class="set-note warn" id="pinNote" hidden></div>
+        <div class="yt-actions"><span style="flex:1"></span><button id="pinCancel">Cancel</button><button id="pinOk" class="primary">Unlock</button></div>
+      </div>
+    </div>
+  </div>
+
   <!-- right-click › Play at a specific time… -->
   <div class="modal" id="atModal" hidden>
     <div class="dialog fo-dialog tm-dialog">
       <div class="dlg-hdr" title="Drag to move"><span id="atTitle">Play at a specific time</span><button class="icon-btn" data-close title="Close"><i data-icon="x"></i></button></div>
       <div class="dlg-body">
         <div class="tm-h">Play it at</div>
-        <div class="tm-line"><input type="time" id="atTime" class="at-time" step="60"></div>
+        <div class="tm-line"><input type="time" id="atTime" class="at-time" step="60" aria-label="The time it plays at"></div>
         <div class="tm-quick" id="atQuick"><button type="button" data-in="5">in 5 min</button><button type="button" data-in="10">in 10 min</button><button type="button" data-in="15">in 15 min</button><button type="button" data-in="30">in 30 min</button><button type="button" data-in="60">in 1 hour</button></div>
         <div class="set-note" id="atNote"></div>
         <div class="yt-actions"><button id="atRemove" hidden>Cancel the set time</button><span style="flex:1"></span><button id="atCancel">Cancel</button><button id="atSave" class="primary">Save</button></div>
@@ -637,15 +729,15 @@
         <!-- the schedule log -->
         <div id="schedLogView" hidden>
           <div class="sched-log-bar">
-            <button id="schedLogBack"><i data-icon="chev"></i><span>Schedules</span></button>
-            <span class="seg se-seg" id="logKind"><button type="button" data-k="sched" class="on" title="What each schedule played, and what was skipped">Schedules</button><button type="button" data-k="play" title="Every song the player played — from the queue, folders and schedules — and how it ended">Everything played</button></span>
+            <button id="schedLogBack" title="Back to the list of schedules"><i data-icon="chev"></i><span>Back</span></button>
+            <span class="seg se-seg" id="logKind"><button type="button" data-k="sched" class="on" title="What each schedule played, and what was skipped">Schedule log</button><button type="button" data-k="play" title="Every song the player played — from the queue, folders and schedules — and how it ended">Everything played</button></span>
             <input id="schedLogFind" type="search" placeholder="Find (a schedule’s name, a song, a date…)" autocomplete="off" spellcheck="false">
             <button id="schedLogRefresh" class="icon-btn" title="Read it again"><i data-icon="refresh"></i></button>
           </div>
           <div class="set-note sched-log-note" id="schedLogNotePlay" hidden>♪ a song played: from–to, how long, and how it ended (to the end, ✂ faded out, another song started, stopped) · ⤼ not played · 📁 a folder’s turn · ⌛ a wait · ⏰ a set time · ■ the music stopped. The time in front is when it was written (when the song ended).</div>
           <div class="set-note sched-log-note" id="schedLogNoteSched">▶ a schedule started · ♪ a song played (from–to) · ⤼ skipped / not played (and why) · ■ how it ended · · Coming up changes. A song of a folder that didn’t play is not counted, so it comes another time.</div>
           <pre class="sched-log" id="schedLogText"></pre>
-          <div class="sched-foot"><button id="schedLogFile"><i data-icon="reveal"></i><span>Open the log file</span></button><button id="schedLogFolder"><i data-icon="folderOpen"></i><span>Open its folder</span></button><span class="spacer"></span><span class="sub" id="schedLogInfo"></span></div>
+          <div class="sched-foot"><button id="schedLogFile"><i data-icon="reveal"></i><span>Open the log file</span></button><button id="schedLogFolder"><i data-icon="folderOpen"></i><span>Open its folder</span></button><span class="play-export" id="playExport" hidden><select id="playExportMonth" title="The month to export" aria-label="The month to export"></select><button id="playExportBtn" title="Save that month of the Play log as a table (CSV) that opens in Excel — with a second file of each song’s total"><i data-icon="save"></i><span>Export to Excel…</span></button></span><span class="spacer"></span><span class="sub" id="schedLogInfo"></span></div>
         </div>
         <!-- one schedule -->
         <div id="schedEditView" hidden>

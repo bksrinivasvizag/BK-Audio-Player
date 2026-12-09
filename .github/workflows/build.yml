@@ -91,6 +91,9 @@ jobs:
   #    Windows builds on the self-hosted runner on the developer's PC (D:\actions-runner, starts hidden at
   #    log-in), so it uses no GitHub Actions minutes: that PC must be on when a release is built.
   #    To build on GitHub's computer again, put back:  os: windows-latest
+  #    The Mac app builds on the self-hosted runner on the Mac mini (~/actions-runner, starts at log-in): GitHub's
+  #    own Mac computers are often all busy, and a job nobody picks up is cancelled after 15 minutes. That Mac
+  #    must be on when a release is built. To build on GitHub's computer again, put back:  os: macos-latest
   build:
     needs: release
     if: ${{ !cancelled() && needs.release.result != 'failure' }}
@@ -107,7 +110,7 @@ jobs:
               dist/*.exe.blockmap
               dist/latest.yml
               dist/latest.yml.sig
-          - os: macos-latest
+          - os: [self-hosted, macOS, ARM64]
             target: macos-arm64
             args: --mac --arm64
             sign: dist/latest-mac.yml

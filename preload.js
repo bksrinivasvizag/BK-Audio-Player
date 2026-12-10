@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer, webUtils, webFrame } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
   platform: process.platform,
+  winBar: (c) => ipcRenderer.send('win:bar', c),
   setZoom: (z) => webFrame.setZoomFactor(z),
   displayInfo: () => ipcRenderer.invoke('display:info'),
   getConfig: () => ipcRenderer.invoke('config:get'),
@@ -35,7 +36,7 @@ contextBridge.exposeInMainWorld('api', {
   silenceOf: (p) => ipcRenderer.invoke('silence:get', p),
   // the Recorder: the window sends the sound, the main process writes the file
   rec: { info: () => ipcRenderer.invoke('rec:info'), start: (o) => ipcRenderer.invoke('rec:start', o), data: (buf) => ipcRenderer.send('rec:data', buf),
-    stop: () => ipcRenderer.invoke('rec:stop'), choose: () => ipcRenderer.invoke('rec:choose'), open: () => ipcRenderer.invoke('rec:open'), mic: () => ipcRenderer.invoke('rec:mic') },
+    stop: () => ipcRenderer.invoke('rec:stop'), choose: () => ipcRenderer.invoke('rec:choose'), open: () => ipcRenderer.invoke('rec:open'), mic: () => ipcRenderer.invoke('rec:mic'), fit: (h) => ipcRenderer.send('rec:fit', h), mark: (name) => ipcRenderer.invoke('rec:mark', name) },
   onRecEnded: (fn) => ipcRenderer.on('rec:ended', (_e, info) => fn(info)),
   playlists: {
     list: () => ipcRenderer.invoke('playlists:list'),

@@ -32,6 +32,7 @@
       "backup.js",
       "silence.js",
       "recorder.js",
+      "rec-markers.js",
       "play-report.js",
       "update-key.js",
       "remote-ui/**/*",

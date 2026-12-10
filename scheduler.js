@@ -213,6 +213,8 @@ class Scheduler {
   // how late a time may still start: 2 minutes, or with an end time until 30 s before its end
   lateLimit(it, t, at) { const end = this.endOf(it, t, at); return end ? Math.max(GRACE_MS, end - at - 30000) : GRACE_MS; }
   on() { return this.cfg.get('schedulerOn', true) !== false; }
+  // “fade the playing song out … s before the time” (seconds; 0: off — the music fades out at the time)
+  preOf(it) { return Math.max(0, Math.min(300, Math.round(+it.fadeBefore) || 0)); }
   start() {
     refreshDrives().then(() => this.refreshFolders()).then(() => this.syncCopies().catch(() => {}));
     clearInterval(this.timer);
@@ -244,7 +246,7 @@ class Scheduler {
           const list = all.map(([k, n, secs]) => ({ k, name: n, ...(secs ? { secs: Math.round(secs) } : {}), ...(off.has(k) ? { skipped: true } : {}) }));
           const songs = list.filter(x => !x.skipped).map(x => x.name);
           out.push({ id: it.id, name: it.name || '', time: t, ...(end ? { until: hm(end) } : {}), date: ymd(at), at: at.getTime(), mins: Math.max(0, Math.ceil((at - now) / 60000)),
-            songs: songs.slice(0, 20), count: fold ? (all.length ? songs.length : it.perRun || 1) : songs.length, list: list.slice(0, 200), card: it.card || 'main', after: it.after || 'resume',
+            songs: songs.slice(0, 20), count: fold ? (all.length ? songs.length : it.perRun || 1) : songs.length, list: list.slice(0, 200), card: it.card || 'main', after: it.after || 'resume', ...(this.preOf(it) ? { pre: this.preOf(it) } : {}),
             ...(list.length && !songs.length ? { allSkipped: true } : {}),
             ...(fold ? { folder: { name: path.basename(it.folder), path: it.folder, order: it.order || 'random', played: (rot.played || []).length, total: rot.total || 0,
               ...(this.secsOf(it) ? { minutes: this.secsOf(it) / 60, secs: Math.round(list.filter(x => !x.skipped).reduce((t, x) => t + (x.secs || 0), 0)) } : {}) } } : {}),
@@ -301,8 +303,11 @@ class Scheduler {
           const [h, m] = t.split(':').map(Number);
           const due = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m, 0, 0);
           const late = now - due;
+          // “fade out … s before”: sent to the window that much (and a tick) early — the window starts the fade when
+          // it is due, and the scheduled songs start at the time itself
+          const pre = this.preOf(it), early = pre ? pre * 1000 + this.tickMs + 1000 : 0;
           // with an end time: still played late, until the end (the app opened during a live stream's time)
-          if (late < 0 || late > this.lateLimit(it, t, due)) continue;
+          if (late < -early || late > this.lateLimit(it, t, due)) continue;
           const key = `${ymd(due)} ${t}`;
           const cur = this.items().find(x => x.id === it.id);
           if ((cur?.fired || []).includes(key)) continue;
@@ -317,7 +322,7 @@ class Scheduler {
           this.markFired(it.id, key);
           const end = this.endOf(it, t, day);
           this.log(`scheduler: “${it.name || 'schedule'}” due at ${t}${end ? ` until ${hm(end)}` : ''}${late > GRACE_MS ? ` (${Math.round(late / 60000)} min late)` : ''}`);
-          this.fire(it, t, end ? end.getTime() : 0, true, (cur?.songSkips || {})[key] || [], key);
+          this.fire(it, t, end ? end.getTime() : 0, true, (cur?.songSkips || {})[key] || [], key, late < 0 ? { startAt: due.getTime(), pre } : {});
         }
       }
     }
@@ -325,8 +330,9 @@ class Scheduler {
   // the window plays it: songs copied from a network / USB drive play from the copy (a copy that is gone: from where
   // it came from). endAt (ms, optional): the scheduled songs stop then
   // off: the songs skipped at this time (“coming up” › its songs › Skip)
-  fire(it, label, endAt = 0, count = true, off = [], key = '') {
-    if (isFolderItem(it)) { this.fireFolder(it, label, endAt, count, off, key).catch(e => this.log(`scheduler: ${e.message}`)); return; }
+  // extra: { startAt (ms), pre (s) } — sent early, for “fade out … s before”
+  fire(it, label, endAt = 0, count = true, off = [], key = '', extra = {}) {
+    if (isFolderItem(it)) { this.fireFolder(it, label, endAt, count, off, key, extra).catch(e => this.log(`scheduler: ${e.message}`)); return; }
     const skip = new Set(off);
     const list = (it.songs || []).filter(s => !skip.has(s.path));
     const paths = list.map(s => (s.from && !this.exists(s.path) ? s.from : s.path));
@@ -336,7 +342,7 @@ class Scheduler {
     if (skip.size) lines.push(`     skipped beforehand (Coming up): ${[...skip].map(songName).join(' · ')}`);
     if (!paths.length) { lines.push('     every song was skipped — nothing played'); this.hist(lines); this.log(`scheduler: “${nm}”: every song skipped at ${label}`); return; }
     this.hist(lines);
-    this.send(it, paths, label, endAt, { key, counted: false });
+    this.send(it, paths, label, endAt, { key, counted: false, ...extra });
   }
   cardWords(it) { return it.card && it.card !== 'main' ? ' · on another sound card' : ''; }
   // meta: { key ('YYYY-MM-DD HH:MM'), counted (a folder's songs were counted as played), rels (path → its place in
@@ -418,7 +424,7 @@ class Scheduler {
     const rot = it.rot || {};
     return [...new Set([...(rot.next || []), ...(withLast ? rot.last || [] : [])])].map(r => path.join(it.folder, r));
   }
-  async fireFolder(it, label, endAt, count, off = [], key = '') {
+  async fireFolder(it, label, endAt, count, off = [], key = '', extra = {}) {
     const r = await this.rotation(it.id);
     if (!r) return;
     let picks = r.rot.next || [];
@@ -473,7 +479,7 @@ class Scheduler {
     this.log(`scheduler: “${it.name || 'schedule'}” from ${it.folder}: ${picks.join(', ')}${count ? '' : ' (not counted)'}`);
     const rels = {};
     picks.forEach((p, k) => { rels[paths[k]] = p; });
-    this.send(it, paths, label, endAt, { key, counted: !!count, rels });
+    this.send(it, paths, label, endAt, { key, counted: !!count, rels, ...extra });
   }
   // ---- what the window says really happened (the log; a folder's song that didn't play is not counted) ----
   // ev: { kind: 'song', id, name, time, title, outcome: 'played'|'skipped'|'notReached'|'takenOut', why, from, to,
@@ -789,6 +795,7 @@ class Scheduler {
     const card = String(x.card || 'main').slice(0, 300);
     const after = ['resume', 'next', 'stop'].includes(x.after) ? x.after : 'resume';
     const volume = Math.max(0, Math.min(100, Math.round(+x.volume >= 0 ? +x.volume : 80)));
+    const fadeBefore = Math.max(0, Math.min(300, Math.round(+x.fadeBefore) || 0));
     // end times, one for a start time (optional): never the same as its start; ends of times that are gone are dropped
     const ends = {};
     for (const [t, e] of Object.entries(x.ends && typeof x.ends === 'object' ? x.ends : {})) {
@@ -799,7 +806,7 @@ class Scheduler {
     }
     // a channel's live page plays as long as it is live: it needs an end time
     if (songs.some(s => YT_LIVE_PAGE.test(s.path)) && times.some(t => !ends[t])) return { error: 'A YouTube live needs an end time for every start time (“until”)' };
-    return { item: { name, ...fold, songs, times, ...(Object.keys(ends).length ? { ends } : {}), repeat, date, days, card, after, volume, enabled: x.enabled !== false } };
+    return { item: { name, ...fold, songs, times, ...(Object.keys(ends).length ? { ends } : {}), repeat, date, days, card, after, volume, ...(fadeBefore ? { fadeBefore } : {}), enabled: x.enabled !== false } };
   }
   async upsert(x) {
     await refreshDrives();

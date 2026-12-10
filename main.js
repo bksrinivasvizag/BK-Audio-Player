@@ -219,6 +219,64 @@ app.on('web-contents-created', (_e, wc) => {
 // Settings, which belongs to the player — would cover it. It is put back right above the player: in front of the
 // player, behind Settings.
 let recWindow = null;
+// The separate windows (Settings, Timeline, Recorder, YouTube, mini player) can stick to the player's window
+// (config.stickWins, a small pin in each of them): moving the player's window then moves them by as much. Only a
+// move counts — the player's window resized, maximized or snapped to a side leaves them where they are.
+const childWins = {};
+let stickLast = null;
+// On macOS a window that belongs to the player's window (Settings, Timeline, YouTube) always moves with it — that
+// is what "stuck" is there: so these start out stuck on a Mac (as they always were), and unsticking one lets it go
+// (it no longer belongs to the player's window; it is given back when it is stuck again).
+const STICK_OWNED = new Set(['apSettings', 'apTimeline', 'apYouTube']);
+const stickOwned = (name) => process.platform === 'darwin' && STICK_OWNED.has(name);
+function isStuck(name) { const v = (config.stickWins || {})[name]; return typeof v === 'boolean' ? v : stickOwned(name); }
+function stickApply() {
+  if (process.platform !== 'darwin' || !win || win.isDestroyed()) return;
+  for (const [name, c] of Object.entries(childWins)) {
+    try {
+      if (!STICK_OWNED.has(name) || !c || c.isDestroyed()) continue;
+      const want = isStuck(name) ? win : null;
+      if (c.getParentWindow() !== want) c.setParentWindow(want);
+    } catch {}
+  }
+}
+// On Windows these windows draw their own title bar (Windows keeps its minimize / maximize / close buttons at the
+// right of it), so the pin can sit in the title bar, right before the minimize button. Its colours follow the theme.
+let barColors = { color: '#171a23', symbolColor: '#c9cdd8' };
+const BAR_H = 32;
+// Their place and size: the page gives (and remembers) them as Windows counts a window — with the unseen border it
+// keeps around a window for resizing (8 at the left, the right and the bottom); Electron counts without it here.
+function ownBar(place) {
+  if (process.platform !== 'win32') return {};
+  const o = { titleBarStyle: 'hidden', titleBarOverlay: { ...barColors, height: BAR_H } };
+  if (place && place.width) Object.assign(o, { x: place.x + 8, y: place.y, width: Math.max(200, place.width - 16), height: Math.max(120, place.height - 8) });
+  return o;
+}
+ipcMain.on('win:bar', (_e, c) => {
+  if (!c || typeof c.color !== 'string' || typeof c.symbolColor !== 'string') return;
+  barColors = { color: c.color.slice(0, 40), symbolColor: c.symbolColor.slice(0, 40) };
+  if (process.platform !== 'win32') return;
+  for (const [name, w] of Object.entries(childWins)) {
+    if (name === 'apMini') continue;
+    try { if (w && !w.isDestroyed()) w.setTitleBarOverlay({ ...barColors, height: BAR_H }); } catch {}
+  }
+});
+function stickFollow() {
+  if (!win || win.isDestroyed() || win.isMinimized() || win.isMaximized() || win.isFullScreen()) return;
+  const b = win.getBounds(), l = stickLast;
+  stickLast = b;
+  if (!l || b.width !== l.width || b.height !== l.height) return;
+  const dx = b.x - l.x, dy = b.y - l.y;
+  if (!dx && !dy) return;
+  for (const [name, c] of Object.entries(childWins)) {
+    try {
+      if (stickOwned(name)) continue;                 // (macOS moves these itself while they belong to the player's window)
+      if (!isStuck(name) || !c || c.isDestroyed() || !c.isVisible() || c.isMinimized() || c.isFullScreen()) continue;
+      const p = c.getPosition();
+      c.setPosition(p[0] + dx, p[1] + dy);
+    } catch {}
+  }
+}
 function recKeepAbove() {
   setTimeout(() => {
     try {
@@ -283,7 +341,7 @@ function createWindow() {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
-          ...onPlayerScreen(features),
+          ...onPlayerScreen(features), ...ownBar(onPlayerScreen(features)),
           parent: win, title: 'Timeline — BK Audio Player', minWidth: 320, minHeight: 260,
           autoHideMenuBar: true, backgroundColor: '#171a23', icon: path.join(__dirname, 'renderer', 'icon.png'),
           fullscreenable: false,
@@ -296,8 +354,8 @@ function createWindow() {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
-          ...onPlayerScreen(features),
-          title: 'Recorder — BK Audio Player', minWidth: 340, minHeight: 380,
+          ...onPlayerScreen(features), ...ownBar(onPlayerScreen(features)),
+          title: 'Recorder — BK Audio Player', minWidth: 340, minHeight: 160,
           autoHideMenuBar: true, backgroundColor: '#171a23', icon: path.join(__dirname, 'renderer', 'icon.png'),
           fullscreenable: false, maximizable: false,
           webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
@@ -309,7 +367,7 @@ function createWindow() {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
-          ...onPlayerScreen(features),
+          ...onPlayerScreen(features), ...ownBar(onPlayerScreen(features)),
           parent: win, title: 'Add from YouTube — BK Audio Player', minWidth: 460, minHeight: 420,
           autoHideMenuBar: true, backgroundColor: '#171a23', icon: path.join(__dirname, 'renderer', 'icon.png'),
           minimizable: false, fullscreenable: false,
@@ -321,7 +379,7 @@ function createWindow() {
     return {
       action: 'allow',
       overrideBrowserWindowOptions: {
-        ...onPlayerScreen(features),
+        ...onPlayerScreen(features), ...ownBar(onPlayerScreen(features)),
         parent: win, title: 'Settings — BK Audio Player', minWidth: 360, minHeight: 300,
         autoHideMenuBar: true, backgroundColor: '#171a23', icon: path.join(__dirname, 'renderer', 'icon.png'),
         minimizable: false, fullscreenable: false,
@@ -331,6 +389,7 @@ function createWindow() {
   });
   win.webContents.on('did-create-window', (child, details) => {
     child.setMenu(null);
+    { const name = details.frameName; childWins[name] = child; child.on('closed', () => { if (childWins[name] === child) delete childWins[name]; }); stickApply(); }
     if (details.frameName === 'apMini') child.setAlwaysOnTop(true, 'floating');
     if (details.frameName === 'apRecorder') { recWindow = child; child.on('closed', () => { if (recWindow === child) recWindow = null; }); }
     else if (details.frameName !== 'apMini') { child.on('focus', recKeepAbove); child.on('closed', recKeepAbove); }
@@ -383,6 +442,9 @@ function createWindow() {
   win.on('restore', shown(true)); win.on('show', shown(true));
   win.on('resize', rememberBounds);
   win.on('move', rememberBounds);
+  stickLast = win.getBounds();
+  win.on('move', stickFollow);
+  win.on('resize', stickFollow);          // (its new size is noted: nothing moves)
   win.on('maximize', rememberBounds);
   win.on('unmaximize', rememberBounds);
   // a recording is running: closing the player asks first (closing ends the recording)
@@ -423,7 +485,7 @@ function applyGlobalShortcuts(enabled) {
 
 // ---------- IPC ----------
 ipcMain.handle('config:get', () => config);
-ipcMain.on('config:set', (_e, partial) => { if (restoring) return; Object.assign(config, partial); saveConfigSoon(); if (partial && 'keepAwake' in partial) awakeCheck(); });
+ipcMain.on('config:set', (_e, partial) => { if (restoring) return; Object.assign(config, partial); saveConfigSoon(); if (partial && 'keepAwake' in partial) awakeCheck(); if (partial && 'stickWins' in partial) stickApply(); });
 // where the music is (sent every 15 s while it plays): kept, and written with the next save — by itself only every
 // 30 s, so a day of music isn't thousands of rewrites of the whole settings file
 ipcMain.on('config:pos', (_e, partial) => {
@@ -938,10 +1000,24 @@ ipcMain.handle('rec:mic', async () => {
     return st === 'denied' || st === 'restricted' ? 'denied' : 'granted';
   } catch { return 'granted'; }
 });
+// the Recorder's window is exactly as tall as what it shows (no empty space; only its width can be dragged)
+ipcMain.on('rec:fit', (_e, h) => {
+  try {
+    if (!recWindow || recWindow.isDestroyed()) return;
+    h = Math.round(+h) || 0;
+    if (h < 120 || h > 1400) return;
+    const [cw, ch] = recWindow.getContentSize();
+    const frame = recWindow.getSize()[1] - ch;
+    recWindow.setMaximumSize(900, 2000); recWindow.setMinimumSize(340, 120);
+    if (ch !== h) recWindow.setContentSize(cw, h);
+    recWindow.setMinimumSize(340, h + frame); recWindow.setMaximumSize(900, h + frame);
+  } catch {}
+});
 ipcMain.handle('rec:info', () => ({ folder: recDir(), ...recorder.state() }));
 ipcMain.handle('rec:start', (_e, o) => { recQuitOk = false; return recorder.start({ ...(o || {}), dir: recDir() }); });      // (a Mac keeps running when its window is closed: every recording is asked about anew)
 ipcMain.on('rec:data', (_e, buf) => { try { recorder.write(Buffer.from(buf)); } catch {} });
 ipcMain.handle('rec:stop', () => recorder.stop());
+ipcMain.handle('rec:mark', (_e, name) => recorder.mark(name));
 ipcMain.handle('rec:choose', async (e) => {
   const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender) || win, { title: 'Folder for recordings', defaultPath: recDir(), properties: ['openDirectory', 'createDirectory'] });
   if (!r.canceled && r.filePaths[0] && !restoring) { config.recFolder = r.filePaths[0]; saveConfigSoon(); }
@@ -1060,7 +1136,7 @@ function m3uEntries(items) {
     const p = typeof it === 'string' ? it : it.path;
     const title = (typeof it === 'object' && it.name) || (fq.isFolderLine(p) ? path.basename((fq.parse(p) || {}).folder || '') || 'Folder'
       : isYtLink(p) ? 'YouTube' : path.basename(p, path.extname(p)));
-    const tm = typeof it === 'object' && it && (it.cut || it.wait || it.stop || it.pf || it.pu) ? `#BKTIMING:cut=${Math.round(+it.cut || 0)},wait=${Math.round(+it.wait || 0)},stop=${it.stop ? 1 : 0},pf=${Math.round(+it.pf || 0)}${/^\d\d:\d\d$/.test(it.pu || '') ? `,pu=${it.pu.replace(':', '')}` : ''}\n` : '';
+    const tm = typeof it === 'object' && it && (it.cut || it.wait || it.stop || it.pf || it.pu || it.wu || it.wn) ? `#BKTIMING:cut=${Math.round(+it.cut || 0)},wait=${Math.round(+it.wait || 0)},stop=${it.stop ? 1 : 0},pf=${Math.round(+it.pf || 0)}${/^\d\d:\d\d$/.test(it.pu || '') ? `,pu=${it.pu.replace(':', '')}` : ''}${/^\d\d:\d\d$/.test(it.wu || '') ? `,wu=${it.wu.replace(':', '')}` : ''}${it.wn ? ',wn=1' : ''}\n` : '';
     return `#EXTINF:-1,${String(title).replace(/[\r\n]+/g, ' ')}\n${tm}${p}`;
   }).join('\n');
 }
@@ -1078,6 +1154,10 @@ function withTiming(t, tm) {
   // until a time of day: 'HH:MM' (in a playlist file: pu=HHMM)
   let pu = tm.pu; if (typeof pu === 'number' && pu > 0) pu = String(pu).padStart(4, '0').replace(/^(\d\d)(\d\d)$/, '$1:$2');
   if (t.kind === 'folder' && /^\d\d:\d\d$/.test(pu || '')) { t.playUntil = pu; delete t.playFor; }
+  // a wait until a time of day, in place of a wait for a length of time (in a playlist file: wu=HHMM — 00:00 is wu=0000)
+  let wu = tm.wu; if (typeof wu === 'number' && wu >= 0) wu = String(wu).padStart(4, '0').replace(/^(\d\d)(\d\d)$/, '$1:$2');
+  if (/^([01]\d|2[0-3]):[0-5]\d$/.test(wu || '')) { t.waitUntil = wu; delete t.waitAfter; delete t.stopAfter; }
+  else if (+tm.wn) { t.waitNext = true; delete t.waitAfter; delete t.stopAfter; }        // (a wait until the next song's set time)
   return t;
 }
 // a playlist file's text: UTF-8 — or, a file another program saved in the Windows code page (names with accents
@@ -1193,9 +1273,9 @@ async function addToPlaylist(name, items) {
       const p = itemPath(it);
       d.paths.push(p);
       if (typeof it === 'object' && it.name && isYtLink(p)) d.names[p] = it.name;
-      if (typeof it === 'object' && it && (it.cut || it.wait || it.stop || it.pf || it.pu)) {   // (its timing, as playlists:save keeps it)
+      if (typeof it === 'object' && it && (it.cut || it.wait || it.stop || it.pf || it.pu || it.wu || it.wn)) {   // (its timing, as playlists:save keeps it)
         d.timing = d.timing || {};
-        d.timing[d.paths.length - 1] = { ...(it.cut ? { cut: it.cut } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.stop ? { stop: 1 } : {}), ...(it.pf ? { pf: it.pf } : {}), ...(it.pu ? { pu: it.pu } : {}) };
+        d.timing[d.paths.length - 1] = { ...(it.cut ? { cut: it.cut } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.stop ? { stop: 1 } : {}), ...(it.pf ? { pf: it.pf } : {}), ...(it.pu ? { pu: it.pu } : {}), ...(it.wu ? { wu: it.wu } : {}), ...(it.wn ? { wn: 1 } : {}) };
       }
     }
     d.saved = Date.now();
@@ -1219,7 +1299,7 @@ ipcMain.handle('playlists:save', async (_e, name, paths) => {
     for (const it of paths) if (typeof it === 'object' && it && isYtLink(it.path) && it.name) names[it.path] = it.name;
     const list = paths.map(it => (typeof it === 'string' ? it : it.path));
     const timing = {};
-    paths.forEach((it, k) => { if (typeof it === 'object' && it && (it.cut || it.wait || it.stop || it.pf || it.pu)) timing[k] = { ...(it.cut ? { cut: it.cut } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.stop ? { stop: 1 } : {}), ...(it.pf ? { pf: it.pf } : {}), ...(it.pu ? { pu: it.pu } : {}) }; });
+    paths.forEach((it, k) => { if (typeof it === 'object' && it && (it.cut || it.wait || it.stop || it.pf || it.pu || it.wu || it.wn)) timing[k] = { ...(it.cut ? { cut: it.cut } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.stop ? { stop: 1 } : {}), ...(it.pf ? { pf: it.pf } : {}), ...(it.pu ? { pu: it.pu } : {}), ...(it.wu ? { wu: it.wu } : {}), ...(it.wn ? { wn: 1 } : {}) }; });
     await writeFileSafe(path.join(playlistDir, safeName(name) + '.json'), JSON.stringify({ name, saved: Date.now(), paths: list, names, ...(Object.keys(timing).length ? { timing } : {}) }, null, 2));
   }
   syncShellPlaylists();

@@ -1430,11 +1430,22 @@ body.win-barred #app.rec-window { height: calc(100vh - var(--bar-h)); margin-top
 .sa-form-h .text-btn { margin-left: auto; font-weight: 500; }
 .sa-form-h .text-btn[hidden] { display: none; }
 #stopAtModal .yt-actions .reset-btn { margin-right: auto; color: #ffa94d; }
-/* “Folder name under each song” hidden (Settings › Show / hide): what a song in the queue carries — its set time,
+/* “Folder name under each song” hidden (Settings › Show / hide), or the Studio theme (it never shows that line): what
+   a song in the queue carries — its set time,
    ✂ a part, a wait, stop — still shows, beside its name (the row keeps its height) */
-#app.hide-sub .row.q .t { display: flex; align-items: center; }
-#app.hide-sub .row.q .t > div:first-child { flex: 0 1 auto; min-width: 0; }
-#app.hide-sub .row.q .t > .sub { display: flex !important; align-items: center; flex: none; overflow: visible; }
-#app.hide-sub .row.q .t > .sub > .qsub-t { display: none !important; }
+#app.hide-sub .row.q .t, .theme-studio .row.q .t { display: flex; align-items: center; }
+#app.hide-sub .row.q .t > div:first-child, .theme-studio .row.q .t > div:first-child { flex: 0 1 auto; min-width: 0; }
+#app.hide-sub .row.q .t > .sub, .theme-studio .row.q .t > .sub { display: flex !important; align-items: center; flex: none; overflow: visible; }
+#app.hide-sub .row.q .t > .sub > .qsub-t, .theme-studio .row.q .t > .sub > .qsub-t { display: none !important; }
 /* (the small icon in a tag sits level with its text) */
 .qtag > i[data-icon], .qat > i[data-icon], .qcut > i[data-icon] { width: 11px; height: 11px; }
+/* the line under a song in the queue: a long folder path is shortened (…) — it never pushes the song's tags (its set
+   time, ✂, wait, stop) off the end of the line */
+.row.q .t > .sub { display: flex; align-items: center; }
+.row.q .t > .sub > .qsub-t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.q .t > .sub > :not(.qsub-t) { flex: none; }
+/* (a tag is a little taller than the text beside it: it does not make its row taller than the others) */
+.row.q .t > .sub > .qat, .row.q .t > .sub > .qtag { margin-top: -2px; margin-bottom: -2px; }
+/* the Studio theme shows songs on one line (no folder line) — but a schedule's line (its times, days, songs) and the
+   line of what is coming up are what those rows say: they stay */
+.theme-studio .row.sched-row .sub, .theme-studio .row.soon-row .sub { display: block; }

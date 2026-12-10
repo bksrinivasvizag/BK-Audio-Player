@@ -163,6 +163,8 @@ const S = {
   resumeOnStart: false,  // when the app opens, carry on playing if it was playing when it was closed
 };
 const durations = new Map(); // path -> seconds
+// lengths in the Songs list (Settings › Show / hide — off unless switched on): read only for the rows on screen
+var resDurObs = null, resDurCells = new Map(), resWant = new Map();   // path → its cell; path → a song on screen whose length isn't known yet
 
 // ---- video files & YouTube: only their sound is played ----
 const VIDEO_EXTS = new Set(['MP4', 'M4V', 'MOV', 'MKV', 'AVI', 'WMV', 'FLV', 'MPG', 'MPEG']);
@@ -633,10 +635,32 @@ function renderResults() {
         <button class="icon-btn" data-act="play" title="Play now">${icon('playSmall')}</button>
         <button class="icon-btn" data-act="add" title="Add to queue">${icon('plus')}</button>
       </span>
+      <span class="dur">${durations.get(t.path) > 0 && !isLive(t) ? fmtTime(durations.get(t.path)) : ''}</span>
     </div>`).join('') +
     (results.length > RESULT_LIMIT ? `<div class="more">Showing ${RESULT_LIMIT} of ${results.length} — type to narrow down</div>` : '');
   if (rSel.size) { const have = new Set(shown.map(t => t.path)); for (const p of [...rSel]) if (!have.has(p)) rSel.delete(p); }
   updateSelBar();
+  resDurWatch();
+}
+// the lengths of the songs in this list: a length that isn't known yet is read when its row comes on screen (one
+// file at a time, after the queue's songs) and kept for next time — nothing is read while the lengths are hidden
+function resDurWatch() {
+  if (resDurObs) resDurObs.disconnect();
+  resDurCells.clear(); resWant.clear();
+  if (!isShown('resDur')) return;
+  const list = $('#resultsList');
+  if (!resDurObs) resDurObs = new IntersectionObserver((seen) => {
+    for (const e of seen) {
+      const t = results[+e.target.dataset.i]; if (!t) continue;
+      if (e.isIntersecting && !durations.has(t.path)) resWant.set(t.path, t); else resWant.delete(t.path);
+    }
+    if (resWant.size) probeNextDuration();
+  }, { root: list, rootMargin: '150px 0px' });
+  for (const row of list.querySelectorAll('.row.res')) {
+    const t = results[+row.dataset.i]; if (!t) continue;
+    resDurCells.set(t.path, row.querySelector('.dur'));
+    if (!t.yt && !durations.has(t.path)) resDurObs.observe(row);
+  }
 }
 $('#searchInput').addEventListener('input', markSearchActive);
 $('#searchInput').addEventListener('input', debounce(renderResults, 120));
@@ -1348,8 +1372,10 @@ function probeNextDuration() {
   if (probing) return;
   let item = pendingDurations.next();
   while (!item.done && durations.has(item.value.path)) item = pendingDurations.next();
-  if (item.done) return;
-  const t = item.value;
+  let t = item.done ? null : item.value;
+  // (after the queue's songs: the songs on screen in the Songs list, when their lengths are shown)
+  while (!t && resWant.size) { const [p, x] = resWant.entries().next().value; resWant.delete(p); if (!durations.has(p)) t = x; }
+  if (!t) return;
   probing = true;
   let done = false;
   let timeout;
@@ -1390,6 +1416,7 @@ function updateTrackDuration(path, seconds) {
   for (const cell of queueDurationCells.get(path) || []) {
     cell.textContent = duration ? fmtTime(duration) : '';
   }
+  const rc = resDurCells.get(path); if (rc) rc.textContent = duration ? fmtTime(duration) : '';
   updateQueueTitleDebounced();
 }
 
@@ -3642,7 +3669,7 @@ $('#uiZoom').addEventListener('change', (e) => { S.uiZoom = e.target.value; appl
 // every part of the window that can be hidden
 const SHOW_ITEMS = [
   ['Library list', [['fav', 'Favourites'], ['recent', 'Recently played'], ['most', 'Most played'], ['live', 'YouTube live channels'], ['addAll', '“Add all” button'], ['rescan', 'Rescan button']]],
-  ['Songs', [['mediaFilter', 'All / Songs / Videos filter'], ['sub', 'Folder name under each song'], ['fmt', 'Format tags (MP3, FLAC…)'], ['dur', 'Song lengths in the queue'], ['acts', 'Quick buttons on hover'], ['cueBtn', 'Pre-listen buttons']]],
+  ['Songs', [['mediaFilter', 'All / Songs / Videos filter'], ['sub', 'Folder name under each song'], ['fmt', 'Format tags (MP3, FLAC…)'], ['dur', 'Song lengths in the queue'], ['resDur', 'Song lengths in the Songs list (read as the songs come on screen)'], ['acts', 'Quick buttons on hover'], ['cueBtn', 'Pre-listen buttons']]],
   ['Queue', [['ytBtn', 'YouTube button'], ['queueTools', 'Save / playlists / clear buttons'], ['queueMore', 'Queue tools (⋯) button']]],
   ['Player', [['art', 'Album art'], ['favBtn', 'Favourite (♡) button'], ['times', 'Time counters'], ['shuffle', 'Shuffle'], ['loopAll', 'Loop all'], ['loopOne', 'Loop one'],
               ['stop', 'Stop'], ['fade', 'Fade out'], ['stopEachBtn', 'Stop after each song'], ['transBtn', '“Between songs” button (only while a silence or a smooth fade is set)'], ['stopAtBtn', '“Stop the music at a time” button'], ['clearEnd', 'Clear at end'], ['removePlayed', 'Remove played'], ['volume', 'Volume'], ['output', 'Sound output'], ['speed', 'Speed'], ['sleep', 'Sleep timer']]],
@@ -3650,7 +3677,9 @@ const SHOW_ITEMS = [
   ['Timeline', [['tlBtn', 'A — Timeline window button (beside the Scheduler)'], ['tlQueue', 'B — Start times in the queue, and where a schedule cuts in'], ['tlBar', 'C — Timeline bar of the next hour under the player'], ['tlSide', 'D — Timeline panel on the right (opens and folds with a small arrow)']]],
   ['Top bar', [['recBtn', 'Recorder button'], ['recMarkBtn', 'Marker button beside it (only while it records)'], ['clock', 'Clock (the time now, with seconds)'], ['tbNow', 'Name of the playing file'], ['libBtn', 'Library panel button'], ['miniBtn', 'Mini player button'], ['themePick', 'Theme picker']]],
 ];
-const isShown = (k) => S.show[k] !== false;
+// (these are hidden until they are switched on; everything else is shown until it is hidden)
+const SHOW_OFF = new Set(['resDur']);
+const isShown = (k) => (SHOW_OFF.has(k) ? S.show[k] === true : S.show[k] !== false);
 function buildShowChecks() {
   $('#showChecks').innerHTML = SHOW_ITEMS.map(([group, items]) =>
     `<div class="show-group">${group}</div>` +
@@ -3670,10 +3699,11 @@ function applyShow() {
 }
 $('#showChecks').addEventListener('change', (e) => {
   const k = e.target.dataset.show; if (!k) return;
-  if (e.target.checked) delete S.show[k]; else S.show[k] = false;
+  if (SHOW_OFF.has(k)) { if (e.target.checked) S.show[k] = true; else delete S.show[k]; }
+  else if (e.target.checked) delete S.show[k]; else S.show[k] = false;
   applyShow(); renderFolders(); renderResults(); save();
 });
-$('#showAllBtn').onclick = () => { S.show = {}; applyShow(); renderFolders(); renderResults(); save(); toast('Everything is shown again'); };
+$('#showAllBtn').onclick = () => { S.show = {}; for (const k of SHOW_OFF) S.show[k] = true; applyShow(); renderFolders(); renderResults(); save(); toast('Everything is shown again'); };
 buildShowChecks();
 
 // right-click a control → "Hide"
@@ -5142,7 +5172,7 @@ const appReady = (async function init() {
   S.counts = cfg.counts && typeof cfg.counts === 'object' ? cfg.counts : {};
   S.resume = cfg.resume && typeof cfg.resume === 'object' ? cfg.resume : {};
   S.resumeLong = cfg.resumeLong !== false; $('#resumeLong').checked = S.resumeLong;
-  S.show = {}; for (const [k, v] of Object.entries(cfg.show || {})) if (v === false) S.show[k] = false;
+  S.show = {}; for (const [k, v] of Object.entries(cfg.show || {})) { if (v === false) S.show[k] = false; else if (v === true && SHOW_OFF.has(k)) S.show[k] = true; }
   S.uiZoom = cfg.uiZoom || 'auto';
   setTimeMode(cfg.timeMode || 'left');
   setTextSize(cfg.textSize || 1);

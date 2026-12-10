@@ -452,6 +452,7 @@ body.resizing-col { cursor: col-resize; } body.resizing-row { cursor: row-resize
 #app.hide-sub .row .t .sub,
 #app.hide-fmt .fmt,
 #app.hide-dur .q .dur,
+#app.hide-resDur .res .dur,
 #app.hide-acts .row .acts,
 body.cue-off [data-act="cue"], body.cue-off #cueRow, body.cue-off .cue-only,   /* pre-listen turned off (Settings › Sound output) */
 #app.hide-cueBtn [data-act="cue"],
@@ -1449,3 +1450,5 @@ body.win-barred #app.rec-window { height: calc(100vh - var(--bar-h)); margin-top
 /* the Studio theme shows songs on one line (no folder line) — but a schedule's line (its times, days, songs) and the
    line of what is coming up are what those rows say: they stay */
 .theme-studio .row.sched-row .sub, .theme-studio .row.soon-row .sub { display: block; }
+/* a song's length in the Songs list (Settings › Show / hide) */
+.row.res .dur { min-width: 34px; text-align: right; }

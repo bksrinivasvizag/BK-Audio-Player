@@ -1128,7 +1128,7 @@ function queueRowHtml(t, i, studio) {
     return `
     <div class="row q qfolder ${on ? 'fon' : ''} ${qSel.has(t) ? 'sel' : ''}" data-i="${i}" draggable="true" title="${esc(t.folder)}">
       <span class="grip">${icon('grip')}</span>${on ? `<span class="num">${audio.paused ? icon('pause') : EQ_HTML}</span>` : `<span class="num">${studio ? String(i + 1).padStart(2, '0') : i + 1}</span>`}
-      ${tlRowTime(t)}<div class="t"><div>${icon('folderOpen')}${esc(t.name)}${chev}</div><div class="sub">${sub}${atTag(t)}${timingTags(t)}${tlRowCut(t)}</div></div>
+      ${tlRowTime(t)}<div class="t"><div>${icon('folderOpen')}${esc(t.name)}${chev}</div><div class="sub"><span class="qsub-t">${sub}</span>${atTag(t)}${timingTags(t)}${tlRowCut(t)}</div></div>
       <span class="acts">
         <button class="icon-btn" data-act="fopts" title="Folder options">${icon('gear')}</button>
         <button class="icon-btn" data-act="reveal" title="Open the folder">${icon('reveal')}</button>
@@ -1141,7 +1141,7 @@ function queueRowHtml(t, i, studio) {
   return `
     <div class="row q ${i === S.current ? 'cur' : ''} ${qSel.has(t) ? 'sel' : ''} ${S.current > i && !S.shuffle && !t.sched ? 'played' : ''} ${t.sched ? 'sched' : ''} ${t.ff ? 'qchild' : ''} ${t.ff && !t.ff.entry.open && !queueIsVirtual() ? 'qhide' : ''}" data-i="${i}" draggable="true" title="${esc(t.path)}">
       <span class="grip">${icon('grip')}</span>${queueLead(i, studio)}
-      ${tlRowTime(t)}<div class="t"><div>${mediaMark(t)}${esc(t.name || 'YouTube video')}${favMark(t)}</div><div class="sub">${queueSub(t)}${atTag(t)}${timingTags(t)}${tlRowCut(t)}</div></div>
+      ${tlRowTime(t)}<div class="t"><div>${mediaMark(t)}${esc(t.name || 'YouTube video')}${favMark(t)}</div><div class="sub"><span class="qsub-t">${queueSub(t)}</span>${atTag(t)}${timingTags(t)}${tlRowCut(t)}</div></div>
       ${studio ? `<span class="fmt">${esc(t.ext)}</span>` : ''}
       <span class="acts">
         <button class="icon-btn" data-act="cue" title="Pre-listen (headphones)">${icon('headphones')}</button>
@@ -5326,7 +5326,7 @@ function setYtState(id, st) {
   // update just those rows (redrawing the whole queue would swallow clicks while downloads report progress)
   qList.querySelectorAll('.q').forEach(row => {
     const t = S.queue[+row.dataset.i];
-    if (t && t.yt === id) { const sub = row.querySelector('.sub'); if (sub) sub.innerHTML = queueSub(t); }
+    if (t && t.yt === id) { const sub = row.querySelector('.sub .qsub-t'); if (sub) sub.innerHTML = queueSub(t); }
   });
 }
 function applyYtInfo(id) {

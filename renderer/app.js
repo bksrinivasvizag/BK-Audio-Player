@@ -3902,6 +3902,7 @@ function syncSettingsTheme() {
 }
 function settingsClosed() {
   clearInterval(settingsWatch); settingsWatch = null;
+  setFindClear();
   if (settingsDialog.ownerDocument !== document) $('#settingsModal').appendChild(document.adoptNode(settingsDialog));
   settingsWin = null;
 }
@@ -3925,11 +3926,13 @@ function settingsClosed() {
   body.addEventListener('click', (e) => {
     const h = e.target.closest('.set-sec-head'); if (!h) return;
     const sec = h.parentElement;
+    if (setFindOn) { openSetSec(sec.dataset.sec); return; }     // (while finding: the whole section, and the search is over)
     openSetSec(sec.classList.contains('open') ? null : sec.dataset.sec);
   });
 })();
 // open one section (and close the others); null closes them all
 function openSetSec(name) {
+  if (name && setFindOn) setFindClear();          // (a section is opened: what was being looked for is put away)
   let opened = null;
   settingsDialog.querySelectorAll('.set-sec').forEach(s => {
     const on = s.dataset.sec === name;
@@ -3939,6 +3942,147 @@ function openSetSec(name) {
   });
   if (opened) setTimeout(() => opened.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30);
 }
+// ---- Settings: “Find a setting…” — type a word: only the settings with it stay, each under its section ----
+// Every row of every section is looked through as it is on screen (its words, its choices, its notes), so a new setting
+// is found without being listed anywhere. Below: other words people use for a setting — found too, never shown.
+const SET_FIND_SEC = {
+  'Help': 'manual guide instructions how to use',
+  'Theme': 'colour color colours colors dark light look skin appearance',
+  'Display': 'size zoom scale font screen name',
+  'Show / hide': 'hide show visible buttons panels remove tidy clean',
+  'Sound output': 'sound card soundcard speaker speakers audio device headphones output',
+  'Playback': 'play playing',
+  'Folders in the queue': 'folder entry random shuffle',
+  'YouTube': 'yt video download stream live channel',
+  'Scheduler': 'schedule schedules timer time alarm automatic',
+  'Recording': 'record recorder microphone mic line input',
+  'Running unattended': 'sleep awake power standby 24 hours all day',
+  'Remote control (Stream Deck / phone)': 'mobile tablet wifi wi-fi qr link web browser',
+  'Updates': 'update version upgrade new release',
+  'Backup': 'back up restore export import save settings copy',
+  'Operator lock': 'password pin protect lock security',
+  'Keyboard shortcuts': 'keys hotkey hotkeys shortcut key',
+};
+const SET_FIND_WORDS = [
+  ['#playerNameIn', 'station title rename'], ['#uiZoom', 'zoom scale bigger smaller dpi'], ['#textSize', 'font letters bigger smaller'],
+  ['#outputSelect2', 'speaker speakers audio device main output'], ['#cueOnChk', 'cue preview monitor'], ['#cueSelect', 'cue preview monitor second output'],
+  ['#timeMode', 'counter elapsed remaining clock'], ['#fadeLen', 'fade out seconds'], ['#longCutOn', 'limit shorten cut minutes'],
+  ['#trimSilenceSet', 'trim gap quiet blank'], ['#resumeLong', 'position continue bookmark resume'], ['#resumeOnStart', 'autoplay auto play resume start power cut restart'],
+  ['#startLogin', 'startup start-up autostart boot start with windows login'], ['#shellMenu', 'explorer finder context menu send to'], ['#globalKeys', 'hotkey hotkeys keyboard background'],
+  ['#stopEachSet', 'pause manual one by one'], ['#clearEndChk', 'empty'], ['#removePlayedChk', 'delete played'],
+  ['#transitionSel', 'crossfade cross-fade gap silence pause mix'], ['#levelingSet', 'normalize normalise volume level loud quiet compressor'],
+  ['#miniMinSet', 'small window compact'], ['#annOnSet', 'talk over talkover duck ducking microphone mic speak'],
+  ['#ytQualitySet', 'bitrate kbps mp3'], ['#ytNasMode', 'network copy second folder'], ['#ytUpdateBtn', 'yt-dlp downloader'],
+  ['#setSchedOn', 'timer automatic'], ['#schedWarnSet', 'clash conflict'], ['#setSchedFolder', 'offline copies nas usb pendrive'],
+  ['#recSourceSet', 'microphone mic line input mixer source'], ['#recFormatSet', 'mp3 wav flac type'], ['#recKbpsSet', 'bitrate kbps quality'],
+  ['#recFolderSet', 'save location path where'], ['#recPrefixSet', 'filename name prefix'], ['#recMarkListSet', 'marker markers csv audition cue'],
+  ['#awakeMode', 'sleep power standby screen saver'], ['#remoteOn', 'phone mobile stream deck web'], ['#remoteLan', 'wifi wi-fi network qr'],
+  ['#remoteKey', 'password code'], ['#autoUpdate', 'automatic update upgrade'], ['#updateCheckBtn', 'upgrade new release'],
+  ['#backupSaveBtn', 'export'], ['#backupRestoreBtn', 'import'], ['#abOn', 'automatic daily'], ['#lockPin1', 'password protect'],
+];
+const setNorm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘]/g, "'").replace(/\s+/g, ' ');
+for (const [sel, words] of SET_FIND_WORDS) {
+  const el = settingsDialog.querySelector(sel);
+  const row = el && (el.closest('.set-row, .fo-row, tr, .pl-folder, .show-checks > label') || el);
+  if (row) row.dataset.find = ((row.dataset.find || '') + ' ' + words).trim();
+}
+var setFindOn = false;
+// a section's rows, in the groups that are shown together: a setting, the small buttons that belong to it and the notes
+// under it; a list of ticks or keys is taken apart, each line by itself under its small heading
+function setFindGroups(body) {
+  const groups = []; let last = null;
+  const justButtons = (el) => el.matches('.set-row') && !el.querySelector('input, select, textarea') && !!el.querySelector('button')
+    && ![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+  const walk = (box) => {
+    let head = null;
+    for (const el of box.children) {
+      if (el.matches('.show-checks, table.keys, .keys > tbody, .remote-info, .fo-form')) { walk(el); last = null; continue; }
+      if (el.matches('.show-group')) { head = { els: [el], kids: [], isHead: true }; groups.push(head); last = null; continue; }
+      const prev = last && last.els[last.els.length - 1];
+      if (last && (el.matches('.set-note') || (justButtons(el) && (prev.matches('.pl-folder, .set-note') || prev.querySelector('input, select'))))) { last.els.push(el); continue; }
+      last = { els: [el], head }; groups.push(last); if (head) head.kids.push(last);
+    }
+  };
+  walk(body);
+  return groups;
+}
+const setFindText = (g) => setNorm(g.els.map(el => el.matches('.help-box') ? '' : [el.textContent, el.dataset.find || '',
+  ...[...el.querySelectorAll('[placeholder], [title], [data-find]')].map(x => `${x.getAttribute('placeholder') || ''} ${x.title || ''} ${x.dataset.find || ''}`)].join(' ')).join(' '));
+function setFindMarks(terms, boxes) {
+  const d = settingsDialog.ownerDocument, w = d.defaultView;
+  if (!w || !w.CSS || !w.CSS.highlights || !w.Highlight) return;
+  w.CSS.highlights.delete('set-find');
+  if (!terms.length) return;
+  const ranges = [];
+  for (const box of boxes) {
+    const tw = d.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+      const txt = n.nodeValue, low = txt.toLowerCase();
+      if (low.length !== txt.length || n.parentElement.closest('select, script, style')) continue;
+      for (const t of terms) for (let i = low.indexOf(t); i >= 0; i = low.indexOf(t, i + t.length)) { const r = d.createRange(); r.setStart(n, i); r.setEnd(n, i + t.length); ranges.push(r); }
+    }
+  }
+  if (ranges.length) w.CSS.highlights.set('set-find', new w.Highlight(...ranges));
+}
+function setFindRun() {
+  const input = $('#setFindIn'); if (!input) return;
+  const terms = setNorm(input.value).split(' ').filter(Boolean);
+  const dlg = settingsDialog, secs = [...dlg.querySelectorAll('.set-sec')];
+  dlg.querySelectorAll('.sf-hide').forEach(el => el.classList.remove('sf-hide'));
+  secs.forEach(s => s.classList.remove('sf-none'));
+  setFindOn = terms.length > 0;
+  dlg.classList.toggle('sf-on', setFindOn);
+  $('#setFind').classList.toggle('on', setFindOn);
+  $('#setFindClear').hidden = !input.value;
+  $('#setFindInfo').hidden = !setFindOn;
+  if (!setFindOn) { setFindMarks([], []); return; }
+  let found = 0; const shown = [];
+  for (const sec of secs) {
+    const secText = setNorm(sec.dataset.sec + ' ' + (SET_FIND_SEC[sec.dataset.sec] || ''));
+    const all = terms.every(t => secText.includes(t));                     // the section itself is what was asked for: all of it
+    const groups = setFindGroups(sec.querySelector('.set-sec-body'));
+    const seen = (g) => g.els.some(el => el.getClientRects().length > 0);   // (not a row this computer or these settings don't show)
+    const hit = new Map();
+    for (const g of groups) {
+      const text = setFindText(g);
+      hit.set(g, all || (terms.every(t => text.includes(t) || secText.includes(t)) && terms.some(t => text.includes(t))));
+    }
+    let n = 0;
+    for (const g of groups) {
+      if (g.isHead) continue;
+      const want = hit.get(g) || (g.head && hit.get(g.head));
+      g.on = want && seen(g);                // (a row that is not on screen now is not counted — and not held back if it comes)
+      if (g.on) { n++; shown.push(...g.els); } else if (!want) g.els.forEach(el => el.classList.add('sf-hide'));
+    }
+    for (const g of groups) if (g.isHead) { const on = g.kids.some(k => k.on); if (on) shown.push(...g.els); else g.els.forEach(el => el.classList.add('sf-hide')); }
+    sec.classList.toggle('sf-none', !n);
+    if (n) shown.push(sec.querySelector('.set-sec-head'));
+    found += n;
+  }
+  $('#setFindCount').textContent = found ? `${found} found` : `No setting has “${input.value.trim()}”.`;
+  setFindMarks(terms, shown);
+  dlg.querySelector('.dlg-body').scrollTop = 0;
+}
+function setFindClear(focus) {
+  const input = $('#setFindIn'); if (!input) return;
+  if (input.value || setFindOn) { input.value = ''; setFindRun(); }
+  if (focus) input.focus();
+}
+$('#setFindIn').addEventListener('input', debounce(setFindRun, 100));
+$('#setFindIn').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && e.target.value) { e.preventDefault(); e.stopPropagation(); setFindClear(true); }   // (Esc clears first; again, it closes Settings)
+  if (e.key === 'Enter') {      // to the first setting found
+    setFindRun();
+    const first = [...settingsDialog.querySelectorAll('.sf-on .set-sec:not(.sf-none) .set-sec-body :is(input, select, button, textarea)')].find(el => el.getClientRects().length && !el.disabled);
+    if (first) first.focus();
+  }
+});
+$('#setFindClear').onclick = () => setFindClear(true);
+$('#setFindHelp').onclick = () => {
+  const q = $('#setFindIn').value.trim();
+  showHelp();
+  const h = $('#helpSearch'); if (h) { h.value = q; renderHelpList(); }
+};
 function openSettings(section = null) {
   if (!lockOk(() => openSettings(section))) return;
   refreshDevices(); refreshYtSettings(); loadSchedSettings(); loadBackupNote(); loadAutoBackup(); showAwake(); showLock(); recSetFill();
@@ -3960,8 +4104,10 @@ function openSettings(section = null) {
   d.getElementById('app').appendChild(d.adoptNode(settingsDialog));
   stickAdd(win, 'apSettings');
   syncSettingsTheme();
+  if (!section) setTimeout(() => { if (settingsWin === win && !win.closed) $('#setFindIn')?.focus(); }, 200);   // ready to type what you are looking for
   win.addEventListener('keydown', (e) => {
     if (e.key === 'F1') { e.preventDefault(); showHelp(); return; }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f') { e.preventDefault(); const f = $('#setFindIn'); if (f) { f.focus(); f.select(); } return; }
     if (e.key === 'Escape') { if (closeHelpZoom()) return; win.close(); }   // (an enlarged help picture closes first)
   });
   const remember = () => {   // (while closing, the window may report size 0: keep the last real size then)

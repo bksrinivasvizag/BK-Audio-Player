@@ -1452,3 +1452,28 @@ body.win-barred #app.rec-window { height: calc(100vh - var(--bar-h)); margin-top
 .theme-studio .row.sched-row .sub, .theme-studio .row.soon-row .sub { display: block; }
 /* a song's length in the Songs list (Settings › Show / hide) */
 .row.res .dur { min-width: 34px; text-align: right; }
+/* ---- Settings: “Find a setting…” (above the sections; it stays while they scroll) ---- */
+.settings-dialog .set-find { margin: 10px 18px 6px; }
+.settings-window .set-find { margin: 8px 44px 6px 18px; }      /* (room for the pin in the corner — on a Mac) */
+body.win-barred .settings-window .set-find { margin-right: 28px; } /* (Windows: the pin is in the window's own bar) */
+.settings-dialog #setFindClear[hidden] { display: none; }
+.settings-dialog .set-find.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.settings-dialog #setFindClear { flex: none; width: 24px; height: 24px; }
+.settings-dialog #setFindClear i { width: 14px; height: 14px; }
+.settings-dialog .set-find-info { display: flex; align-items: center; gap: 12px; margin: 0 18px 4px; padding: 0 2px; font-size: calc(12px * var(--fs)); color: var(--muted); flex: none; }
+.settings-dialog .set-find-info[hidden] { display: none; }
+.settings-dialog .set-find-info .link-btn { margin-left: auto; }
+/* while finding: every section that has something is open and shows only that; the rest are put away */
+.settings-dialog.sf-on .set-sec > .set-sec-body { display: block; }
+.settings-dialog.sf-on .set-sec.sf-none, .settings-dialog.sf-on .sf-hide { display: none !important; }
+.settings-dialog.sf-on .set-sec-head .chev { transform: rotate(-90deg); }
+::highlight(set-find) { background-color: color-mix(in srgb, var(--accent) 38%, transparent); color: inherit; }
+/* ---- Pre-listen: Close sits at the end of the song-name line, in a box (it is not beside “Add to queue” any more) ---- */
+/* (“Add to queue” is a small named button beside “Play in main”, not a bare +) */
+.cue-ctrl .cue-main { white-space: nowrap; flex: none; }
+.cue-head { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.cue-head .cue-name { flex: 1 1 auto; min-width: 0; align-self: center; }
+.cue-row .cue-close { flex: none; margin-left: auto; width: 22px; height: 22px; border-radius: 5px; color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--text) 40%, transparent); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.cue-row .cue-close i { width: 13px; height: 13px; }
+.cue-row .cue-close:hover, .cue-row .cue-close:focus-visible { background: #e5534b; border-color: #e5534b; color: #fff; }

@@ -185,9 +185,12 @@
         </div>
 
         <div class="cue-row" id="cueRow" hidden>
-          <!-- the whole song name, small, above the controls (wraps when long) -->
-          <div id="cueName" class="cue-name"></div>
-          <!-- top line: time, position, speed, volume, add to queue, close -->
+          <!-- the whole song name, small, above the controls (wraps when long) — and Close at its end, in a box of its own, away from “Add to queue” -->
+          <div class="cue-head">
+            <div id="cueName" class="cue-name"></div>
+            <button id="cueClose" class="icon-btn small cue-close" title="Close pre-listen"><i data-icon="x"></i></button>
+          </div>
+          <!-- top line: time, position, speed, volume -->
           <div class="cue-top">
             <span class="cue-badge" title="Pre-listen"><i data-icon="headphones"></i><span class="cue-badge-text">Pre-listen</span></span>
             <span id="cueTime" class="time cue-time"></span>
@@ -199,10 +202,8 @@
               </select>
             </label>
             <input type="range" id="cueVol" class="range vol cue-vol" min="0" max="100" value="80" title="Pre-listen volume">
-            <button id="cueAdd" class="icon-btn small" title="Add to queue"><i data-icon="plus"></i></button>
-            <button id="cueClose" class="icon-btn small" title="Close pre-listen"><i data-icon="x"></i></button>
           </div>
-          <!-- second line: which sound card it plays on, ±10 s / play / pause / stop / next, play in the main player -->
+          <!-- second line: which sound card it plays on, ±10 s / play / pause / stop / next, then the two named buttons: Play in main, Add to queue -->
           <div class="cue-ctrl">
             <label class="cue-out" id="cueOut" title="Sound card the pre-listen plays on"><i data-icon="headphones"></i><select id="cueSelect2"></select></label>
             <span class="cue-btns">
@@ -214,6 +215,7 @@
               <button id="cueNext" class="icon-btn small" title="Pre-listen the next song in the queue (N)"><i data-icon="next"></i></button>
             </span>
             <button id="cueToMain" class="text-btn cue-main" title="Play this song in the main player, from where the pre-listen is"><i data-icon="vol"></i><span>Play in main</span></button>
+            <button id="cueAdd" class="text-btn cue-main cue-add" title="Add this song to the end of the queue"><i data-icon="plus"></i><span>Add to queue</span></button>
           </div>
         </div>
       </div>
@@ -239,6 +241,9 @@
   <div class="modal floating" id="settingsModal" hidden>
     <div class="dialog settings-dialog">
       <div class="dlg-hdr" title="Drag to move"><span>Settings<span class="drag-hint">drag to move</span></span><button class="icon-btn" data-close><i data-icon="x"></i></button></div>
+      <!-- “Find a setting…”: type a word and only the settings with it stay, in their sections (above the list, it does not scroll away) -->
+      <div class="search set-find" id="setFind"><i data-icon="search"></i><input id="setFindIn" type="search" placeholder="Find a setting…" aria-label="Find a setting" autocomplete="off" spellcheck="false"><button id="setFindClear" class="icon-btn" title="Clear (Esc)" hidden><i data-icon="x"></i></button></div>
+      <div class="set-find-info" id="setFindInfo" hidden><span id="setFindCount"></span><button id="setFindHelp" class="link-btn" title="Search the Help topics for the same words">Look in Help</button></div>
       <div class="dlg-body">
         <h4>Help</h4>
         <!-- topics you can search, with pictures (renderer/help/help.js); F1 opens it -->

@@ -270,7 +270,7 @@
           <input id="playerNameIn" type="text" maxlength="40" spellcheck="false" autocomplete="off" title="This player’s own name — in the top bar, as the window’s title and on the phone remote">
           <button id="playerNameSave">Save</button>
         </div>
-        <div class="set-note player-name-note" id="playerNameNote"></div>
+        <div class="set-note player-name-note" id="playerNameNote" data-info=".player-name-row"></div>
         <label class="set-row">Interface size
           <select id="uiZoom" title="Make everything smaller or larger (Ctrl + plus, Ctrl + minus, Ctrl + 0)">
             <option value="auto">Auto (fit my screen)</option>
@@ -311,8 +311,8 @@
           <select id="cueSelect" title="Second sound card used to preview songs"></select>
           <button id="testCueBtn" title="Play a short beep on this sound card">Test</button>
         </div>
-        <div class="set-note flush">“Test” plays a short beep on that sound card.</div>
-        <div class="set-note mac-only">If macOS asks to let BK Audio Player use the microphone when a song starts: the app never records anything. macOS asks because the chosen sound output also has microphone inputs (for example Jump Desktop Audio or a virtual audio cable). To avoid the question, choose an output-only device above, such as the Mac’s speakers or HDMI.</div>
+        <div class="set-note flush" data-info='sec:Sound output'>“Test” plays a short beep on that sound card.</div>
+        <div class="set-note mac-only" data-info='sec:Sound output'>If macOS asks to let BK Audio Player use the microphone when a song starts: the app never records anything. macOS asks because the chosen sound output also has microphone inputs (for example Jump Desktop Audio or a virtual audio cable). To avoid the question, choose an output-only device above, such as the Mac’s speakers or HDMI.</div>
 
         <h4>Playback</h4>
         <label class="set-row">Times around the progress bar
@@ -326,19 +326,19 @@
           <select id="fadeLen"><option value="1">1 s</option><option value="2">2 s</option><option value="3">3 s</option><option value="5">5 s</option><option value="8">8 s</option><option value="10">10 s</option><option value="15">15 s</option><option value="20">20 s</option><option value="30">30 s</option></select>
         </label>
         <div class="set-row inline long-cut"><label class="check"><input type="checkbox" id="longCutOn"> Long songs: play only the first</label><input type="number" id="longCutPlay" class="fo-num" min="1" max="600" step="1" value="3"><span>min, when a song is longer than</span><input type="number" id="longCutOver" class="fo-num" min="1" max="600" step="1" value="10"><span>min</span></div>
-        <div class="set-note" id="longCutNote"></div>
+        <div class="set-note" id="longCutNote" data-info=".long-cut"></div>
         <label class="set-row check"><input type="checkbox" id="trimSilenceSet"> Skip silence at the start and the end of songs</label>
-        <div class="set-note">A song starts at its first sound, and the next one starts when its last sound has ended — the quiet seconds some recordings have at either end are passed over. Songs in your folders only (not YouTube streams, live streams or video files); each file is measured once, the first time it plays.</div>
+        <div class="set-note" data-info='label:has(#trimSilenceSet)'>A song starts at its first sound, and the next one starts when its last sound has ended — the quiet seconds some recordings have at either end are passed over. Songs in your folders only (not YouTube streams, live streams or video files); each file is measured once, the first time it plays.</div>
         <label class="set-row check"><input type="checkbox" id="resumeLong" checked> Remember where I stopped in long tracks (10 min or more)</label>
         <label class="set-row check"><input type="checkbox" id="resumeOnStart"> When BK Audio Player opens, carry on playing if it was playing when it was closed</label>
         <label class="set-row check"><input type="checkbox" id="startLogin"> <span id="startLoginLabel">Open BK Audio Player when I log in</span></label>
         <label class="set-row check"><input type="checkbox" id="shellMenu" checked> <span id="shellMenuLabel">Show BK Audio Player in the File Explorer right-click menu</span></label>
-        <div class="set-note" id="shellMenuNote">Right-click a folder → “Add to BK Audio Player library”, or an audio or video file → “Add to BK Audio Player queue”, “Add to BK Audio Player playlist” (your saved playlists, or a new one) or “Play in BK Audio Player”. On Windows 11 these are under “Show more options” (or Shift + right-click).</div>
+        <div class="set-note" id="shellMenuNote" data-info="label:has(#shellMenu)">Right-click a folder → “Add to BK Audio Player library”, or an audio or video file → “Add to BK Audio Player queue”, “Add to BK Audio Player playlist” (your saved playlists, or a new one) or “Play in BK Audio Player”. On Windows 11 these are under “Show more options” (or Shift + right-click).</div>
         <label class="set-row check"><input type="checkbox" id="globalKeys"> Global shortcuts (work while the app is in the background): <span class="mod">Ctrl</span> + <span class="alt">Alt</span> + <span class="shift">Shift</span> + Space / ← / → / ↑ / ↓</label>
         <div class="set-note warn" id="globalKeysNote" hidden></div>
 
         <h4>Folders in the queue</h4>
-        <div class="set-note fo-intro">A folder can be one entry in the queue (or in a playlist): when its turn comes, some of its songs play, then the queue goes on. Add one with right-click on a library folder › “Add to queue as a folder”, or the queue’s ⋯ menu › “Add a folder”. These options are for every folder without options of its own — right-click a folder in the queue › “Folder options…” to give it its own.</div>
+        <div class="set-note fo-intro" data-info='sec:Folders in the queue'>A folder can be one entry in the queue (or in a playlist): when its turn comes, some of its songs play, then the queue goes on. Add one with right-click on a library folder › “Add to queue as a folder”, or the queue’s ⋯ menu › “Add a folder”. These options are for every folder without options of its own — right-click a folder in the queue › “Folder options…” to give it its own.</div>
         <div class="fo-form" id="foDefForm"></div>
 
         <h4>Extra features</h4>
@@ -357,12 +357,12 @@
         <label class="set-row check"><input type="checkbox" id="miniMinSet" checked> Minimize the main window when the mini player opens</label>
         <div class="set-row inline ann-row"><label class="check"><input type="checkbox" id="annOnSet"> Announcement button — lowers the music to</label>
           <select id="annLevelSet"><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option></select><span>of its volume</span></div>
-        <div class="set-note">A button beside the volume (and the key <b>A</b>): press it before you speak into the microphone — the music goes down softly and keeps playing; press it again and it comes back up. Schedules, the queue and the timers go on as usual meanwhile.</div>
+        <div class="set-note" data-info='.ann-row'>A button beside the volume (and the key <b>A</b>): press it before you speak into the microphone — the music goes down softly and keeps playing; press it again and it comes back up. Schedules, the queue and the timers go on as usual meanwhile.</div>
 
         <h4>YouTube</h4>
-        <div class="set-note">Use the YouTube button above the queue, <span class="mod">Ctrl</span>+V or drag a link from your browser — the “Add from YouTube” window opens. Choose <b>Stream</b> or <b>Download</b> (MP3) for each link. Only the sound plays. Right-click a YouTube song → “Save sound” to keep it later.</div>
+        <div class="set-note" data-info='sec:YouTube'>Use the YouTube button above the queue, <span class="mod">Ctrl</span>+V or drag a link from your browser — the “Add from YouTube” window opens. Choose <b>Stream</b> or <b>Download</b> (MP3) for each link. Only the sound plays. Right-click a YouTube song → “Save sound” to keep it later.</div>
         <div class="yt-ch-head">YouTube live channels</div>
-        <div class="set-note yt-ch-note">Kept by the channel’s live page — <b>youtube.com/channel/UC…/live</b> (the channel ID) or <b>youtube.com/@name/live</b> — so they always play what the channel streams live now. A live stream’s own link (watch?v=…) stops working when that broadcast ends (many channels start a new one every day). The same list is in the library (<b>YouTube live</b>), on the phone remote and in the Scheduler.</div>
+        <div class="set-note yt-ch-note" data-info='.yt-ch-head'>Kept by the channel’s live page — <b>youtube.com/channel/UC…/live</b> (the channel ID) or <b>youtube.com/@name/live</b> — so they always play what the channel streams live now. A live stream’s own link (watch?v=…) stops working when that broadcast ends (many channels start a new one every day). The same list is in the library (<b>YouTube live</b>), on the phone remote and in the Scheduler.</div>
         <div id="ytChList" class="yt-ch-list"></div>
         <div class="set-row inline yt-ch-add"><input id="ytChUrl" type="text" placeholder="Channel’s live page: youtube.com/channel/UC…/live" spellcheck="false" autocomplete="off"><input id="ytChName" type="text" placeholder="Name (optional)" maxlength="80" spellcheck="false" autocomplete="off"><button id="ytChAdd">Add</button></div>
         <div class="pl-folder">
@@ -389,7 +389,8 @@
             <button id="ytNasChoose" title="A folder on a NAS, a network drive or another disk">Choose folder…</button>
             <button id="ytNasNow" title="The songs that are already in the save folder">Copy the songs already saved</button>
           </div>
-          <div class="set-note" id="ytNasNote"></div>
+          <div class="set-note" id="ytNasNote" data-info="#ytNasBox .set-row.inline"></div>
+            <div class="set-note" id="ytNasWaiting" hidden></div>
         </div>
         <label class="set-row">Download quality
           <select id="ytQualitySet"><option value="128">MP3 128 kbps (smaller files)</option><option value="192">MP3 192 kbps (recommended)</option><option value="256">MP3 256 kbps</option><option value="320">MP3 320 kbps</option><option value="original">Original sound — M4A, no conversion</option></select>
@@ -398,7 +399,7 @@
         <div class="set-row">YouTube tool (yt-dlp): <span id="ytToolInfo" class="yt-tool"></span> <button id="ytUpdateBtn" class="link-btn">Update now</button></div>
 
         <h4>Scheduler</h4>
-        <div class="set-note">Songs that play at set times — every day, today only, on a date or on selected days. The yellow clock above the queue opens the Scheduler too. Schedules play while BK Audio Player is open.</div>
+        <div class="set-note" data-info='sec:Scheduler'>Songs that play at set times — every day, today only, on a date or on selected days. The yellow clock above the queue opens the Scheduler too. Schedules play while BK Audio Player is open.</div>
         <label class="set-row check"><input type="checkbox" id="setSchedOn"> Scheduler on — schedules play at their times</label>
         <label class="set-row check"><input type="checkbox" id="schedWarnSet"> Warn me when a schedule I save overlaps another one</label>
         <div class="set-row sched-sum" id="setSchedSum"></div>
@@ -411,15 +412,15 @@
           <div class="t"><div>Scheduled songs copied to this computer</div><div class="sub" id="setSchedFolder"></div></div>
         </div>
         <div class="set-row inline"><button id="setSchedFolderOpen">Open folder</button></div>
-        <div class="set-note">Songs chosen from a network drive (NAS) or a USB drive are copied to this folder when a schedule is saved, so they play at their time even when the NAS is off or the pendrive is out. Copies no schedule uses any more are removed by themselves.</div>
+        <div class="set-note" data-info='.pl-folder:has(#setSchedFolder) .t > div:first-child'>Songs chosen from a network drive (NAS) or a USB drive are copied to this folder when a schedule is saved, so they play at their time even when the NAS is off or the pendrive is out. Copies no schedule uses any more are removed by themselves.</div>
 
         <h4>Recording</h4>
-        <div class="set-note">The Recorder is a part of its own: the round red button in the top bar opens it. It records from a microphone, a line input or a mixer — whatever the music is doing — and has only Record, Pause, Stop and the recording volume. Everything else about a recording is chosen here.</div>
+        <div class="set-note" data-info='sec:Recording'>The Recorder is a part of its own: the round red button in the top bar opens it. It records from a microphone, a line input or a mixer — whatever the music is doing — and has only Record, Pause, Stop and the recording volume. Everything else about a recording is chosen here.</div>
         <div class="set-row">Record from
           <select id="recSourceSet" title="Every sound input this computer has — and the player itself"></select>
           <button id="recSourceRefresh" title="Look for sound inputs again (after plugging one in)">Refresh</button>
         </div>
-        <div class="set-note" id="recSourceSetNote"></div>
+        <div class="set-note" id="recSourceSetNote" data-info=".set-row:has(#recSourceSet)"></div>
         <label class="set-row">Format
           <select id="recFormatSet">
             <option value="mp3">MP3 — small files, plays everywhere</option>
@@ -436,7 +437,7 @@
         <label class="set-row check"><input type="checkbox" id="recMonoSet"> Mono — one channel (enough for a talk; WAV and FLAC files are half the size)</label>
         <label class="set-row check"><input type="checkbox" id="recConfirmSet"> Ask before “Stop and save” ends a recording</label>
         <label class="set-row check"><input type="checkbox" id="recMarkListSet"> Also keep the markers as a list beside the recording (a .csv file: Excel opens it, Adobe Audition imports it)</label>
-        <div class="set-note">Markers: while it records, click <b>Marker</b> in the Recorder (or press M there), or the small marker button beside the red time in the top bar. A WAV or MP3 file keeps its markers inside: Adobe Audition and other editors show them at their places, as Marker 01, Marker 02 … A FLAC file can’t hold them: it gets the list beside it.</div>
+        <div class="set-note" data-info='label:has(#recMarkListSet)'>Markers: while it records, click <b>Marker</b> in the Recorder (or press M there), or the small marker button beside the red time in the top bar. A WAV or MP3 file keeps its markers inside: Adobe Audition and other editors show them at their places, as Marker 01, Marker 02 … A FLAC file can’t hold them: it gets the list beside it.</div>
         <div class="set-row inline rec-name-row">File name starts with
           <input id="recPrefixSet" type="text" maxlength="60" spellcheck="false" autocomplete="off" placeholder="Recording">
         </div>
@@ -451,10 +452,10 @@
           <button id="recOpenWin"><i data-icon="rec"></i> Open the Recorder</button>
         </div>
         <div class="set-note" id="recSizeSetNote"></div>
-        <div class="set-note">A change made while a recording is running counts from the next recording. The Recorder’s button can be hidden in Show / hide › Top bar.</div>
+        <div class="set-note" data-info='sec:Recording'>A change made while a recording is running counts from the next recording. The Recorder’s button can be hidden in Show / hide › Top bar.</div>
 
         <h4>Running unattended</h4>
-        <div class="set-note">For a computer that plays by itself all day. Everything here is off until you turn it on.</div>
+        <div class="set-note" data-info='sec:Running unattended'>For a computer that plays by itself all day. Everything here is off until you turn it on.</div>
         <label class="set-row">Keep the computer awake
           <select id="awakeMode" title="Windows / macOS are asked not to go to sleep while BK Audio Player is open">
             <option value="off">No — the computer sleeps as usual</option>
@@ -464,8 +465,9 @@
         </label>
         <div class="set-row inline awake-hours" id="awakeHours" hidden><span>From</span><input type="time" id="awakeFrom" step="60" value="05:00" aria-label="Keep awake from"><span>to</span><input type="time" id="awakeTo" step="60" value="22:00" aria-label="Keep awake until"></div>
         <label class="set-row check" id="awakeScreenRow" hidden><input type="checkbox" id="awakeScreen"> Keep the screen on too</label>
-        <div class="set-note" id="awakeNote">A sleeping computer plays nothing — no schedule, no queue. Choose hours that cover your schedules and begin while the computer is still awake: the player can keep it from going to sleep, but can’t wake it up.</div>
-        <div class="set-note">If the window ever stops working, the player opens it again by itself and carries on with the music — that needs no setting.</div>
+        <div class="set-note" id="awakeNote" hidden></div>
+        <div class="set-note" data-info="label:has(#awakeMode)">A sleeping computer plays nothing — no schedule, no queue. Choose hours that cover your schedules and begin while the computer is still awake: the player can keep it from going to sleep, but can’t wake it up.</div>
+        <div class="set-note" data-info='sec:Running unattended'>If the window ever stops working, the player opens it again by itself and carries on with the music — that needs no setting.</div>
 
         <h4>Remote control (Stream Deck / phone)</h4>
         <label class="set-row check"><input type="checkbox" id="remoteOn"> Turn on remote control</label>
@@ -487,7 +489,7 @@
         <div class="set-note" id="updateNote"></div>
 
         <h4>Backup</h4>
-        <div class="set-note backup-note">One file with all your settings: the library folders, the queue, favourites, Recently / Most played, playlists, schedules (with their copied songs), the remote key and every option. Keep it on a pendrive, a NAS or a cloud drive. After Windows or macOS is installed again, or on a new computer: install BK Audio Player, click <b>Restore from backup file…</b>, and everything is back.</div>
+        <div class="set-note backup-note" data-info='sec:Backup'>One file with all your settings: the library folders, the queue, favourites, Recently / Most played, playlists, schedules (with their copied songs), the remote key and every option. Keep it on a pendrive, a NAS or a cloud drive. After Windows or macOS is installed again, or on a new computer: install BK Audio Player, click <b>Restore from backup file…</b>, and everything is back.</div>
         <div class="set-row inline">
           <button id="backupSaveBtn" class="primary" title="Save every setting in one file">Save backup file…</button>
           <button id="backupRestoreBtn" title="Put every setting back from a backup file (the app restarts)">Restore from backup file…</button>
@@ -507,11 +509,11 @@
         <div class="set-note backup-note" id="abNote"></div>
 
         <h4>Operator lock</h4>
-        <div class="set-note">With the lock on, Settings and the Scheduler (and skipping a schedule in “Coming up”) ask for a PIN. Everything else stays free: playing, stopping, the queue, the library, playlists, the volume. For halls where volunteers run the music.</div>
+        <div class="set-note" data-info='sec:Operator lock'>With the lock on, Settings and the Scheduler (and skipping a schedule in “Coming up”) ask for a PIN. Everything else stays free: playing, stopping, the queue, the library, playlists, the volume. For halls where volunteers run the music.</div>
         <div class="set-row inline lock-row"><span id="lockPinLabel">PIN (4 to 8 digits)</span><input type="password" id="lockPin1" class="pin-in" inputmode="numeric" maxlength="8" autocomplete="new-password" aria-label="PIN"><span>again</span><input type="password" id="lockPin2" class="pin-in" inputmode="numeric" maxlength="8" autocomplete="new-password" aria-label="The PIN again"></div>
         <div class="set-row inline"><button id="lockSave" class="primary">Turn the lock on</button><button id="lockOff" hidden>Turn the lock off</button></div>
         <div class="set-note" id="lockNote"></div>
-        <div class="set-note">After the PIN is typed, Settings and the Scheduler stay open to you until two minutes after you close them — or press the padlock in the top bar to lock at once. Forgotten the PIN? Help › “Operator lock” says how to remove it.</div>
+        <div class="set-note" data-info='sec:Operator lock'>After the PIN is typed, Settings and the Scheduler stay open to you until two minutes after you close them — or press the padlock in the top bar to lock at once. Forgotten the PIN? Help › “Operator lock” says how to remove it.</div>
 
         <h4>Keyboard shortcuts</h4>
         <table class="keys">
@@ -621,7 +623,7 @@
         <div class="yt-list-hdr">
           <span id="ytCount" class="sub">No videos yet</span>
           <span class="spacer"></span>
-          <span class="sub">Set all:</span>
+          <span class="sub" id="ytSetAllLbl">Set all:</span>
           <span class="seg yt-seg" id="ytSetAll"><button data-m="stream">Stream</button><button data-m="download">Download</button><button data-m="save">Save only</button></span>
           <button id="ytClearList" class="link-btn" title="Remove everything from the list">Clear</button>
         </div>
@@ -636,9 +638,9 @@
           <div class="yt-jobs" id="ytJobs"></div>
         </div>
         <div class="yt-help">
-          <div><b>Stream</b> — plays the sound straight from YouTube, through your chosen sound card. Needs internet the whole time.</div>
-          <div><b>Download</b> — saves the sound as a file and adds it to the queue; it plays like any song, no internet needed.</div>
-          <div><b>Save only</b> — just saves the sound file in your folder; nothing is added to the queue.</div>
+          <div data-info="#ytSetAllLbl"><b>Stream</b> — plays the sound straight from YouTube, through your chosen sound card. Needs internet the whole time.</div>
+          <div data-info="#ytSetAllLbl"><b>Download</b> — saves the sound as a file and adds it to the queue; it plays like any song, no internet needed.</div>
+          <div data-info="#ytSetAllLbl"><b>Save only</b> — just saves the sound file in your folder; nothing is added to the queue.</div>
           <div>Downloading is only for your own videos or videos you have permission to download.</div>
         </div>
         <label class="set-row">Add to
@@ -775,20 +777,20 @@
             <input id="schedLogFind" type="search" placeholder="Find (a schedule’s name, a song, a date…)" autocomplete="off" spellcheck="false">
             <button id="schedLogRefresh" class="icon-btn" title="Read it again"><i data-icon="refresh"></i></button>
           </div>
-          <div class="set-note sched-log-note" id="schedLogNotePlay" hidden>♪ a song played: from–to, how long, and how it ended (to the end, ✂ faded out, another song started, stopped) · ⤼ not played · 📁 a folder’s turn · ⌛ a wait · ⏰ a set time · ■ the music stopped. The time in front is when it was written (when the song ended).</div>
-          <div class="set-note sched-log-note" id="schedLogNoteSched">▶ a schedule started · ♪ a song played (from–to) · ⤼ skipped / not played (and why) · ■ how it ended · · Coming up changes. A song of a folder that didn’t play is not counted, so it comes another time.</div>
+          <div class="set-note sched-log-note" id="schedLogNotePlay" data-info=".sched-log-bar" hidden>♪ a song played: from–to, how long, and how it ended (to the end, ✂ faded out, another song started, stopped) · ⤼ not played · 📁 a folder’s turn · ⌛ a wait · ⏰ a set time · ■ the music stopped. The time in front is when it was written (when the song ended).</div>
+          <div class="set-note sched-log-note" id="schedLogNoteSched" data-info=".sched-log-bar">▶ a schedule started · ♪ a song played (from–to) · ⤼ skipped / not played (and why) · ■ how it ended · · Coming up changes. A song of a folder that didn’t play is not counted, so it comes another time.</div>
           <pre class="sched-log" id="schedLogText"></pre>
           <div class="sched-foot"><button id="schedLogFile"><i data-icon="reveal"></i><span>Open the log file</span></button><button id="schedLogFolder"><i data-icon="folderOpen"></i><span>Open its folder</span></button><span class="play-export" id="playExport" hidden><select id="playExportMonth" title="The month to export" aria-label="The month to export"></select><button id="playExportBtn" title="Save that month of the Play log as a table (CSV) that opens in Excel — with a second file of each song’s total"><i data-icon="save"></i><span>Export to Excel…</span></button></span><span class="spacer"></span><span class="sub" id="schedLogInfo"></span></div>
         </div>
         <!-- one recording schedule -->
         <div id="recSchedEditView" hidden>
           <label class="set-row">Name <input id="rsName" type="text" maxlength="60" placeholder="For example: Murli class" autocomplete="off"></label>
-          <div class="set-note">The name it has in the Scheduler’s list. What it records from, the format and the folder are in Settings › Recording.</div>
+          <div class="set-note" data-info='label:has(#rsName)'>The name it has in the Scheduler’s list. What it records from, the format and the folder are in Settings › Recording.</div>
           <h4>File name</h4>
           <span class="seg se-seg" id="rsFile"><button type="button" data-f="auto" title="The usual name of a recording (Settings › Recording), with the date and the time">Automatic, with date and time</button><button type="button" data-f="name" title="A name you type here, with the date and the time">My own name, with date and time</button></span>
           <label class="set-row" id="rsFileNameRow" hidden>Starts with <input id="rsFileName" type="text" maxlength="60" placeholder="For example: Murli class" autocomplete="off" spellcheck="false"></label>
           <div class="set-note" id="rsFileNote"></div>
-          <h4>Times</h4>
+          <h4 id="rsTimesH">Times</h4>
           <div class="se-times" id="rsTimes"></div>
           <div class="set-row inline se-time-row rs-time-row">
             <label class="se-until">Start <input id="rsTime" type="time" value="07:00" step="60"></label>
@@ -797,13 +799,13 @@
             <label class="se-until" id="rsUntilBox" hidden><input id="rsUntil" type="time" step="60" title="The time the recording stops and is saved"></label>
             <button id="rsTimeAdd">Add this time</button>
           </div>
-          <div class="set-note" id="rsTimeNote">Each time has its own stop: after a number of minutes, at a time of the clock, or not by itself. Add as many times as you need.</div>
+          <div class="set-note" id="rsTimeNote" data-info="#rsTimesH">Each time has its own stop: after a number of minutes, at a time of the clock, or not by itself. Add as many times as you need.</div>
           <h4>Record on</h4>
           <span class="seg se-seg" id="rsRepeat"><button type="button" data-r="daily">Every day</button><button type="button" data-r="today">Today only</button><button type="button" data-r="date">A date</button><button type="button" data-r="days">Selected days</button></span>
           <div class="set-row" id="rsDateRow" hidden><input id="rsDate" type="date"></div>
           <div class="se-days" id="rsDays" hidden><button type="button" data-d="1">Mon</button><button type="button" data-d="2">Tue</button><button type="button" data-d="3">Wed</button><button type="button" data-d="4">Thu</button><button type="button" data-d="5">Fri</button><button type="button" data-d="6">Sat</button><button type="button" data-d="0">Sun</button></div>
           <label class="set-row check"><input type="checkbox" id="rsEnabled" checked> This recording schedule is on</label>
-          <div class="set-note">If a recording is already running when its time comes, that recording goes on: a marker with this schedule’s name is placed in it, and it is not stopped by the schedule. The player must be running; “Scheduler on” (at the top) turns recording schedules off too.</div>
+          <div class="set-note" data-info='label:has(#rsEnabled)'>If a recording is already running when its time comes, that recording goes on: a marker with this schedule’s name is placed in it, and it is not stopped by the schedule. The player must be running; “Scheduler on” (at the top) turns recording schedules off too.</div>
           <div class="set-note warn" id="rsProblem" hidden></div>
           <div class="yt-actions"><button id="rsCancel">Cancel</button><button id="rsSave" class="primary">Save</button></div>
         </div>
@@ -819,7 +821,7 @@
               <span class="seg se-seg" id="seLimit"><button data-l="count" title="This many songs each time">songs</button><button data-l="time" title="As many whole songs as fit in this many minutes — none is cut off">minutes</button></span>
               <span class="seg se-seg" id="seOrder"><button data-o="random">At random</button><button data-o="name">By name (1, 2, 3…)</button></span>
             </div>
-            <div class="set-note" id="seRotNote"></div>
+            <div class="set-note" id="seRotNote" data-info=".se-rot-opts"></div>
             <div class="set-row inline se-rot-row" id="seRotRow" hidden><span class="sub" id="seRotInfo"></span><button id="seNewRound" title="Every song of the folder can play again, from the start">Start the round again</button></div>
           </div>
           <div id="seSongsBox">
@@ -834,19 +836,19 @@
             <button id="seFiles" title="Choose song files on this computer, a network drive (NAS) or a USB drive"><i data-icon="folder"></i> Add files…</button>
           </div>
           <div class="set-row inline"><input id="seYt" type="text" placeholder="Or paste a YouTube link — a video, or a channel’s live page (…/live)" spellcheck="false" autocomplete="off"><button id="seYtAdd">Add</button></div>
-          <div class="set-note se-copy-note">Songs on a network drive (NAS) or a USB drive are copied to this computer when you save, so they play even when the NAS is off or the pendrive is out.</div>
+          <div class="set-note se-copy-note" data-info='.se-add-btns'>Songs on a network drive (NAS) or a USB drive are copied to this computer when you save, so they play even when the NAS is off or the pendrive is out.</div>
           </div>
           <h4>Times</h4>
           <div class="se-times" id="seTimes"></div>
           <div class="set-row inline se-time-row"><input id="seTime" type="time" value="07:00" step="60"><label class="se-until">until <input id="seUntil" type="time" step="60" title="Optional: the scheduled songs stop at this time — needed for a YouTube live"></label><button id="seTimeAdd">Add this time</button></div>
-          <div class="set-note se-until-note">“until” is optional: the scheduled songs stop at that time, then what you choose below. A YouTube live needs it (a live stream never ends by itself); until then it reconnects by itself if it drops.</div>
+          <div class="set-note se-until-note" data-info='.set-row:has(> #seTimeAdd)'>“until” is optional: the scheduled songs stop at that time, then what you choose below. A YouTube live needs it (a live stream never ends by itself); until then it reconnects by itself if it drops.</div>
           <h4>Play on</h4>
           <span class="seg se-seg" id="seRepeat"><button data-r="daily">Every day</button><button data-r="today">Today only</button><button data-r="date">A date</button><button data-r="days">Selected days</button></span>
           <div class="set-row" id="seDateRow" hidden><input id="seDate" type="date"></div>
           <div class="se-days" id="seDays" hidden><button data-d="1">Mon</button><button data-d="2">Tue</button><button data-d="3">Wed</button><button data-d="4">Thu</button><button data-d="5">Fri</button><button data-d="6">Sat</button><button data-d="0">Sun</button></div>
           <h4>Sound card</h4>
           <label class="set-row"><select id="seCard"></select></label>
-          <div class="set-note" id="seCardNote"></div>
+          <div class="set-note" id="seCardNote" data-info="label:has(#seCard)"></div>
           <label class="set-row" id="seVolRow" hidden>Volume <input type="range" id="seVol" class="range vol" min="0" max="100" value="80"><span id="seVolNum" class="sub">80</span></label>
           <div id="sePreBox">
             <label class="set-row check se-pre"><input type="checkbox" id="sePreOn"> <span>Before its time, fade the playing song out — starting</span> <input type="number" id="sePreSecs" min="1" max="300" step="1" value="10" disabled title="How many seconds before the time the playing song starts to fade out (1 to 300)" aria-label="Seconds before the time"> <span>seconds before (the scheduled songs then start exactly at the time)</span></label>
@@ -866,6 +868,8 @@
   <div class="toast" id="toast"></div>
 </div>
 <script src="help/help.js"></script>
+<script src="help/window-help.js"></script>
 <script src="app.js"></script>
+<script src="info.js"></script>
 </body>
 </html>

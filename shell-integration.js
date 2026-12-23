@@ -242,9 +242,20 @@ async function macUnregister() {
 }
 
 // ---------------- public ----------------
-const supported = () => app.isPackaged && (process.platform === 'win32' || process.platform === 'darwin');
+// (not the portable version: it runs from a temporary copy that is gone after closing, so the entries would lead nowhere)
+const portable = () => process.platform === 'win32' && !!process.env.PORTABLE_EXECUTABLE_FILE;
+const supported = () => app.isPackaged && (process.platform === 'win32' || process.platform === 'darwin') && !portable();
+// entries an older portable version left behind, pointing at such a copy that is gone: taken out (an installed
+// player's entries are not in a temporary folder, and are left alone)
+function removeStale() {
+  execFile('reg', ['query', `${HK}\\Directory\\shell\\AudioPlayer.AddLibrary\\command`, '/ve'], { windowsHide: true }, (err, out) => {
+    const exe = !err && (/"([^"]+\\temp\\[^"]+\.exe)"/i.exec(out) || [])[1];
+    if (exe && !fs.existsSync(exe)) winUnregister().catch(() => {});
+  });
+}
 // playlists: names of the saved playlists, newest first (Windows lists them in the submenu)
 async function setShellMenu(on, playlists = []) {
+  if (portable()) removeStale();
   if (!supported()) return false;
   try {
     if (process.platform === 'win32') return on ? winRegister(playlists) : winUnregister();

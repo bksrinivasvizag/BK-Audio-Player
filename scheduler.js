@@ -7,8 +7,9 @@
 // Songs on a network drive (NAS, \\server\share, a mapped drive) or a USB drive are copied to this computer
 // (Music › BK Audio Player Scheduled) when a schedule is saved, so they play even when the NAS is off or the
 // pendrive is out at that time. A schedule song is then { path: the copy, from: where it came from }. A drive
-// that can't be reached: tried again every minute. Copies no schedule uses any more are removed (only copies
-// made here; other files in that folder are kept).
+// that can't be reached: tried again every minute. A song replaced there under the same name is copied again
+// (looked at on save and every 10 minutes). Copies no schedule uses any more are removed (only copies made here;
+// other files in that folder are kept).
 //
 // End times ("until", e.g. a YouTube live 07:00 – 08:30): ends[start] = 'HH:MM'. At it the scheduled songs stop
 // (then what "after" says); the app opened between the start and the end still plays it (late). An end at or
@@ -34,6 +35,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 
 const GRACE_MS = 2 * 60000;
+const ON_WAY = 'It is about to play: skip the whole time, or press Next while it plays';
 const YT_WATCH = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com\/watch\?(?:.*&)?v=|youtu\.be\/)([\w-]{11})/i;   // (as main.js)
 const YT_LIVE_PAGE = /^https?:\/\/(?:www\.|m\.)?youtube\.com\/((?:@[\w.-]+|channel\/[\w-]+|c\/[\w.-]+|user\/[\w.-]+))\/live\/?(?:[?#].*)?$/i;   // (as main.js)
 const isYtLink = (p) => YT_WATCH.test(p) || YT_LIVE_PAGE.test(p);
@@ -194,10 +196,13 @@ class Scheduler {
     this.timer = null;
     this.syncing = null; this.syncAgain = false; this.lastSync = 0; this.announce = false;
     this.soon = []; this.soonSig = '';
+    // times sent early (“fade out … s before”) whose start has not come: 'id YYYY-MM-DD HH:MM' → { id, key, time,
+    // at, and for a folder: its songs (picks) and its round before they were counted (folder, rot) }
+    this.early = new Map();
     this.exts = new Set((opts.exts || ['.mp3', '.m4a', '.aac', '.wav', '.flac', '.ogg', '.opus', '.wma']).map(e => String(e).toLowerCase()));
     this.rand = opts.rand || Math.random;
     this.measure = opts.measure || null;          // (file) → its length in seconds (0: can't be read)
-    this.rotChain = Promise.resolve(); this.rotAt = 0;
+    this.rotChains = new Map(); this.rotAt = 0;
   }
   items() { return this.cfg.get('schedules', []); }
   // the end of the time t (a start) on day — or null: no end time (the songs play to their end)
@@ -221,7 +226,31 @@ class Scheduler {
     this.tick(); this.timer = setInterval(() => this.tick(), this.tickMs);
   }
   stop() { clearInterval(this.timer); this.timer = null; }
-  changed() { this.refreshSoon(); this.notify({ kind: 'changed' }); }
+  changed() { this.takeBack(); this.refreshSoon(); this.notify({ kind: 'changed' }); }
+  // sent early and its time not come yet (or null)
+  onItsWay(id, key = '') {
+    for (const s of this.early.values()) if (s.id === id && (!key || s.key === key) && s.at > +this.now()) return s;
+    return null;
+  }
+  // a time sent early that isn't wanted any more (skipped, switched off, its time taken out) before it came: it is
+  // not fired after all (Undo or switching on again sends it again), and a folder's songs are not used up
+  takeBack() {
+    let taken = false;
+    for (const [k, sent] of this.early) {
+      if (sent.at <= +this.now()) { this.early.delete(k); continue; }
+      const it = this.items().find(x => x.id === sent.id);
+      if (it && this.on() && it.enabled && (it.times || []).includes(sent.time) && this.dayMatches(it, new Date(sent.at)) && !(it.skips || []).includes(sent.key)) continue;
+      this.early.delete(k);
+      sent.cancelled = true;      // (a folder still being read: it is not sent)
+      if (!it) continue;
+      const back = sent.rot && it.folder === sent.folder ? { rot: { ...it.rot, ...sent.rot } } : {};
+      this.cfg.set({ schedules: this.items().map(x => (x.id === sent.id ? { ...x, ...back, fired: (x.fired || []).filter(f => f !== sent.key) } : x)) });
+      // (history has its “▶” line already; a skipped time gets its own line when due)
+      if (!(it.skips || []).includes(sent.key)) this.hist(`·  “${it.name || 'Schedule'}” at ${sent.time} — not played after all (switched off or changed before its time)`);
+      taken = true;
+    }
+    if (taken) this.cfg.saveNow();
+  }
   toast(msg) { this.notify({ kind: 'toast', msg }); }
   // what plays within the next hour: shown above the queue (amber), with the time and the songs
   upcoming(within = 3600000, now = this.now()) {
@@ -241,12 +270,17 @@ class Scheduler {
           const [h, m] = t.split(':').map(Number);
           const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
           const end = this.endOf(it, t, day);
-          if (at - now > within || now - at >= this.lateLimit(it, t, at) || (it.fired || []).includes(`${ymd(at)} ${t}`)) continue;
+          // sent early for “fade out … s before”: still coming until its time (sent: true), so it can be skipped
+          const early = this.early.get(`${it.id} ${ymd(at)} ${t}`), sent = early && early.at > +now ? early : null;
+          if (at - now > within || now - at >= this.lateLimit(it, t, at) || (!sent && (it.fired || []).includes(`${ymd(at)} ${t}`))) continue;
           const off = new Set(songSkips[`${ymd(at)} ${t}`] || []);
-          const list = all.map(([k, n, secs]) => ({ k, name: n, ...(secs ? { secs: Math.round(secs) } : {}), ...(off.has(k) ? { skipped: true } : {}) }));
+          // (a folder's time on its way: the songs sent, not the ones chosen for the time after it)
+          const mine = sent && sent.picks ? sent.picks.map(f => [f, songName(f), (rot.len || {})[f] || 0]) : all;
+          const list = mine.map(([k, n, secs]) => ({ k, name: n, ...(secs ? { secs: Math.round(secs) } : {}), ...(off.has(k) ? { skipped: true } : {}) }));
           const songs = list.filter(x => !x.skipped).map(x => x.name);
           out.push({ id: it.id, name: it.name || '', time: t, ...(end ? { until: hm(end) } : {}), date: ymd(at), at: at.getTime(), mins: Math.max(0, Math.ceil((at - now) / 60000)),
-            songs: songs.slice(0, 20), count: fold ? (all.length ? songs.length : it.perRun || 1) : songs.length, list: list.slice(0, 200), card: it.card || 'main', after: it.after || 'resume', ...(this.preOf(it) ? { pre: this.preOf(it) } : {}),
+            songs: songs.slice(0, 20), count: fold ? (mine.length ? songs.length : it.perRun || 1) : songs.length, list: list.slice(0, 200), card: it.card || 'main', after: it.after || 'resume', ...(this.preOf(it) ? { pre: this.preOf(it) } : {}),
+            ...(sent ? { sent: true } : {}),
             ...(list.length && !songs.length ? { allSkipped: true } : {}),
             ...(fold ? { folder: { name: path.basename(it.folder), path: it.folder, order: it.order || 'random', played: (rot.played || []).length, total: rot.total || 0,
               ...(this.secsOf(it) ? { minutes: this.secsOf(it) / 60, secs: Math.round(list.filter(x => !x.skipped).reduce((t, x) => t + (x.secs || 0), 0)) } : {}) } } : {}),
@@ -258,7 +292,7 @@ class Scheduler {
     // a folder's next songs are those of its first time; a later time plays the songs after them (not known yet)
     const seen = new Set();
     for (const o of out) {
-      if (!o.folder) continue;
+      if (!o.folder || o.sent) continue;      // (a time on its way has its own songs)
       if (seen.has(o.id)) { o.songs = []; o.list = []; delete o.allSkipped; }
       if (!o.skipped) seen.add(o.id);
     }
@@ -282,10 +316,13 @@ class Scheduler {
   }
   // every few seconds: is a time due now?
   tick() {
+    this.takeBack();
     if (this.on()) this.fireDue();
     this.refreshSoon();
     // songs still waiting to be copied (the drive couldn't be reached when the schedule was saved): every minute
     if (Date.now() - this.lastSync > 60000 && this.waitingCopies()) refreshDrives().then(() => this.syncCopies().catch(() => {}));
+    // every 10 minutes: songs replaced on their drive are copied again
+    else if (this.lastSync && Date.now() - this.lastSync > 10 * 60000) this.syncCopies().catch(() => {});
     if (Date.now() - drivesAt > 5 * 60000) refreshDrives();
     // folders in rotation: songs added or taken out (every 10 minutes)
     if (Date.now() - this.rotAt > 10 * 60000) this.refreshFolders();
@@ -295,8 +332,9 @@ class Scheduler {
     for (const it of this.items()) {
       if (!it.enabled) continue;
       // today's times, and yesterday's: a time just before midnight, or one whose end is after midnight
-      // (23:00–01:00 and the app opened at 00:20), is still due after the date changed
-      for (const d of [0, -1]) {
+      // (23:00–01:00 and the app opened at 00:20), is still due after the date changed. And tomorrow's: a time
+      // just after midnight, sent early for “fade out … s before”
+      for (const d of [0, -1, 1]) {
         const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
         if (!this.dayMatches(it, day)) continue;
         for (const t of it.times || []) {
@@ -322,7 +360,9 @@ class Scheduler {
           this.markFired(it.id, key);
           const end = this.endOf(it, t, day);
           this.log(`scheduler: “${it.name || 'schedule'}” due at ${t}${end ? ` until ${hm(end)}` : ''}${late > GRACE_MS ? ` (${Math.round(late / 60000)} min late)` : ''}`);
-          this.fire(it, t, end ? end.getTime() : 0, true, (cur?.songSkips || {})[key] || [], key, late < 0 ? { startAt: due.getTime(), pre } : {});
+          let sent = null;
+          if (late < 0) this.early.set(`${it.id} ${key}`, sent = { id: it.id, key, time: t, at: due.getTime() });
+          this.fire(it, t, end ? end.getTime() : 0, true, (cur?.songSkips || {})[key] || [], key, sent ? { startAt: due.getTime(), pre } : {}, sent);
         }
       }
     }
@@ -330,9 +370,9 @@ class Scheduler {
   // the window plays it: songs copied from a network / USB drive play from the copy (a copy that is gone: from where
   // it came from). endAt (ms, optional): the scheduled songs stop then
   // off: the songs skipped at this time (“coming up” › its songs › Skip)
-  // extra: { startAt (ms), pre (s) } — sent early, for “fade out … s before”
-  fire(it, label, endAt = 0, count = true, off = [], key = '', extra = {}) {
-    if (isFolderItem(it)) { this.fireFolder(it, label, endAt, count, off, key, extra).catch(e => this.log(`scheduler: ${e.message}`)); return; }
+  // extra: { startAt (ms), pre (s) } — sent early, for “fade out … s before”; sent: its note in this.early
+  fire(it, label, endAt = 0, count = true, off = [], key = '', extra = {}, sent = null) {
+    if (isFolderItem(it)) { this.fireFolder(it, label, endAt, count, off, key, extra, sent).catch(e => this.log(`scheduler: ${e.message}`)); return; }
     const skip = new Set(off);
     const list = (it.songs || []).filter(s => !skip.has(s.path));
     const paths = list.map(s => (s.from && !this.exists(s.path) ? s.from : s.path));
@@ -340,19 +380,22 @@ class Scheduler {
     const lines = [`▶  “${nm}” at ${label}${count ? '' : ' (Run now — tried by hand)'} — ${paths.length} song${paths.length === 1 ? '' : 's'}${endAt ? `, until ${hm(new Date(endAt))}` : ''}${this.cardWords(it)}`];
     if (list.length) lines.push(`     songs: ${list.map(s => s.name || songName(s.path)).join(' · ')}`);
     if (skip.size) lines.push(`     skipped beforehand (Coming up): ${[...skip].map(songName).join(' · ')}`);
-    if (!paths.length) { lines.push('     every song was skipped — nothing played'); this.hist(lines); this.log(`scheduler: “${nm}”: every song skipped at ${label}`); return; }
+    if (!paths.length) { this.nothingSent(sent); lines.push('     every song was skipped — nothing played'); this.hist(lines); this.log(`scheduler: “${nm}”: every song skipped at ${label}`); return; }
     this.hist(lines);
     this.send(it, paths, label, endAt, { key, counted: false, ...extra });
   }
   cardWords(it) { return it.card && it.card !== 'main' ? ' · on another sound card' : ''; }
+  // nothing went to the window after all: it isn't on its way
+  nothingSent(sent) { if (sent) this.early.delete(`${sent.id} ${sent.key}`); }
   // meta: { key ('YYYY-MM-DD HH:MM'), counted (a folder's songs were counted as played), rels (path → its place in
   // the folder) } — the window reports back what really played (report())
   send(it, paths, label, endAt, meta = {}) {
     this.notify({ kind: 'fire', item: { id: it.id, name: it.name || '', card: it.card || 'main', after: it.after || 'resume', volume: it.volume ?? 80 }, paths, label, endAt, meta });
   }
   // ---- a folder in rotation ----
-  // one change of a rotation at a time (reading a folder takes a while: a schedule may be changed meanwhile)
-  serialRot(fn) { const p = this.rotChain.then(fn); this.rotChain = p.catch(() => {}); return p; }
+  // one change of a schedule's rotation at a time (reading a folder takes a while: it may be changed meanwhile).
+  // Each schedule has its own line: a big folder being measured doesn't hold up the others
+  serialRot(id, fn) { const p = (this.rotChains.get(id) || Promise.resolve()).then(fn); this.rotChains.set(id, p.catch(() => {})); return p; }
   setRot(id, rot) {
     const list = this.items();
     const old = list.find(x => x.id === id);
@@ -365,7 +408,7 @@ class Scheduler {
   // read the folder again: songs added / taken out, the next songs chosen when needed. mode 'another': other songs
   // for the next time. → { it, files (null: can't be read now), rot }
   rotation(id, mode = '') {
-    return this.serialRot(async () => {
+    return this.serialRot(id, async () => {
       let it = this.items().find(x => x.id === id);
       if (!isFolderItem(it)) return null;
       const folder = it.folder;
@@ -424,9 +467,9 @@ class Scheduler {
     const rot = it.rot || {};
     return [...new Set([...(rot.next || []), ...(withLast ? rot.last || [] : [])])].map(r => path.join(it.folder, r));
   }
-  async fireFolder(it, label, endAt, count, off = [], key = '', extra = {}) {
+  async fireFolder(it, label, endAt, count, off = [], key = '', extra = {}, sent = null) {
     const r = await this.rotation(it.id);
-    if (!r) return;
+    if (!r || sent?.cancelled) return;
     let picks = r.rot.next || [];
     const nm = it.name || 'Schedule', fname = path.basename(it.folder);
     const secs = this.secsOf(it);
@@ -438,11 +481,13 @@ class Scheduler {
         this.toast(`Scheduler: “${it.name || 'schedule'}” — the folder ${path.basename(it.folder)} can’t be read now, so nothing played`);
         this.log(`scheduler: “${it.name || 'schedule'}”: folder ${it.folder} can't be read`);
         this.hist([head, `     ✕ the folder can’t be read now (${it.folder}) — nothing played`]);
+        this.nothingSent(sent);
         return;
       }
     } else if (!r.pool.length) {
       this.toast(`Scheduler: “${it.name || 'schedule'}” — ${r.files.length ? `no song of the folder ${path.basename(it.folder)} is short enough for ${this.secsOf(r.it) / 60} min` : `no songs in the folder ${path.basename(it.folder)}`}`);
       this.hist([head, `     ✕ ${r.files.length ? `no song of the folder is short enough for ${this.secsOf(r.it) / 60} min` : 'no songs in the folder'} — nothing played`]);
+      this.nothingSent(sent);
       return;
     }
     // songs skipped this time: not played, and not counted (they come another time)
@@ -453,14 +498,14 @@ class Scheduler {
     const lines = [head, `     round ${r0.round || 1}: ${(r0.played || []).length} of ${r0.total || '?'} songs had played · ${it.folder}`];
     if (picks.length) lines.push(`     picked: ${picks.map(songName).join(' · ')}`);
     if (skipped.length) lines.push(`     skipped beforehand (Coming up): ${skipped.map(songName).join(' · ')} — not counted, they come another time`);
-    if (!picks.length) { lines.push('     every song was skipped — nothing played'); this.hist(lines); this.log(`scheduler: “${it.name || 'schedule'}”: every song skipped at ${label}`); return; }
+    if (!picks.length) { this.nothingSent(sent); lines.push('     every song was skipped — nothing played'); this.hist(lines); this.log(`scheduler: “${it.name || 'schedule'}”: every song skipped at ${label}`); return; }
     this.hist(lines);
     const paths = picks.map(p => this.folderPath(it.folder, p));
     if (count) {
       // counted at once (written now: a restart doesn't play them again in this round), the songs after them chosen
-      await this.serialRot(async () => {
+      await this.serialRot(it.id, async () => {
         const cur = this.items().find(x => x.id === it.id);
-        if (!isFolderItem(cur)) return;
+        if (!isFolderItem(cur) || sent?.cancelled) return;
         const before = { ...emptyRot(), ...(cur.rot || {}) };
         let rot;
         if (r.files) rot = advanceRotation(r.pool, before, picks);
@@ -470,12 +515,15 @@ class Scheduler {
         }
         rot.next = r.files ? pickRotation(r.pool, rot, r.limit, cur.order, this.rand) : [];
         if ((rot.round || 1) > (before.round || 1)) this.hist(`     every song of “${path.basename(cur.folder)}” has now been picked — round ${rot.round} begins`);
+        // (sent early: the round as it was, in case the time is skipped before it comes)
+        if (sent) Object.assign(sent, { picks, folder: cur.folder, rot: { played: before.played, next: before.next, last: before.last, round: before.round } });
         this.setRot(cur.id, rot);
         this.cfg.saveNow();
       });
       this.changed();
       this.syncCopies().catch(() => {});
     }
+    if (sent?.cancelled) return;      // (skipped or switched off while the folder was read)
     this.log(`scheduler: “${it.name || 'schedule'}” from ${it.folder}: ${picks.join(', ')}${count ? '' : ' (not counted)'}`);
     const rels = {};
     picks.forEach((p, k) => { rels[paths[k]] = p; });
@@ -512,7 +560,7 @@ class Scheduler {
   // a folder's song that was counted when its time came but didn't play (skipped, the schedule ended first): it
   // is not counted any more, so it comes another time
   notPlayed(id, rel) {
-    return this.serialRot(async () => {
+    return this.serialRot(id, async () => {
       const it = this.items().find(x => x.id === id);
       if (!isFolderItem(it) || !it.rot) return;
       const played = (it.rot.played || []).filter(f => f !== rel);
@@ -520,6 +568,7 @@ class Scheduler {
     });
   }
   async anotherSong(id) {
+    if (this.onItsWay(id)) return { ok: false, error: ON_WAY };
     const r = await this.rotation(id, 'another').catch(() => null);
     if (!r) return { ok: false, error: 'That schedule was not found' };
     if (!r.files) return { ok: false, error: 'The folder can’t be read now' };
@@ -528,7 +577,8 @@ class Scheduler {
     return { ok: true, msg: `Next: ${(r.rot.next || []).map(songName).join(' · ')}` };
   }
   async restartRound(id) {
-    await this.serialRot(async () => { const it = this.items().find(x => x.id === id); if (isFolderItem(it)) this.setRot(id, { ...emptyRot(), round: ((it.rot || {}).round || 1) + 1 }); });
+    await this.serialRot(id, async () => { const it = this.items().find(x => x.id === id); if (isFolderItem(it)) this.setRot(id, { ...emptyRot(), round: ((it.rot || {}).round || 1) + 1 }); });
+    for (const s of this.early.values()) if (s.id === id) delete s.rot;      // (the new round is not undone by a skip)
     const r = await this.rotation(id).catch(() => null);
     if (!r) return { ok: false, error: 'That schedule was not found' };
     this.changed(); this.syncCopies().catch(() => {});
@@ -566,6 +616,7 @@ class Scheduler {
     const it = this.items().find(x => x.id === id);
     if (!it) return { ok: false, error: 'That schedule was not found' };
     const key = `${date} ${time}`;
+    if (this.onItsWay(id, key)) return { ok: false, error: ON_WAY };      // (the window has its songs already)
     const all = this.keepSongSkips(it.songSkips);
     const cur = new Set(all[key] || []);
     if (on) cur.add(song); else cur.delete(song);
@@ -584,10 +635,11 @@ class Scheduler {
   }
   // a folder: another song in place of one of the next songs (with a time: as many as fit in its place)
   async swapSong(id, song) {
+    if (this.onItsWay(id)) return { ok: false, error: ON_WAY };
     const r = await this.rotation(id).catch(() => null);
     if (!r) return { ok: false, error: 'That schedule was not found' };
     if (!r.files) return { ok: false, error: 'The folder can’t be read now' };
-    const res = await this.serialRot(async () => {
+    const res = await this.serialRot(id, async () => {
       const it = this.items().find(x => x.id === id);
       if (!isFolderItem(it)) return { ok: false, error: 'That schedule was not found' };
       const rot = { ...emptyRot(), ...(it.rot || {}) }, next = rot.next || [];
@@ -658,7 +710,8 @@ class Scheduler {
   }
 
   // ---- songs from a network / USB drive: copied to this computer ----
-  needsCopy(p) { return !!this.folder && !!p && !isYtLink(p) && path.isAbsolute(p) && this.isRemote(p); }
+  // (never our own copies: the Music folder itself may be on a network drive)
+  needsCopy(p) { return !!this.folder && !!p && !isYtLink(p) && path.isAbsolute(p) && !isInside(p, this.folder) && this.isRemote(p); }
   exists(p) { try { return fs.statSync(p).isFile(); } catch { return false; } }
   // where a schedule song plays from: 'here' (on this computer), 'wait' (to be copied here), 'yt' (YouTube:
   // needs the internet), 'gone' (not found)
@@ -693,14 +746,49 @@ class Scheduler {
     return { count, bytes };
   }
   async reachable(src) { return withTimeout(fsp.stat(src).then(st => st.isFile(), () => false), 10000, false); }
-  async copyIn(src) {
+  // over: the copy to write again (the song was replaced on its drive)
+  async copyIn(src, over = '') {
     const ext = path.extname(src), stem = path.basename(src, ext);
-    let to = path.join(this.folder, stem + ext);
-    for (let n = 2; fs.existsSync(to); n++) to = path.join(this.folder, `${stem} (${n})${ext}`);
-    const part = path.join(this.folder, `.${path.basename(to)}.copying`);
-    try { await fsp.copyFile(src, part); await fsp.rename(part, to); }
-    catch (e) { await fsp.unlink(part).catch(() => {}); throw e; }
+    let to = over || path.join(this.folder, stem + ext);
+    if (!over) for (let n = 2; fs.existsSync(to); n++) to = path.join(this.folder, `${stem} (${n})${ext}`);
+    const part = path.join(path.dirname(to), `.${path.basename(to)}.copying`);
+    const st = await fsp.stat(src);      // (noted before copying: a change meanwhile is seen the next time)
+    try {
+      await fsp.copyFile(src, part);
+      if (over) await fsp.chmod(over, 0o666).catch(() => {});      // (a read-only song makes a read-only copy)
+      await fsp.rename(part, to);
+    } catch (e) { await fsp.unlink(part).catch(() => {}); throw e; }
+    this.stamp(to, st);
     return to;
+  }
+  // what a copy's song was like when it was copied (size and time)
+  stamp(local, st) { this.cfg.set({ schedCopyStamps: { ...this.cfg.get('schedCopyStamps', {}), [local]: { size: st.size, mtime: st.mtimeMs } } }); }
+  replaced(local, st) {
+    const was = this.cfg.get('schedCopyStamps', {})[local];
+    if (was) return st.size !== was.size || Math.abs(st.mtimeMs - was.mtime) > 2000;
+    // (copied by an older version, nothing noted: another size, or changed after the copy was made)
+    let copy; try { copy = fs.statSync(local); } catch { return false; }
+    if (st.size !== copy.size || st.mtimeMs > copy.mtimeMs + 2000) return true;
+    this.stamp(local, st);
+    return false;
+  }
+  // a song replaced on its drive (same name) since it was copied: copied again over the copy, so the schedule keeps
+  // its path. A drive that doesn't answer: the copy is all there is. → how many were copied
+  async refreshCopies(wanted) {
+    const used = new Set(this.items().flatMap(it => (it.songs || []).map(s => s.path)));
+    const slow = new Set();      // (a drive that doesn't answer is not asked again for each of its songs)
+    let n = 0;
+    for (const [local, src] of Object.entries(this.cfg.get('schedCopies', {}))) {
+      if (!(used.has(local) || wanted.has(src)) || !isInside(local, this.folder) || !this.exists(local)) continue;
+      const drive = (/^\/Volumes\/[^/]+/.exec(src) || [path.parse(src).root])[0];
+      if (slow.has(drive)) continue;
+      const st = await withTimeout(fsp.stat(src).catch(() => null), 10000, 'slow');
+      if (st === 'slow') { slow.add(drive); continue; }
+      if (!st || !st.isFile() || !this.replaced(local, st)) continue;
+      try { await this.copyIn(src, local); n++; this.log(`scheduler: ${src} was replaced — copied again → ${local}`); }
+      catch (e) { this.log(`scheduler: could not copy ${src} again: ${e.message}`); }      // (the copy may be playing: next time)
+    }
+    return n;
   }
   // one at a time; asked again while running: runs once more at the end
   syncCopies(announce = false) {
@@ -722,7 +810,7 @@ class Scheduler {
     for (const it of this.items()) for (const s of it.songs || []) { const c = this.copySource(s); if (c) sources.add(c); }
     for (const it of this.items()) for (const f of this.folderSources(it)) sources.add(f);       // a folder's next songs
     if (sources.size) await fsp.mkdir(this.folder, { recursive: true }).catch(() => {});
-    let copied = 0, waiting = 0, failed = 0;
+    let copied = await this.refreshCopies(sources), waiting = 0, failed = 0;
     for (const src of sources) {
       let local = bySrc.get(src);
       if (!local) {
@@ -759,6 +847,9 @@ class Scheduler {
       await fsp.unlink(local).catch(() => {}); removed++;
     }
     if (removed || Object.keys(keep).length !== Object.keys(this.cfg.get('schedCopies', {})).length) this.cfg.set({ schedCopies: keep });
+    const stamps = Object.entries(this.cfg.get('schedCopyStamps', {}));
+    const left = stamps.filter(([l]) => l in keep);
+    if (left.length !== stamps.length) this.cfg.set({ schedCopyStamps: Object.fromEntries(left) });
     const announce = this.announce; this.announce = false;
     if (copied || removed) this.changed();
     if (copied) this.toast(`Scheduler: ${copied === 1 ? '1 song' : copied + ' songs'} copied to this computer (${path.basename(this.folder)}) — ${copied === 1 ? 'it plays' : 'they play'} even when the network or USB drive is not there`);

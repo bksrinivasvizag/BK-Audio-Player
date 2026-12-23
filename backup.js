@@ -96,8 +96,8 @@ async function writeZip(file, entries) {
     await fh.sync().catch(() => {});
   } catch (e) { await fh.close().catch(() => {}); await fsp.unlink(tmp).catch(() => {}); throw e; }
   await fh.close();
-  await fsp.rm(file, { force: true }).catch(() => {});
-  await fsp.rename(tmp, file);
+  // (rename puts it over an older backup of the same name in one step: that one stays until the new one is there)
+  try { await fsp.rename(tmp, file); } catch (e) { await fsp.unlink(tmp).catch(() => {}); throw e; }
   return off + 22;
 }
 async function readFully(fh, len, pos) {
@@ -303,7 +303,13 @@ async function restore(file, current, ctx) {
     const old = meta.places || {};
     const same = meta.platform === ctx.platform;
     const remap = makeRemap(same ? [[old.scheduled, ctx.schedFolder], [old.music, ctx.music], [old.userData, ctx.userDir], [old.home, ctx.home]] : [], ctx.platform === 'win32');
+    const rounds = cfg.folderRot;
     cfg = deepMap(cfg, remap);
+    // the queue folders' rounds are kept by “folder|sub” (or |top), the folder in lower case on Windows
+    if (rounds) cfg.folderRot = Object.fromEntries(Object.entries(rounds).map(([k, v]) => {
+      const i = k.lastIndexOf('|'), folder = remap(k.slice(0, i));
+      return [(ctx.platform === 'win32' ? folder.toLowerCase() : folder) + k.slice(i), deepMap(v, remap)];
+    }));
     // this computer's own: window places, the chosen network for phone links, the YouTube tool's last check
     for (const k of KEEP_HERE) { if (current[k] === undefined) delete cfg[k]; else cfg[k] = current[k]; }
     if (cfg.remote && typeof cfg.remote === 'object') { cfg.remote = { ...cfg.remote }; if (current.remote && current.remote.net) cfg.remote.net = current.remote.net; else delete cfg.remote.net; }

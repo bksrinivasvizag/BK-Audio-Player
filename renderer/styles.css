@@ -490,6 +490,9 @@ body.cue-off [data-act="cue"], body.cue-off #cueRow, body.cue-off .cue-only,   /
 /* folder whose drive / path is not available */
 .folder.missing .sub { color: #ff8a65; }
 .folder.missing .count { background: #ff8a6533; color: #ff8a65; }
+/* a queue entry not found now (its drive is off): kept, and passed over */
+.row.q.missing .sub { color: #ff8a65; }
+.row.q.missing .t > div:first-child { opacity: .6; }
 
 /* ===== Settings as its own window ===== */
 #app.settings-window { height: 100vh; background: var(--bg); user-select: text; }
@@ -1477,3 +1480,49 @@ body.win-barred .settings-window .set-find { margin-right: 28px; } /* (Windows: 
   border: 1px solid color-mix(in srgb, var(--text) 40%, transparent); background: color-mix(in srgb, var(--text) 6%, transparent); }
 .cue-row .cue-close i { width: 13px; height: 13px; }
 .cue-row .cue-close:hover, .cue-row .cue-close:focus-visible { background: #e5534b; border-color: #e5534b; color: #fff; }
+
+/* ================= ⓘ HELP (info.js) ================= */
+/* a light blue of its own, readable on every theme */
+.theme-midnight { --info: #acd7ff; }
+.theme-studio, .theme-serene-dark { --info: color-mix(in srgb, var(--accent) 45%, #fff); }
+.theme-serene { --info: color-mix(in srgb, var(--accent) 88%, #000); }
+/* small ⓘ: no taller than the line of text it stands on */
+.icon-btn.info-i { width: 20px; height: 1.3em; margin: 0 0 0 4px; padding: 0; vertical-align: middle; color: var(--info); cursor: help; border-radius: 4px; text-transform: none; }
+.icon-btn.info-i svg { width: 15px; height: 15px; }
+.icon-btn.info-i[hidden] { display: none; }
+.icon-btn.info-corner { width: 26px; height: 26px; color: var(--info); cursor: help; }
+.icon-btn.info-corner svg { width: 17px; height: 17px; }
+.icon-btn.info-i:hover, .icon-btn.info-corner:hover, .icon-btn.info-i.on, .icon-btn.info-corner.on { color: var(--info); background: color-mix(in srgb, var(--info) 18%, transparent); }
+.hdr-end { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.info-gone { display: none !important; }
+/* the ⓘ of a window of its own (Settings, YouTube): the dialog's title bar is not shown there */
+.icon-btn.info-corner.own-window { display: none; }
+.settings-window .icon-btn.info-corner.own-window, .yt-window .icon-btn.info-corner.own-window { display: inline-flex; }
+/* the box */
+.info-pop { position: fixed; z-index: 1000; overflow-y: auto; overscroll-behavior: contain; padding: 9px 12px; border: 1px solid var(--info); border-radius: 7px;
+  background: var(--panel2); color: var(--text); box-shadow: 0 14px 40px rgba(0,0,0,.45); font-family: var(--font); font-size: calc(12.5px * var(--fs)); font-weight: 400;
+  line-height: 1.42; letter-spacing: 0; text-align: left; text-transform: none; white-space: normal; cursor: default; user-select: text; -webkit-user-select: text; -webkit-app-region: no-drag; }
+.theme-midnight .info-pop { background: #171a23; } .theme-studio .info-pop { background: #242424; border-radius: 4px; }
+.theme-serene .info-pop { background: #fff; } .theme-serene-dark .info-pop { background: #20243a; }
+.info-page { padding: 12px 14px; border-radius: 8px; }
+.info-title { font-size: calc(15px * var(--fs)); font-weight: 600; padding-right: 24px; }
+.info-h { font-size: calc(13px * var(--fs)); font-weight: 600; color: var(--info); margin-top: 12px; }
+.info-line { margin-top: 6px; }
+.info-pop:not(.info-page) > .info-line:first-child { margin-top: 0; }
+.info-line b { font-weight: 600; }
+/* (the ✕ only when the box covers the icon it came from) */
+.info-pop .info-x { display: none; position: sticky; top: 0; float: right; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--info); cursor: pointer; }
+.info-pop.covers .info-x { display: block; }
+/* small print that stays on the page: a little brighter than before */
+.set-note { color: color-mix(in srgb, var(--text) 45%, var(--muted)); }
+.set-note.warn { color: #e5534b; }
+/* where the corner ⓘ stands in the windows without a title bar */
+.mini-btns .icon-btn.info-corner { -webkit-app-region: no-drag; width: 24px; height: 24px; }
+.tl-window:not(.tl-docked) .tl-head { position: relative; padding-right: 32px; }
+.tl-head > .icon-btn.info-corner { position: absolute; top: 0; right: 0; }
+.rec-window .rec-box > .icon-btn.info-corner { position: absolute; top: 12px; right: 20px; width: 26px; height: 26px; padding: 0; justify-content: center; border: 0; background: none; color: var(--info); }
+.settings-dialog.sf-on .icon-btn.info-i.sf-hit { background: color-mix(in srgb, var(--info) 30%, transparent); box-shadow: 0 0 0 2px var(--info); }
+/* (no title bar with the pin button: the pin sits in the very corner) */
+body:not(.win-barred) .tl-head > .icon-btn.info-corner { right: 22px; }
+body:not(.win-barred) .tl-window:not(.tl-docked) .tl-head { padding-right: 54px; }
+body:not(.win-barred) .rec-window .rec-box > .icon-btn.info-corner { right: 30px; }

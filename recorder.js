@@ -18,11 +18,13 @@ function baseName(name, at = new Date()) {
   const clean = String(name || '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').replace(/[. ]+$/, '').trim().slice(0, 120);
   return clean || `Recording ${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}-${pad(at.getMinutes())}-${pad(at.getSeconds())}`;
 }
-// a file name that isn't taken: "Name.mp3", "Name (2).mp3" …
+const taken = (f) => fsp.access(f).then(() => true, () => false);
+// a file name that isn't taken: "Name.mp3", "Name (2).mp3" … — nor its list of markers ("Name markers.csv" is the
+// same for every format: a recording of the same name must not write over another one's markers)
 async function freeFile(dir, base, ext) {
   for (let n = 1; n < 1000; n++) {
     const f = path.join(dir, `${base}${n > 1 ? ` (${n})` : ''}.${ext}`);
-    try { await fsp.access(f); } catch { return f; }
+    if (!(await taken(f)) && !(await taken(markers.listFile(f)))) return f;
   }
   return path.join(dir, `${base} ${Date.now()}.${ext}`);
 }

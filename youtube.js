@@ -81,23 +81,25 @@ function killTree(p) {
   try { p.kill('SIGKILL'); } catch {}
 }
 function killAll() { for (const p of toolProcs) killTree(p); toolProcs.clear(); }
-// timeout: its longest run; stall: ended when it has said nothing for that long (a download that hangs)
+// timeout: its longest run; stall: ended when it has said nothing for that long (a download that hangs) — a number,
+// or a function: how long the next silence may be (asked after each thing it says)
 function runTool(args, { onLine, timeout = 120000, stall = 0 } = {}) {
   return new Promise((resolve) => {
     const p = spawn(toolPath(), [...commonArgs(), ...args], { windowsHide: true, env: ytEnv() });
     toolProcs.add(p);
     let out = '', err = '', partial = '', finished = false, stallT = null;
     const t = timeout ? setTimeout(() => killTree(p), timeout) : null;
-    const alive = () => { if (!stall) return; clearTimeout(stallT); stallT = setTimeout(() => { err += '\nstopped: no progress for a long time'; killTree(p); }, stall); };
+    const alive = () => { const ms = typeof stall === 'function' ? stall() : stall; if (!ms) return; clearTimeout(stallT); stallT = setTimeout(() => { err += '\nstopped: no progress for a long time'; killTree(p); }, ms); };
     alive();
     p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8');
     p.stdout.on('data', d => {
-      alive();
       out += d;
-      if (!onLine) return;
-      partial += d;
-      const lines = partial.split(/\r?\n|\r/); partial = lines.pop();
-      for (const l of lines) if (l.trim()) onLine(l.trim());
+      if (onLine) {
+        partial += d;
+        const lines = partial.split(/\r?\n|\r/); partial = lines.pop();
+        for (const l of lines) if (l.trim()) onLine(l.trim());
+      }
+      alive();      // (after its lines: one of them may change how long the next silence may be)
     });
     p.stderr.on('data', d => { alive(); if (err.length < 20000) err += d; });
     const done = (code) => {
@@ -318,14 +320,18 @@ async function doNas(announce) {
   const c = getConfig(), list = c.ytNasTodo || [];
   const r = { copied: 0, moved: 0, waiting: 0, failed: 0, busy: 0, folder: '', last: '', announce };
   const left = [], reach = new Map();
+  // is a waiting song still wanted? (switched off, or another folder chosen, while this runs: no)
+  const wanted = (t) => { const s = nasSetting(); return s.mode !== 'off' && s.folder === t.folder; };
   for (const t of list) {
+    if (!wanted(t)) continue;
     if (!exists(t.file) || isInside(t.file, t.folder)) continue;     // gone, or already in that folder
     if (!reach.has(t.folder)) reach.set(t.folder, await reachable(t.folder));
     if (!reach.get(t.folder)) { left.push(t); r.waiting++; continue; }
     let to;
     try { to = await copyInto(t.file, t.folder); }
     catch { r.failed++; if ((t.tries || 0) < 5) left.push({ ...t, tries: (t.tries || 0) + 1 }); continue; }
-    if (t.mode === 'move') {
+    // (asked after the copy: switched to Copy or Off meanwhile — the song stays here too)
+    if (t.mode === 'move' && wanted(t) && nasSetting().mode === 'move') {
       try { await fsp.unlink(t.file); }
       catch (e) {                                          // playing right now (Windows keeps it open): later
         if (/EBUSY|EPERM|EACCES/.test(e.code || '') && (t.busy || 0) < 120) { left.push({ ...t, busy: (t.busy || 0) + 1 }); r.busy++; continue; }
@@ -341,11 +347,11 @@ async function doNas(announce) {
     r.folder = t.folder; r.last = to;
   }
   // files added while this ran wait for the next run (it is already queued)
-  const now = getConfig().ytNasTodo || [];
-  getConfig().ytNasTodo = [...left, ...now.filter(t => !list.some(o => o.file === t.file))];
+  const now = getConfig().ytNasTodo || [], still = left.filter(wanted);
+  getConfig().ytNasTodo = [...still, ...now.filter(t => !list.some(o => o.file === t.file && o.folder === t.folder))];
   saveConfig();
   if (!r.folder) r.folder = (list[0] || {}).folder || '';
-  if (left.length) scheduleNas();
+  if (still.length) scheduleNas();
   if (r.copied || r.moved || r.failed || (announce && r.waiting)) notify({ kind: 'nas', ...r, waitingNow: nasWaiting() });
   return r;
 }
@@ -354,6 +360,15 @@ function scheduleNas(ms = 60000) {
   clearTimeout(nasTimer); nasTimer = null;
   if (!nasWaiting()) return;
   nasTimer = setTimeout(() => { toNas([], false).finally(() => scheduleNas()); }, ms);
+}
+// a conversion that was cut off leaves half an MP3 under its final name, and the next try would take it for the
+// finished one: removed (only this video's, written by this run)
+async function dropHalf(folder, ending, since) {
+  for (const n of await fsp.readdir(folder).catch(() => [])) {
+    if (!n.endsWith(ending)) continue;
+    const f = path.join(folder, n), st = await fsp.stat(f).catch(() => null);
+    if (st && st.mtimeMs >= since - 2000) await fsp.unlink(f).catch(() => {});
+  }
 }
 async function doSave(id, quality, folder) {
   const requested = String(quality);
@@ -368,22 +383,25 @@ async function doSave(id, quality, folder) {
   await ensure();
   await fsp.mkdir(folder, { recursive: true });
   notify({ kind: 'save', id, pct: 0 });
-  let file = '';
+  let file = '', arrived = false;       // arrived: all of the sound is here — ffmpeg converts it, saying nothing
+  const began = Date.now();
   const fmt = original ? ['-f', 'bestaudio[ext=m4a]/bestaudio/best', '-x'] : ['-f', 'bestaudio/best', '-x', '--audio-format', 'mp3', '--audio-quality', kbps + 'K'];
   const filename = `%(title).150B [%(id)s] [${variant}].%(ext)s`;
   const r = await runTool(['--no-playlist', ...fmt,
     '--embed-metadata', '--no-mtime', '--no-overwrites', '--newline', '--progress',
     '--progress-template', 'download:BKP %(progress._percent_str)s',
     '-P', folder, '-o', filename, '--print', 'after_move:BKF %(filepath)j', watchUrl(id)], {
-    timeout: 3 * 3600000, stall: 5 * 60000,      // (a download that hangs would hold up every download after it)
+    // (a download that hangs would hold up every download after it; converting a very long one is silent for long)
+    timeout: 3 * 3600000, stall: () => (arrived ? 60 : 5) * 60000,
     onLine: (l) => {
-      if (l.startsWith('BKP ')) { const pct = parseFloat(l.slice(4)); if (isFinite(pct)) notify({ kind: 'save', id, pct: Math.min(99, Math.floor(pct)) }); }
+      if (l.startsWith('BKP ')) { const pct = parseFloat(l.slice(4)); if (isFinite(pct)) { arrived = pct >= 100; notify({ kind: 'save', id, pct: Math.min(99, Math.floor(pct)) }); } }
       else if (l.startsWith('BKF ')) {
         try { const reported = JSON.parse(l.slice(4)); if (typeof reported === 'string') file = reported; } catch {}
       }
     },
   });
   if (r.code !== 0 || !file || !exists(file)) {
+    if (r.code !== 0 && arrived && !original) await dropHalf(folder, `[${id}] [${variant}].mp3`, began);
     notify({ kind: 'save', id, error: true });
     return { error: r.code !== 0 ? explain(r.err || r.out) : 'Could not identify the saved audio file' };
   }

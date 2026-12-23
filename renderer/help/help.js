@@ -189,7 +189,7 @@ window.HELP_TOPICS = [
 <ul>
 <li><span class="ui">Between songs</span> — <i>Play straight on</i>, a few seconds of <i>silence</i>, or a <i>smooth fade</i> (the end of one song fades into the next). While a silence or a smooth fade is set, a small button beside the volume shows it (for example <i>5s</i>): click it to choose another or to turn it off.</li>
 <li><span class="ui">Even out loudness</span> — quiet and loud recordings play at a similar level, so you don’t have to keep changing the volume.</li>
-<li><span class="ui">Fade-out length</span> (Playback) — how long “Fade out and stop” and the sleep timer take.</li>
+<li><span class="ui">Fade-out length</span> (Playback) — how long “Fade out and stop” takes (the sleep timer’s fade takes at least 5 s).</li>
 <li><span class="ui">Remember where I stopped in long tracks</span> (Playback) — songs of 10 minutes or more carry on where you left them.</li>
 <li><span class="ui">Times around the progress bar</span> (Playback) — played, time left and / or full length.</li>
 </ul>` },
@@ -254,7 +254,7 @@ window.HELP_TOPICS = [
   body: `
 <p><b>Play at a specific time…</b> (right-click a song or a folder in the queue): choose the time (or “in 5 / 10 / 15 / 30 min”, “in 1 hour”). A time that has passed today means tomorrow.</p>
 <ul>
-<li>Until then the queue <b>passes it over</b>: when the songs before it have played, it moves down, staying right after the song playing.</li>
+<li>Until then the queue <b>passes it over</b>: it stands in the queue where its time falls, never above the song playing.</li>
 <li>It moves to its place in the queue: right after the song or folder that will be playing at that time, so the queue reads in time order. Its time shows in yellow.</li>
 <li>At its time the playing song fades out and it plays — also when nothing is playing then. Then the queue goes on after it. A schedule playing at that time goes first; it plays right after it.</li>
 <li>Its time shows beside it in the queue in yellow; <b>×</b> cancels it (it plays in its turn again). Starting it yourself (double-click) cancels the time too.</li>
@@ -282,7 +282,7 @@ window.HELP_TOPICS = [
 <p>Or choose <b>Until the next song’s set time</b>: when a song of the queue has a time of its own (right-click it › <b>Play at a specific time…</b>), the song before it waits in silence until that time, and then it plays — nothing else is played in between, and the queue goes on after it. If no song has a set time to come, the next song plays at once.</p>
 <p>Both work on several selected songs at once, and are kept in the saved queue and in playlists.</p>
 <p><b>Double-click a tag</b> beside a song (✂, the hourglass or “stop”) to change it.</p>
-<p><b>A folder in the queue</b> (right-click it): <b>Play up to a time…</b> — its songs play for that long instead of its usual number of songs: when those have played and time is left, more are picked; at the time the song playing fades out and the queue goes on. For example, a folder set to 2 songs, with “up to 10 min”, plays songs for 10 minutes. <b>Wait after it…</b> — silence for that long after its songs, then the next. <b>Start at a specific time…</b> — it starts at that time.</p>
+<p><b>A folder in the queue</b> (right-click it): <b>Play for a time, or until a time…</b> — its songs play for that long instead of its usual number of songs: when those have played and time is left, more are picked; at the time the song playing fades out and the queue goes on. For example, a folder set to 2 songs, with “up to 10 min”, plays songs for 10 minutes. <b>Wait after it…</b> — silence for that long after its songs, then the next. <b>Start at a specific time…</b> — it starts at that time.</p>
 <p><b>Folders in the queue:</b> Folder options › <b>Each song plays at most (min)</b> — every song of the folder that is longer is faded out after that time. With “minutes” each song counts as at most that long.</p>
 <p><b>Settings › Playback › Long songs:</b> every song longer than a time you set plays only its first minutes. A song’s own choice and a folder’s option come first. Live streams and scheduled songs are never cut.</p>
 `},
@@ -731,7 +731,7 @@ window.HELP_TOPICS = [
 <h5>The phone can’t connect</h5>
 <ul><li>The phone must be on the same Wi-Fi, with <span class="ui">Allow phones and tablets on the same Wi-Fi</span> ticked. Try the other <span class="ui">Network</span> in Settings. If the key was changed, scan the new QR code. Allow BK Audio Player through the Windows firewall on private networks.</li></ul>
 <h5>A schedule didn’t play</h5>
-<ul><li>The player must be open, <span class="ui">Scheduler on</span> and the schedule ticked. A time missed by more than two minutes is not played late. A schedule on another sound card needs that card connected.</li></ul>
+<ul><li>The player must be open, <span class="ui">Scheduler on</span> and the schedule ticked. A time missed by more than two minutes is not played late (a time with an “until” still starts, up to 30 s before that end). A schedule on another sound card needs that card connected.</li></ul>
 <h5>Pre-listen asks for a sound card</h5>
 <ul><li>Its card is unplugged: choose another, or plug the card back in — pre-listen goes back to it by itself.</li></ul>
 <h5>On a Mac: “can’t check the app” or “damaged”</h5>

@@ -125,7 +125,10 @@ class FolderQueue {
           const usedSecs = picks.reduce((t, f) => t + (r.len[f] || 0), 0);
           const more = lim.secs ? { secs: lim.secs - usedSecs, len: r.len } : { k: lim.k - picks.length };
           if ((more.secs || more.k) > 0) {
-            const rest = pickRotation(pool, { ...rot, played: [...rot.played, ...picks] }, more, o.order, this.rand)
+            // (“skip” when all have played: only songs not played yet, never into a new round)
+            const rest = (o.done === 'skip'
+              ? pickRotation(unplayed.filter(f => !picks.includes(f)), { played: [], last: rot.last }, more, o.order, this.rand)
+              : pickRotation(pool, { ...rot, played: [...rot.played, ...picks] }, more, o.order, this.rand))
               .filter(f => !picks.includes(f) && (!more.secs || r.len[f] <= more.secs));
             // (time: the rest must still fit together)
             let left = more.secs || Infinity;

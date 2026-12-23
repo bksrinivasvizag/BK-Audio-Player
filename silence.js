@@ -39,24 +39,28 @@ function trailOf(text, win = HEAD) {
 }
 
 // run: media.run (starts the bundled ffmpeg)
+// what ffmpeg wrote — or null when it did not get to the end (stopped as too slow, or failed)
 function ff(run, args, ms = 25000) {
   return new Promise((res) => {
     let err = '', p;
-    try { p = run(args, { probe: true }); } catch { res(''); return; }
+    try { p = run(args, { probe: true }); } catch { res(null); return; }
     const timer = setTimeout(() => { try { p.kill(); } catch {} }, ms);
     p.stderr.on('data', (d) => { if (err.length < 400000) err += d; });
     p.stdout.on('data', () => {});
-    p.on('close', () => { clearTimeout(timer); res(err); });
-    p.on('error', () => { clearTimeout(timer); res(''); });
+    p.on('close', (code) => { clearTimeout(timer); res(code === 0 ? err : null); });
+    p.on('error', () => { clearTimeout(timer); res(null); });
   });
 }
-// { a: silence at the start, b: silence at the end, d: the file's length } — seconds
-async function analyse(file, run) {
+// { a: silence at the start, b: silence at the end, d: the file's length } — seconds. null: not measured (half a
+// listen would take a pause for the end), so nothing is kept and it is measured again another time
+async function analyse(file, run, ms) {
   const filter = ['-vn', '-sn', '-dn', '-af', `silencedetect=noise=${NOISE}:d=${MIN}`, '-f', 'null', '-'];
-  const head = await ff(run, ['-hide_banner', '-nostats', '-t', String(HEAD), '-i', file, ...filter]);
+  const head = await ff(run, ['-hide_banner', '-nostats', '-t', String(HEAD), '-i', file, ...filter], ms);
+  if (head === null) return null;
   const dur = parse(head).dur;
   // (a file shorter than the part looked at was heard whole the first time)
-  const tail = dur > 0 && dur <= HEAD ? head : await ff(run, ['-hide_banner', '-nostats', '-sseof', String(-HEAD), '-i', file, ...filter]);
+  const tail = dur > 0 && dur <= HEAD ? head : await ff(run, ['-hide_banner', '-nostats', '-sseof', String(-HEAD), '-i', file, ...filter], ms);
+  if (tail === null) return null;
   let a = leadOf(head), b = trailOf(tail);
   if (dur && a + b > dur - 5) { a = 0; b = 0; }        // (hardly any sound at all: it plays as it is)
   return { a: round2(a), b: round2(b), d: round2(dur) };

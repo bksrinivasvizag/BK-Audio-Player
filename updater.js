@@ -76,6 +76,7 @@ function sha512File(file) {
 // the installer is only run (on quit, or "Restart and update") after it was checked against the signed latest.yml.
 let updater = null;
 let verified = false;
+let held = false;       // see holdInstall()
 function nsisUpdater() {
   if (updater) return updater;
   updater = require('electron-updater').autoUpdater;
@@ -91,7 +92,7 @@ function nsisUpdater() {
     checkDownload(i).then((ok) => {
       if (ok === true) {
         verified = true;
-        updater.autoInstallOnAppQuit = true;
+        updater.autoInstallOnAppQuit = !held;
         if (typeof updater.addQuitHandler === 'function') updater.addQuitHandler();
         set({ status: 'ready', version: i.version, percent: 100 });
       } else {
@@ -349,7 +350,7 @@ exit 0
 `;
 let installStarted = false;
 function macInstallOnQuit() {
-  if (installStarted || !staged || !macCan() || !fs.existsSync(staged.app)) return;
+  if (held || installStarted || !staged || !macCan() || !fs.existsSync(staged.app)) return;
   installStarted = true;
   try {
     const sh = path.join(STAGE, 'install.sh');
@@ -419,6 +420,12 @@ function start(sender, on) {
   schedule(on);
 }
 
+// the app is about to start itself again (a restored backup): a waiting update is not installed on this way out —
+// the installer would end the new copy, or leave the player closed (it installs at a later quit)
+function holdInstall() { held = true; if (updater) updater.autoInstallOnAppQuit = false; }
+// true: "Restart and update" would close the app now (otherwise install() only opens the download page)
+const canRestart = () => state.status === 'ready' && ((canInstall() && !!updater && verified) || (!!staged && macCan()));
+
 // "Restart and update" (downloaded) or "Download" (opens the release page)
 function install() {
   if (state.status === 'ready' && canInstall() && updater && verified) {
@@ -434,4 +441,4 @@ function install() {
   return false;
 }
 
-module.exports = { start, schedule, check, install, info, newer, latestVersion, parseMacYml, pickDmg, PAGE };
+module.exports = { start, schedule, check, install, canRestart, holdInstall, info, newer, latestVersion, parseMacYml, pickDmg, PAGE };

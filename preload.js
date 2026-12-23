@@ -14,7 +14,8 @@ contextBridge.exposeInMainWorld('api', {
   libraryCached: (root) => ipcRenderer.invoke('library:cached', root),   // a library folder's last scan
   pickFolders: () => ipcRenderer.invoke('folders:pick'),
   scanFolder: (root) => ipcRenderer.invoke('library:scan', root),
-  tracksFromPaths: (paths) => ipcRenderer.invoke('tracks:fromPaths', paths),
+  miniTall: (on) => ipcRenderer.send('mini:tall', !!on),     // (room for its help box)
+  tracksFromPaths: (paths, o) => ipcRenderer.invoke('tracks:fromPaths', paths, o),     // (o.keepMissing: see main.js)
   classifyPaths: (paths) => ipcRenderer.invoke('paths:classify', paths),
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   reveal: (p) => ipcRenderer.invoke('shell:reveal', p),

@@ -5,6 +5,7 @@ const os = require('os');
 const fs = require('fs');
 const fsp = fs.promises;
 const { pathToFileURL } = require('url');
+const { isUtf8 } = require('buffer');
 
 const media = require('./media');        // video files: their sound, through the bundled ffmpeg
 const youtube = require('./youtube');    // YouTube links: sound only
@@ -23,12 +24,16 @@ let config = {};
 let saveTimer = null;
 let restoring = false;     // a backup is being put back (Settings › Backup): nothing may change the restored settings
 // the page can take what the scheduler sends only while it is loaded: a scheduled time that comes while it is not
-// (it crashed and is starting again) waits for it — up to 3 minutes, then it is written down as not played
+// (it crashed and is starting again, or on a Mac its window was closed) waits for it — up to 3 minutes, then it is
+// written down as not played
 let pageUp = false, pageCrashes = [];
 const heldEvents = [];
 function toPage(ev) {
   if (win && !win.isDestroyed() && pageUp) { win.webContents.send('sched:event', ev); return; }
-  if (ev && ev.kind === 'fire') { heldEvents.push({ ev, at: Date.now() }); if (heldEvents.length > 20) heldEvents.shift(); }
+  if (ev && ev.kind === 'fire') {
+    heldEvents.push({ ev, at: Date.now() }); if (heldEvents.length > 20) heldEvents.shift();
+    if (!win && app.isReady()) createWindow();     // (the window was closed: it opens again to play what is due)
+  }
 }
 function flushHeld() {
   for (const h of heldEvents.splice(0)) {
@@ -151,6 +156,34 @@ async function mapPool(items, n, fn) {
   const worker = async () => { for (;;) { const i = k++; if (i >= items.length) return; out[i] = await fn(items[i], i); } };
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
   return out;
+}
+// a job that is not waited for longer than ms: the answer is then `late`
+function inTime(job, ms, late) {
+  let t;
+  return Promise.race([job, new Promise(r => { t = setTimeout(() => r(late), ms); })]).finally(() => clearTimeout(t));
+}
+// the drive or share a path is on (a Mac: the volume)
+const driveOf = (p) => (/^\/Volumes\/[^/]+/.exec(p) || [])[0] || path.parse(p).root;
+// "is it there now?" for a long list: each drive or share is asked once — all of them at the start, so several that are
+// off are waited for together — and what does not answer within 10 s counts as not there: a NAS that is off holds up
+// the start for 10 s, not for each of its songs
+function reachCheck(lines) {
+  const drives = new Map(), silent = new Set();     // (silent: folders where something did not answer)
+  const drive = (p) => {
+    const d = driveOf(p);
+    if (!drives.has(d)) drives.set(d, inTime(fsp.stat(d).then(() => true, (e) => e.code === 'EACCES' || e.code === 'EPERM'), 10000, false));
+    return drives.get(d);
+  };
+  for (const l of lines) {
+    const p = fq.isFolderLine(l) ? (fq.parse(l) || {}).folder : /^https?:/i.test(l) ? '' : String(l);
+    if (p) drive(p);
+  }
+  return async (p, folder) => {
+    if (!(await drive(p)) || silent.has(path.dirname(p))) return false;
+    const ok = await inTime(fsp.stat(p).then(st => (folder ? st.isDirectory() : st.isFile()), () => false), 10000, null);
+    if (ok === null) silent.add(path.dirname(p));
+    return !!ok;
+  };
 }
 async function scanFolder(root) {
   const out = [];
@@ -277,6 +310,19 @@ function stickFollow() {
     } catch {}
   }
 }
+// the mini player is too low for its help box: taller while that is open (and moved up if the screen ends below it)
+let miniShort = null;
+ipcMain.on('mini:tall', (_e, on) => {
+  const m = childWins.apMini;
+  if (!m || m.isDestroyed()) { miniShort = null; return; }
+  try {
+    if (!on) { if (miniShort) m.setContentBounds(miniShort); miniShort = null; return; }
+    if (miniShort) return;
+    miniShort = m.getContentBounds();
+    const a = screen.getDisplayMatching(miniShort).workArea;
+    m.setContentBounds({ ...miniShort, height: 170, y: Math.max(a.y, Math.min(miniShort.y, a.y + a.height - 178)) });
+  } catch {}
+});
 function recKeepAbove() {
   setTimeout(() => {
     try {
@@ -455,7 +501,7 @@ function createWindow() {
   });
   win.on('focus', recKeepAbove);
   win.on('restore', recKeepAbove);
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => { win = null; pageUp = false; });
 }
 
 // ---------- global shortcuts (work while the app is in the background) ----------
@@ -513,18 +559,32 @@ ipcMain.handle('library:scan', async (_e, root) => {
 });
 ipcMain.handle('library:cached', (_e, root) => libCacheLoad(String(root || '')));
 
-ipcMain.handle('tracks:fromPaths', async (_e, paths) => {
+// keepMissing (the saved queue): one entry for every path, in order — what can't be reached now comes back marked
+// missing: true, so it is not dropped from the queue for good
+ipcMain.handle('tracks:fromPaths', async (_e, paths, o) => {
+  const list = Array.isArray(paths) ? paths : [];
+  const there = o && o.keepMissing ? reachCheck(list) : null;
   // 16 at a time, in the order given (one at a time, a long queue on a network drive held up the start for a minute)
-  const got = await mapPool(Array.isArray(paths) ? paths : [], 16, async (p) => {
-    if (fq.isFolderLine(p)) return fq.folderTrack(p) || null;     // a folder entry
+  const got = await mapPool(list, 16, async (p) => {
+    if (fq.isFolderLine(p)) {     // a folder entry
+      const t = fq.folderTrack(p);
+      if (!there) return t || null;
+      if (!t) return { path: p, kind: 'folder', folder: '', fo: null, name: 'Folder', ext: 'FOLDER', missing: true };
+      return (await there(t.folder, true)) ? t : { ...t, missing: true };
+    }
     const yt = YT_WATCH.exec(String(p));
     if (yt) return ytTrack(yt[1]);
     if (YT_LIVE_PAGE.test(String(p))) return channelTrack(String(p));
+    if (there) {     // the file where it is, or where it was moved to (a YouTube song moved to the NAS folder)
+      for (const f of [String(p), (config.ytMovedTo || {})[p]]) if (f && isMedia(f) && await there(f)) return makeTrack(f);
+      return { ...makeTrack(String(p)), missing: true };
+    }
     try { if ((await fsp.stat(p)).isFile() && isMedia(p)) return makeTrack(p); } catch {}
     const to = youtube.movedTo(String(p));     // a YouTube song moved to the NAS folder since (Settings › YouTube)
     return to ? makeTrack(to) : null;
   });
-  return media.markVideos(got.filter(Boolean));
+  await media.markVideos(got.filter(t => t && !t.missing));     // (a missing file is not opened)
+  return got.filter(Boolean);
 });
 
 // dropped items: folders become library folders, files go to the queue
@@ -853,7 +913,9 @@ ipcMain.handle('yt:tool', async () => ({ installed: youtube.exists(youtube.toolP
 ipcMain.handle('yt:update', () => ytCall(async () => ({ version: await youtube.update() })));
 
 // start with Windows / open at login (same registry name the installer uses)
-const LOGIN_OPTS = process.platform === 'win32' ? { name: 'BK Audio Player' } : {};
+// (the portable version runs from a temporary copy that is gone after closing: Windows is given the portable file itself)
+const portableExe = process.env.PORTABLE_EXECUTABLE_FILE || '';
+const LOGIN_OPTS = process.platform === 'win32' ? { name: 'BK Audio Player', ...(portableExe ? { path: portableExe } : {}) } : {};
 ipcMain.handle('login:get', () => app.getLoginItemSettings(LOGIN_OPTS).openAtLogin);
 ipcMain.handle('login:set', (_e, on) => { app.setLoginItemSettings({ ...LOGIN_OPTS, openAtLogin: !!on }); return true; });
 
@@ -908,7 +970,8 @@ ipcMain.handle('backup:restore', async (e) => {
   } catch (err) { restoring = false; try { scheduler && scheduler.start(); } catch {} return { error: String((err && err.message) || err) }; }
   setTimeout(() => {                       // start again with the restored settings
     try { globalShortcut.unregisterAll(); remote.stop(); media.killAll(); youtube.killAll(); } catch {}
-    app.relaunch(); app.exit(0);
+    updater.holdInstall();     // (a waiting update is not installed on this way out: the player would be left closed)
+    app.relaunch(portableExe ? { execPath: portableExe } : {}); app.exit(0);
   }, 400);
   return { ok: true };
 });
@@ -1141,7 +1204,8 @@ function m3uEntries(items) {
   }).join('\n');
 }
 function m3uText(name, items) {
-  return '#EXTM3U\n#PLAYLIST:' + name + '\n' + m3uEntries(items) + '\n';
+  // (a line break in a name — the phone remote can send one — would add lines of its own to the file)
+  return '#EXTM3U\n#PLAYLIST:' + String(name).replace(/[\u0000-\u001f\u007f]+/g, ' ') + '\n' + m3uEntries(items) + '\n';
 }
 // a song's own timing kept in a playlist: { cut, wait } seconds (cut -1: always the whole song)
 function withTiming(t, tm) {
@@ -1163,6 +1227,7 @@ function withTiming(t, tm) {
 // a playlist file's text: UTF-8 — or, a file another program saved in the Windows code page (names with accents
 // would be lost), read as that
 function m3uDecode(buf) {
+  if (buf[0] === 0xff && buf[1] === 0xfe) return new TextDecoder('utf-16le').decode(buf);
   try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch {}
   try { return new TextDecoder('windows-1252').decode(buf); } catch { return buf.toString('latin1'); }
 }
@@ -1250,7 +1315,8 @@ async function addToPlaylist(name, items) {
       created = true; add = newOnes(new Set());
       await writeFileSafe(path.join(folder, safeName(name) + '.m3u8'), m3uText(name, add));
     } else {
-      const text = (await fsp.readFile(f, 'utf8')).replace(/^﻿/, '');
+      const buf = await fsp.readFile(f);
+      const text = m3uDecode(buf).replace(/^\ufeff/, '');
       const base = path.dirname(f), have = new Set();
       for (let l of text.split(/\r?\n/)) {
         l = l.trim();
@@ -1259,7 +1325,13 @@ async function addToPlaylist(name, items) {
         have.add(pathKey(isYtLink(l) || fq.isFolderLine(l) || path.isAbsolute(l) ? l : path.resolve(base, l)));
       }
       add = newOnes(have);
-      if (add.length) await fsp.appendFile(f, (text && !text.endsWith('\n') ? '\n' : '') + m3uEntries(add) + '\n', 'utf8');
+      if (add.length) {
+        const more = (text && !text.endsWith('\n') ? '\n' : '') + m3uEntries(add) + '\n';
+        // a file in the Windows code page can't just be added to (two encodings in one file lose names): all of it is
+        // written again, as UTF-8
+        if (isUtf8(buf)) await fsp.appendFile(f, more, 'utf8');
+        else await writeFileSafe(f, '\ufeff' + text + more);
+      }
     }
   } else {
     const file = path.join(playlistDir, safeName(name) + '.json');
@@ -1536,6 +1608,12 @@ if (process.argv.includes('--ap-register-menu')) {
 
 // ---------- only one copy of the app; extra launches hand their arguments to it ----------
 if (!app.requestSingleInstanceLock()) {
+  // Portable: this launch was unpacked into the same temporary folder as the running player, and its launcher empties
+  // that folder as soon as we end — so wait, doing nothing, until the running player has closed (its lockfile goes)
+  if (process.platform === 'win32' && portableExe) {
+    const nap = new Int32Array(new SharedArrayBuffer(4));
+    while (fs.existsSync(path.join(userDir, 'lockfile'))) Atomics.wait(nap, 0, 0, 1000);
+  }
   app.quit();
   return;
 }
@@ -1562,7 +1640,9 @@ const updater = require('./updater');
 ipcMain.handle('update:get', () => ({ ...updater.info(), on: config.autoUpdate !== false }));
 ipcMain.handle('update:set', (_e, on) => { config.autoUpdate = !!on; saveConfigSoon(); updater.schedule(!!on); return true; });
 ipcMain.handle('update:check', () => updater.check());
-ipcMain.handle('update:install', () => {
+ipcMain.handle('update:install', async () => {
+  // a recording is running: asked first — the installer is started before the app could ask, and would end it
+  if (updater.canRestart() && !(await recConfirmQuit())) return false;
   const installing = updater.install();
   // "Restart and update" while a song plays: the new version carries on playing it
   if (installing) { config.resumeAfterUpdate = true; writeConfigNow(); }
@@ -1631,5 +1711,6 @@ app.on('before-quit', (e) => {
   e.preventDefault();
   recConfirmQuit().then((ok) => { if (ok) app.quit(); });
 });
-app.on('will-quit', () => { globalShortcut.unregisterAll(); remote.stop(); media.killAll(); try { youtube.killAll(); } catch {} try { recorder.end(); } catch {} });
+// (what the window saved while it was closing comes after before-quit: written here, or the last changes are lost)
+app.on('will-quit', () => { writeConfigNow(); globalShortcut.unregisterAll(); remote.stop(); media.killAll(); try { youtube.killAll(); } catch {} try { recorder.end(); } catch {} });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

@@ -328,6 +328,7 @@ Set, change or cancel the time.
 **Cancel** — closes without changes.
 **Save** — keeps the time (Enter does the same).
 Until then the queue passes it over. It moves to where the queue will be at that time.
+To have silence before it, drag the songs below it in the queue: they play after it, and nothing plays until its time. **Fill with songs**, in the green row above it, ends that.
 At its time the playing song fades out and this plays, even if nothing is playing. Then the queue goes on after it. A schedule playing then goes first.
 The song playing now gets no time. Starting an entry yourself cancels its time.
 A time is kept when you close the player, if it is still to come. It is not saved in playlists.

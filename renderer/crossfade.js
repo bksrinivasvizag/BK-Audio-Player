@@ -31,7 +31,7 @@ function xfWanted(t, d) {
   if (!F || !xf.el || !xfFile(t) || t.sched || schedRun || schedSoft() || fading || sleepStopping || cutting || cutPart(t) || !isFinite(d) || d / (audio.playbackRate || 1) < F * 2 + 4) return false;
   if (audio.loop || S.loopMode === 'one' || S.stopEach || t.stopAfter || hasWait(t) || (S.sleep && S.sleep.mode === 'end')) return false;
   const j = nextIndex(true, true), n = j >= 0 ? S.queue[j] : null;
-  if (!n) return fillReady();
+  if (!n) return fillReady() && !atWaited();      // (not into the silence before a set time)
   if (!isFolderEntry(n) && !xfFile(n)) return false;
   const e = t.ff && S.queue.includes(t.ff.entry) && !((n.ff && n.ff.g === t.ff.g) || n === t.ff.entry) ? t.ff.entry : null;      // (the last song of a folder's turn)
   return !(e && (hasWait(e) || e.stopAfter || foOf(e).then === 'stop'));

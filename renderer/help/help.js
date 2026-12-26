@@ -258,13 +258,14 @@ window.HELP_TOPICS = [
 
 { id: 'play-at-time', group: 'Queue and playing', title: 'Play or end a song at a specific time; the clock',
   summary: 'Right-click anything in the queue › Play at a specific time… — it plays at that time; until then the queue passes it over. Or End at a specific time… — a song finishes at that time. The clock at the top shows the time with seconds.',
-  words: 'play at time specific time set time end at ends finish by clock seconds digital sync internet time ntp wrong clock correct cancel time',
+  words: 'play at time specific time silence gap before drag below stays order fill with songs set time end at ends finish by clock seconds digital sync internet time ntp wrong clock correct cancel time',
   see: ['queue', 'timeline', 'schedule-play'],
   body: `
 <p><b>Play at a specific time…</b> (right-click a song or a folder in the queue): choose the time (or “in 5 / 10 / 15 / 30 min”, “in 1 hour”). A time that has passed today means tomorrow.</p>
 <ul>
 <li>Until then the queue <b>passes it over</b>: it stands in the queue where its time falls, never above the song playing.</li>
 <li>It moves to its place in the queue: right after the song or folder that will be playing at that time, so the queue reads in time order. Its time shows in yellow.</li>
+<li><b>Want silence before it instead?</b> Drag the songs <b>below</b> it. They stay there: the queue plays up to it, then it is silent until its time, then it plays, and the songs below follow. A green row above it shows the silence and how long it is. <b>Fill with songs</b> in that row ends this: the songs below play until its time again. During the silence, <b>Play now</b>, Play or Next starts it at once. With Shuffle on there is no such silence.</li>
 <li>At its time the playing song fades out and it plays — also when nothing is playing then. Then the queue goes on after it. A schedule playing at that time goes first; it plays right after it.</li>
 <li>Its time shows beside it in the queue in yellow; <b>×</b> cancels it (it plays in its turn again). Starting it yourself (double-click) cancels the time too.</li>
 <li>The set time is kept when the player is closed and opened again; a time that passed while it was closed is dropped (you get a note).</li>

@@ -1344,6 +1344,7 @@ $('#clearBtn').onclick = () => {
   S.shuffleHistory = [];
   qSel.clear();
   if (!keep) { stop(true); showNowPlaying(); }
+  else if (fading && fadeThen?.timed) cancelFade();      // (it was fading out for a set time that is gone: it plays on)
   renderQueue(); probeDurations(); save();
   toast(keep ? 'Queue cleared (kept the playing song)' : 'Queue cleared');
 };
@@ -2364,8 +2365,11 @@ function atGoOn(k) {
   if (j >= 0) playIndex(j, { auto: true }); else if (w) atWaitFor(w); else { stop(true); showNowPlaying(); renderQueue(); queueFinished(); }
 }
 // the entry it waits for is about to be removed from the queue: what to do after that — the queue goes on now
+var atSoon = null;      // (it was silent until this one, which starts within a second: “ends at” is taken up a little ahead)
 function atWaitGone(list) {
-  const e = gapUntil > Date.now() ? gapWall : null; if (!e || !list.includes(e)) return null;
+  const e = gapUntil > Date.now() ? gapWall : atSoon;
+  // (the playing song is removed while it fades out for a set time: the timed one plays all the same)
+  if (!e || !list.includes(e)) return fading && fadeThen?.timed && list.includes(S.queue[S.current]) && !list.includes(fadeThen.timed) ? fadeThen : null;
   const before = S.queue.slice(0, S.queue.indexOf(e));
   return () => {
     clearGap(); if (!S.queue.length) return;
@@ -2555,8 +2559,15 @@ function atCheck(waited) {
   toast(`${endAt ? `“${e.name}” starts, to end at ${tlClock(endAt)}` : `${label}: “${e.name}” plays now (its set time)`}${more.length ? ` — then ${more.length === 1 ? `“${more[0].name}”` : `${more.length} more set for that time`}` : ''}`);
   plog(`⏰ “${e.name}”${isFolderEntry(e) ? ' (folder)' : ''} — ${endAt ? `starts at ${tlClockS(startAt)}, to end at ${tlClock(endAt)}` : `its set time, ${label}`}`);
   plogWhy = `“${e.name}” started at its set time`;
+  const faded = music && !fading;
   const go = () => {
-    if (!S.queue.includes(e)) return;
+    // (removed while the music faded out for it: the queue goes on as when a song has ended — not after Stop, or Play)
+    if (!S.queue.includes(e)) {
+      if (!faded || !audio.paused || playbackStopped || schedRun) return;
+      if (wantLoop()) { audio.currentTime = 0; audio.play().catch(() => {}); }       // (Loop one: the song again)
+      else if (isLive(S.queue[S.current] || {})) next(true); else songEnded(true);
+      return;
+    }
     if (endAt) {
       const ms = startAt - Date.now();
       if (ms > 40) { setTimeout(go, ms); return; }                          // (the song before it ended in its fade, or nothing plays: at the start itself)
@@ -2566,8 +2577,8 @@ function atCheck(waited) {
     }
     atFiring = e; try { playIndex(S.queue.indexOf(e), { auto: true }); } finally { atFiring = null; }
   };
-  go.starts = true;      // (stopAtTick leaves this fade alone)
-  clearGap();
+  go.starts = true; go.timed = e;      // (stopAtTick leaves this fade alone)
+  clearGap(); if (e === waitE) atSoon = e;
   if (endAt && startAt > now) { if (music && !fading) fadeOut(Math.max(0.05, (startAt - Date.now()) / 1000), go); else go(); }
   else if (playing && !audio.paused) fadeOut(Math.max(0.05, S.fadeLen), go); else go();
 }
@@ -4924,7 +4935,7 @@ $('#stopEachSet').addEventListener('change', (e) => setStopEach(e.target.checked
 // ================= BETWEEN SONGS: GAP OR SMOOTH FADE =================
 var gapTimer = null, gapTick = null, autoStarted = false, gapUntil = 0, gapWall = null;      // (gapWall: the entry with a set time that the queue waits for)
 function clearGap() {
-  clearTimeout(gapTimer); clearInterval(gapTick); gapTimer = gapTick = null; gapUntil = 0; gapThen = null;
+  clearTimeout(gapTimer); clearInterval(gapTick); gapTimer = gapTick = null; gapUntil = 0; gapThen = null; atSoon = null;
   if (gapWall) { gapWall = null; renderQueueRows(); }
   $('#gapNote').hidden = true;
   if (gapAfter) { gapAfter = null; renderQueueRows(); }

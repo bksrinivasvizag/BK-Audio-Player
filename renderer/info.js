@@ -150,19 +150,19 @@
 
   // ---- the dialogs inside the player's page ----
   const textOf = (el) => (el ? [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim() : '');
-  const schedView = () => (!document.getElementById('schedModal') ? null
-    : [['#schedLogView', 'schedLog'], ['#schedEditView', 'schedEdit'], ['#recSchedEditView', 'recSchedEdit']]);
+  // (windows with several views: the help of the view that is up)
+  const VIEWS = { schedModal: [['#schedLogView', 'schedLog'], ['#schedEditView', 'schedEdit'], ['#recSchedEditView', 'recSchedEdit']], rackModal: [['#rackEditView', 'rackEdit']] };
   function addToDialogs() {
     const keys = { settingsModal: 'settings', playlistModal: 'playlists', cueCardModal: 'cueCard', plPickModal: 'plPick', ytModal: 'youtube',
-      folderModal: 'folder', timingModal: 'timing', stopAtModal: 'stopAt', pinModal: 'pin', atModal: 'at', schedModal: 'sched' };
+      folderModal: 'folder', timingModal: 'timing', stopAtModal: 'stopAt', pinModal: 'pin', atModal: 'at', schedModal: 'sched', rackModal: 'rack', printModal: 'print', calModal: 'cal', exitModal: 'exit' };
     for (const [id, key] of Object.entries(keys)) {
       const modal = document.getElementById(id); if (!modal) continue;
-      const dialog = modal.querySelector('.dialog'), hdr = dialog.querySelector('.dlg-hdr'), x = hdr && hdr.querySelector('[data-close]');
+      const dialog = modal.querySelector('.dialog'), hdr = dialog.querySelector('.dlg-hdr'), x = hdr && hdr.querySelector('[data-close], .dlg-x');
       if (!x) continue;
       let k = () => key;
-      if (id === 'schedModal') {
-        const views = schedView().map(([sel, name]) => [dialog.querySelector(sel), name]);
-        k = () => (views.find(([el]) => el && !el.hidden) || [null, 'sched'])[1];
+      if (VIEWS[id]) {
+        const views = VIEWS[id].map(([sel, name]) => [dialog.querySelector(sel), name]);
+        k = () => (views.find(([el]) => el && !el.hidden) || [null, key])[1];
       }
       const get = () => help(k(), textOf(hdr.querySelector(':scope > span')));
       const end = document.createElement('span'); end.className = 'hdr-end';
@@ -203,7 +203,45 @@
     }
   }
 
+  // ---- an ⓘ on each option (help/option-info.js says where; the words come from the window's own help) ----
+  function linesOf(key, names) {
+    const [win, sec] = key.split('#'), h = (window.WINDOW_HELP || {})[win]; if (!h) return [];
+    let lines = h.text.split('\n').map(l => l.trim()).filter(Boolean);
+    if (sec) { const a = lines.findIndex(l => l.startsWith('# ' + sec)), b = lines.findIndex((l, k) => k > a && l.startsWith('# ')); lines = a < 0 ? [] : lines.slice(a + 1, b < 0 ? undefined : b); }
+    return names.flatMap(n => (n ? lines.filter(l => l.replace(/\*\*/g, '').startsWith(n)).slice(0, 1) : lines));
+  }
+  function placeOf(where) {
+    if (where.startsWith('sec:')) return document.querySelector(`.set-sec[data-sec="${where.slice(4)}"] .set-sec-head > span`);
+    if (where.startsWith('=')) { const [box, words] = where.slice(1).split('|'); return [...document.querySelectorAll(`${box} :is(h4, .tm-h, .show-group)`)].find(e => e.textContent.trim() === words); }
+    if (where.startsWith('h:')) {
+      const el = document.querySelector(where.slice(2)), box = el && el.closest('.dlg-body'); if (!box) return null;
+      return [...box.querySelectorAll('h4, .tm-h')].filter(h => h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).pop();
+    }
+    return document.querySelector(where);
+  }
+  function addOptions() {
+    const missing = [];
+    for (const [where, key, names] of window.OPTION_INFO || []) {
+      const at = placeOf(where), lines = linesOf(key, names);
+      if (!at || lines.length < names.length) { missing.push(`${where} · ${at ? 'no words: ' + names : 'no place'}`); continue; }
+      if (at.querySelector(':scope > .info-i')) continue;                      // (it has one already)
+      // (one option: its name is beside the ⓘ — only what it does)
+      const words = lines.length === 1 ? lines[0].replace(/^\*\*.+?\*\*\s*—?\s*/, '').replace(/^./, c => c.toUpperCase()) : lines.join('\n');
+      at.append(small(at.ownerDocument, () => words));
+    }
+    return missing;
+  }
+
+  // ---- the parts of the main window: an ⓘ beside each title ----
+  function addToMain() {
+    const put = (where, key) => { const at = document.querySelector(where); if (!at) return; const b = corner(document, () => help(key)); b.classList.add('info-main'); b.title = CORNER_TIP.replace('window', 'part'); b.setAttribute('aria-label', 'Help for this part'); at.append(b); };
+    put('.folders-pane .hdr-actions', 'mFolders'); put('.search-pane .hdr-actions', 'mSongs'); put('.queue-pane .hdr-actions', 'mQueue');
+    put('.np-side-row', 'mPlayer'); put('#tlSide .tl-head', 'timeline');
+  }
+
   addToDialogs();
   addSmall();
-  window.InfoHelp = { close, corner: (doc, key) => corner(doc, () => help(typeof key === 'function' ? key() : key)) };
+  const missing = addOptions();
+  addToMain();
+  window.InfoHelp = { close, missing, corner: (doc, key) => corner(doc, () => help(typeof key === 'function' ? key() : key)) };
 })();

@@ -1,5 +1,5 @@
 // BK Audio Player — Electron main process (Windows + macOS)
-const { app, BrowserWindow, ipcMain, dialog, shell, session, globalShortcut, screen, Menu, clipboard, powerSaveBlocker, systemPreferences } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, session, globalShortcut, screen, Menu, clipboard, powerSaveBlocker, systemPreferences, nativeImage, powerMonitor } = require('electron');
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
@@ -457,12 +457,14 @@ function createWindow() {
   win.webContents.on('did-finish-load', () => {
     if (pendingActions.folders.length || pendingActions.queue.length || pendingActions.play.length) setTimeout(flushActions, 800);
     pageUp = true; flushHeld();
+    if (exitAsked) exitAsked.done(false);          // (loaded again while it was asking “Close the player?”: that question is gone)
     setTimeout(tellConfigNote, 1500);
   });
   // the page crashed (or Windows ended it for memory): it is loaded again, and the music carries on — not in a loop
   win.webContents.on('render-process-gone', (_e, d) => {
     pageUp = false;
-    try { recorder.end(); } catch {}             // (a recording: what was recorded so far is kept, its file closed)
+    if (exitAsked) exitAsked.done(false);
+    for (const r of allRecorders()) { try { r.end(); } catch {} }             // (a recording: what was recorded so far is kept, its file closed)
     if (!d || d.reason === 'clean-exit') return;
     const now = Date.now();
     pageCrashes = pageCrashes.filter(t => now - t < 300000); pageCrashes.push(now);
@@ -494,11 +496,14 @@ function createWindow() {
   win.on('maximize', rememberBounds);
   win.on('unmaximize', rememberBounds);
   // a recording is running: closing the player asks first (closing ends the recording)
+  exitOk = false;
   win.on('close', (e) => {
-    if (recQuitOk || !recorder.active()) return;
+    if (quitReady()) return;
     e.preventDefault();
-    recConfirmQuit().then((ok) => { if (ok && win && !win.isDestroyed()) win.close(); });
+    quitAsk().then((ok) => { if (ok && win && !win.isDestroyed()) win.close(); });
   });
+  // (Windows itself shuts down or signs out: nothing is asked, it would only hold it up)
+  for (const ev of ['query-session-end', 'session-end']) win.on(ev, () => { exitOk = true; setTimeout(() => { exitOk = false; }, 60000).unref(); });
   win.on('focus', recKeepAbove);
   win.on('restore', recKeepAbove);
   win.on('closed', () => { win = null; pageUp = false; });
@@ -904,6 +909,70 @@ ipcMain.handle('playlog:export', async (e, month) => {
     return { ok: true, file, totals, rows: rows.length, played: rows.filter(x => x.event === 'Played').length, songs: playReport.songTotals(rows).length };
   } catch (err) { return { error: String((err && err.message) || err) }; }
 });
+// a log on paper (log-print.js): the days asked for, with a name and a logo at the top — to a printer or as a PDF
+const logPrint = require('./log-print');
+const logoFile = path.join(userDir, 'print-logo.png');
+async function printHead() {
+  let logo = '';
+  try { logo = 'data:image/png;base64,' + (await fsp.readFile(logoFile)).toString('base64'); } catch {}
+  return { name: String(config.printName || ''), logo };
+}
+ipcMain.handle('print:head', () => printHead());
+ipcMain.on('print:name', (_e, n) => { config.printName = String(n || '').slice(0, 120); saveConfigSoon(); });
+ipcMain.handle('print:logo', async (e, pick) => {
+  if (!pick) { await fsp.unlink(logoFile).catch(() => {}); return { logo: '' }; }
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender) || win, { title: 'The logo at the top of the page', properties: ['openFile'], filters: [{ name: 'Pictures', extensions: ['png', 'jpg', 'jpeg'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  let img = nativeImage.createFromPath(r.filePaths[0]);
+  if (img.isEmpty()) return { error: 'That picture could not be read. Use a PNG or JPG file.' };
+  const s = img.getSize(), k = Math.min(1, 300 / s.height, 800 / s.width);        // (sharp on paper at 72 px high)
+  if (k < 1) img = img.resize({ width: Math.max(1, Math.round(s.width * k)), height: Math.max(1, Math.round(s.height * k)), quality: 'best' });
+  try { await fsp.writeFile(logoFile, img.toPNG()); } catch (err) { return { error: String((err && err.message) || err) }; }
+  return { logo: (await printHead()).logo };
+});
+ipcMain.handle('print:log', async (e, ask) => {
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  if (!ask || !day.test(ask.from) || !day.test(ask.to) || ask.from > ask.to) return { error: 'Choose the days' };
+  const log = ask.kind === 'play' ? playLog : schedLog; if (!log) return { error: 'The log is not ready yet' };
+  await log.chain;
+  let text = '';
+  for (const m of logPrint.months(ask.from, ask.to)) { try { text += (await fsp.readFile(path.join(log.dir, `${m}.txt`), 'utf8')) + '\n'; } catch {} }
+  const p = logPrint.page(ask, text, await printHead(), `Made by BK Audio Player ${app.getVersion()} on ${new Date().toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short' })}`);
+  if (!p.rows) return { error: 'Nothing is in the log for these days.' };
+  const parent = BrowserWindow.fromWebContents(e.sender) || win;
+  let file = '';
+  if (ask.how === 'pdf') {
+    const r = await dialog.showSaveDialog(parent, { title: 'Save the log as a PDF', defaultPath: path.join(config.playReportDir && fs.existsSync(config.playReportDir) ? config.playReportDir : app.getPath('documents'),
+      `${p.title} ${ask.from}${ask.to !== ask.from ? ` to ${ask.to}` : ''}.pdf`), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+    if (r.canceled || !r.filePath) return { canceled: true };
+    file = r.filePath;
+  }
+  const tmp = path.join(app.getPath('temp'), `bk-audio-player-log-${process.pid}-${Date.now()}.html`);
+  const w = new BrowserWindow({ show: false, parent, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
+  try {
+    await fsp.writeFile(tmp, p.html, 'utf8');
+    await w.loadFile(tmp);
+    if (file) {
+      const pdf = await w.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, displayHeaderFooter: true, headerTemplate: '<span></span>',
+        footerTemplate: '<div style="width:100%;font-size:8px;color:#667085;text-align:center"><span class="pageNumber"></span> / <span class="totalPages"></span></div>' });
+      await fsp.writeFile(file, pdf);
+      config.playReportDir = path.dirname(file); saveConfigSoon();
+      shell.showItemInFolder(file);
+      return { ok: true, file };
+    }
+    return await new Promise((res) => w.webContents.print({ silent: false, printBackground: true }, (ok, why) => res(ok ? { ok: true } : /cancel/i.test(why || '') ? { canceled: true } : { error: `It could not be printed${why ? ` (${why})` : ''}. Save it as a PDF and print that.` })));
+  } catch (err) { return { error: String((err && err.message) || err) }; } finally { try { w.destroy(); } catch {} fsp.unlink(tmp).catch(() => {}); }
+});
+// the song playing now, in a text file (for OBS and other programs) — the window says when it changes
+let nowFileChain = Promise.resolve();
+ipcMain.on('nowfile:write', (_e, f, text) => {
+  f = String(f || ''); if (!path.isAbsolute(f) || !/\.txt$/i.test(f)) return;
+  nowFileChain = nowFileChain.then(() => fsp.writeFile(f, String(text || '').slice(0, 2000), 'utf8')).then(() => '', (err) => String((err && err.message) || err)).then((bad) => { if (win && !win.isDestroyed()) win.webContents.send('nowfile:said', bad); });
+});
+ipcMain.handle('nowfile:choose', async (e, now) => {
+  const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender) || win, { title: 'The text file with the song playing now', defaultPath: String(now || '') || path.join(app.getPath('documents'), 'Now playing.txt'), filters: [{ name: 'Text', extensions: ['txt'] }] });
+  return r.canceled || !r.filePath ? '' : /\.txt$/i.test(r.filePath) ? r.filePath : r.filePath + '.txt';
+});
 ipcMain.handle('sched:logRecent', async () => ({ lines: await schedLog.recent(), file: schedLog.file(), folder: schedLog.dir }));
 ipcMain.handle('sched:logOpen', async (_e, which) => {
   await fsp.mkdir(schedLog.dir, { recursive: true }).catch(() => {});
@@ -1034,28 +1103,66 @@ ipcMain.handle('autobackup:open', async () => { const d = autoDir(); await fsp.m
 const { Recorder } = require('./recorder');
 const recorder = new Recorder({ ffmpeg: media.ffmpegPath, onEnd: (info) => { if (win && !win.isDestroyed()) win.webContents.send('rec:ended', info); } });
 const recDir = () => config.recFolder || path.join(app.getPath('music'), 'BK Audio Player recordings');
+// Recorders 1, 2 and 3 (renderer/recorders.js): each has its own file, and all of them can record at the same time
+const RACK = 3;
+const rack = Array.from({ length: RACK }, (_x, n) => new Recorder({ ffmpeg: media.ffmpegPath, onEnd: (info) => { if (win && !win.isDestroyed()) win.webContents.send('rack:ended', n, info); } }));
+const rackDir = (n) => (Array.isArray(config.recRack) && config.recRack[n] && String(config.recRack[n].folder || '')) || recDir();
+const allRecorders = () => [recorder, ...rack];
+const recRunning = () => allRecorders().filter(r => r.active());
 // the window was loaded again (after it stopped working): it knows of no recording — the file is finished as it is
-app.on('web-contents-created', (_e, wc) => wc.on('did-finish-load', () => { if (win && !win.isDestroyed() && wc === win.webContents && recorder.active()) recorder.stop().catch(() => {}); }));
+app.on('web-contents-created', (_e, wc) => wc.on('did-finish-load', () => { if (win && !win.isDestroyed() && wc === win.webContents) { cardsStop(); for (const r of recRunning()) r.stop().catch(() => {}); } }));
+// ---- exit protection (Settings › Exit protection): before the player closes, the window asks — or asks for the code ----
+// (the code's fingerprint is checked by the window; a window that does not answer never keeps the player open)
+let exitOk = false, exitAsked = null, quitAsking = false;
+const exitGuard = () => { const x = config.exitLock || {}; return (x.mode === 'ask' || (x.mode === 'code' && !!x.hash)) && !!win && !win.isDestroyed() && pageUp; };
+const quitReady = () => (exitOk || !exitGuard()) && (recQuitOk || !recRunning().length);
+function exitAsk() {
+  return new Promise((done) => {
+    if (win.isMinimized()) win.restore();
+    win.show(); win.focus();
+    const t = setTimeout(() => {                  // (the window has not even shown the question)
+      dialog.showMessageBox({ type: 'warning', buttons: ['Cancel', 'Close it'], defaultId: 0, cancelId: 0, noLink: true, title: 'BK Audio Player', message: 'The player’s window does not answer', detail: 'Close BK Audio Player anyway?' })
+        .then(r => { if (exitAsked) exitAsked.done(r.response === 1); });
+    }, 4000);
+    exitAsked = { shown: () => clearTimeout(t), done: (ok) => { clearTimeout(t); exitAsked = null; done(!!ok); } };
+    win.webContents.send('exit:ask');
+  });
+}
+ipcMain.on('exit:shown', () => { if (exitAsked) exitAsked.shown(); });
+ipcMain.on('exit:answer', (_e, ok) => { if (exitAsked) exitAsked.done(ok === true); });
+ipcMain.on('exit:minimize', () => { if (exitAsked) exitAsked.done(false); if (win && !win.isDestroyed()) win.minimize(); });
+// everything to be asked before the player closes. true: it may close now
+async function quitAsk() {
+  if (quitAsking) { if (win && !win.isDestroyed()) win.show(); return false; }
+  quitAsking = true;
+  try {
+    if (!exitOk && exitGuard() && !(await exitAsk())) return false;
+    exitOk = true;
+    if (!recQuitOk && recRunning().length && !(await recConfirmQuit())) { exitOk = false; return false; }
+    return true;
+  } finally { quitAsking = false; }
+}
 // closing the player while it records: say so, and let the user choose. true: the recording was stopped and saved
 let recQuitOk = false, recAsking = false;
 async function recConfirmQuit() {
   if (recAsking) return false;
   recAsking = true;
   try {
-    const st = recorder.state();
-    if (!st.on) return true;
-    const secs = Math.round(st.secs), len = `${Math.floor(secs / 3600)}:${String(Math.floor((secs % 3600) / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
+    const running = recRunning();
+    if (!running.length) return true;
+    const many = running.length > 1;
+    const lines = running.map((r) => { const st = r.state(), secs = Math.round(st.secs); return `“${path.basename(st.file)}” — ${Math.floor(secs / 3600)}:${String(Math.floor((secs % 3600) / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')} recorded so far.`; });
     if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); }
     const opts = {
-      type: 'warning', buttons: ['Keep recording', 'Stop the recording and close'], defaultId: 0, cancelId: 0, noLink: true,
-      title: 'BK Audio Player', message: 'A recording is running',
-      detail: `“${path.basename(st.file)}” — ${len} recorded so far.
+      type: 'warning', buttons: ['Keep recording', many ? 'Stop the recordings and close' : 'Stop the recording and close'], defaultId: 0, cancelId: 0, noLink: true,
+      title: 'BK Audio Player', message: many ? `${running.length} recordings are running` : 'A recording is running',
+      detail: `${lines.join('\n')}
 
-Closing BK Audio Player stops the recording. What has been recorded is saved.`,
+Closing BK Audio Player stops ${many ? 'the recordings' : 'the recording'}. What has been recorded is saved.`,
     };
     const r = win && !win.isDestroyed() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
     if (r.response !== 1) return false;
-    await recorder.stop();
+    await Promise.all(recRunning().map(r => r.stop().catch(() => {})));
     recQuitOk = true;
     return true;
   } finally { recAsking = false; }
@@ -1092,6 +1199,52 @@ ipcMain.handle('rec:choose', async (e) => {
   if (!r.canceled && r.filePaths[0] && !restoring) { config.recFolder = r.filePaths[0]; saveConfigSoon(); }
   return recDir();
 });
+ipcMain.handle('rec:next', (_e, name) => recorder.next(name));       // (the recording goes on in a new file)
+// how many bytes are free where a recorder writes (n: 0 to 2 — else the Recorder); null: it could not be found out
+async function freeAt(dir) {
+  const ask = async () => {
+    for (let d = path.resolve(dir), i = 0; i < 40; i++) {           // (the folder may not be there yet: the nearest one above it)
+      try { const s = await fsp.statfs(d); return s.bavail * s.bsize; } catch {}
+      const up = path.dirname(d); if (up === d) return null; d = up;
+    }
+    return null;
+  };
+  return Promise.race([ask(), new Promise(r => setTimeout(() => r(null), 8000))]);
+}
+ipcMain.handle('rec:free', (_e, n) => freeAt(rack[n] ? rackDir(n) : recDir()));
+ipcMain.handle('rack:info', () => rack.map((r, n) => ({ folder: rackDir(n), ...r.state() })));
+ipcMain.handle('rack:start', (_e, n, o) => { if (!rack[n]) return { error: 'There is no such recorder' }; recQuitOk = false; return rack[n].start({ ...(o || {}), dir: rackDir(n) }); });
+ipcMain.on('rack:data', (_e, n, buf) => { try { rack[n].write(Buffer.from(buf)); } catch {} });
+ipcMain.handle('rack:next', (_e, n, name) => (rack[n] ? rack[n].next(name) : { error: 'There is no such recorder' }));
+ipcMain.handle('rack:stop', (_e, n) => (rack[n] ? rack[n].stop() : { error: 'There is no such recorder' }));
+ipcMain.handle('rack:choose', async (e, from) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender) || win, { title: 'Folder for this recorder', defaultPath: String(from || '') || recDir(), properties: ['openDirectory', 'createDirectory'] });
+  return !r.canceled && r.filePaths[0] ? r.filePaths[0] : '';
+});
+ipcMain.handle('rack:open', async (_e, n) => { const d = rackDir(n); await fsp.mkdir(d, { recursive: true }).catch(() => {}); return shell.openPath(d); });
+// (what the recorders did is in the schedule log too: when it was not watched, that is where it is looked for)
+ipcMain.on('rec:log', (_e, line) => { try { schedLog && schedLog.write([String(line || '').slice(0, 300)]); } catch {} });
+// what one sound card plays (Windows; sound-card.js): the window asks for a card by its name and gets its sound piece by piece
+const { CardListener } = require('./sound-card');
+const cards = new Map(); let cardNo = 0;
+const cardsStop = () => { for (const c of cards.values()) c.stop(); cards.clear(); };
+ipcMain.handle('card:open', async (_e, name) => {
+  const id = ++cardNo, tell = (ch, x) => { if (win && !win.isDestroyed()) win.webContents.send(ch, id, x); };
+  const c = new CardListener({ dir: userDir, onPiece: (b) => tell('card:data', b), onEnd: (why) => { cards.delete(id); tell('card:ended', why); } });
+  cards.set(id, c);
+  const r = await c.start(String(name || ''));
+  if (!r.ok) cards.delete(id);
+  return { ...r, id };
+});
+ipcMain.on('card:close', (_e, id) => { const c = cards.get(id); if (c) { cards.delete(id); c.stop(); } });
+// while something is being recorded, the computer is asked not to go to sleep by itself (the screen may turn off)
+let recAwakeId = null;
+setInterval(() => {
+  const on = recRunning().length > 0;
+  if (on === (recAwakeId !== null)) return;
+  if (on) { try { recAwakeId = powerSaveBlocker.start('prevent-app-suspension'); } catch {} }
+  else { try { powerSaveBlocker.stop(recAwakeId); } catch {} recAwakeId = null; }
+}, 5000);
 ipcMain.handle('rec:open', async () => { const d = recDir(); await fsp.mkdir(d, { recursive: true }).catch(() => {}); return shell.openPath(d); });
 
 // ---------- keep the computer awake (Settings › Running unattended — off until it is turned on) ----------
@@ -1148,6 +1301,27 @@ async function silenceOf(p) {
   silenceTimer = setTimeout(() => writeFileSafe(silenceFile, JSON.stringify(Object.fromEntries(map))).catch(() => {}), 10000);
   return { a: r.a, b: r.b };
 }
+// the shape of a song, for the time bar (waves.js)
+let waves = null;
+ipcMain.handle('wave:get', (_e, p) => {
+  p = String(p || '');
+  if (!path.isAbsolute(p) || !media.MEDIA_EXTS.includes(path.extname(p).toLowerCase())) return null;
+  if (!waves) waves = new (require('./waves')).Waves(path.join(userDir, 'Waveforms'), media.run);
+  return waves.get(p);
+});
+// the last part of a song as plain sound (16 bit, two sides), cut exactly — for the crossfade (renderer/crossfade.js)
+ipcMain.handle('tail:get', (_e, p, from, secs, rate) => new Promise((res) => {
+  p = String(p || '');
+  if (!path.isAbsolute(p) || !media.MEDIA_EXTS.includes(path.extname(p).toLowerCase())) { res(null); return; }
+  from = Math.max(0, +from || 0); secs = Math.min(70, Math.max(1, +secs || 1)); rate = Math.min(192000, Math.max(8000, Math.round(+rate) || 48000));
+  let c; const parts = [];
+  try { c = media.run(['-hide_banner', '-nostats', '-loglevel', 'error', '-ss', from.toFixed(3), '-t', secs.toFixed(3), '-i', p, '-vn', '-sn', '-dn', '-ac', '2', '-ar', String(rate), '-f', 's16le', '-'], { probe: true }); } catch { res(null); return; }
+  const timer = setTimeout(() => { parts.length = 0; try { c.kill(); } catch {} }, 8000);
+  c.stderr.on('data', () => {});
+  c.stdout.on('data', (d) => parts.push(d));
+  c.on('error', () => { clearTimeout(timer); res(null); });
+  c.on('close', () => { clearTimeout(timer); const b = Buffer.concat(parts); res(b.length > rate ? b : null); });
+}));
 ipcMain.handle('silence:get', (_e, p) => silenceOf(p));
 
 // watch library folders so new / removed songs show up without a manual rescan
@@ -1650,7 +1824,9 @@ ipcMain.handle('update:check', () => updater.check());
 ipcMain.handle('update:install', async () => {
   // a recording is running: asked first — the installer is started before the app could ask, and would end it
   if (updater.canRestart() && !(await recConfirmQuit())) return false;
+  exitOk = true;                                    // (it starts again by itself: the exit protection is not for this)
   const installing = updater.install();
+  if (!installing) exitOk = false;
   // "Restart and update" while a song plays: the new version carries on playing it
   if (installing) { config.resumeAfterUpdate = true; writeConfigNow(); }
   return installing;
@@ -1714,10 +1890,14 @@ app.whenReady().then(() => {
 app.on('before-quit', writeConfigNow);
 // (quitting another way — the tray, the keyboard, a new version being put in place — asks the same)
 app.on('before-quit', (e) => {
-  if (recQuitOk || !recorder.active()) return;
+  if (quitReady()) return;
   e.preventDefault();
-  recConfirmQuit().then((ok) => { if (ok) app.quit(); });
+  quitAsk().then((ok) => { if (ok) app.quit(); });
 });
 // (what the window saved while it was closing comes after before-quit: written here, or the last changes are lost)
-app.on('will-quit', () => { writeConfigNow(); globalShortcut.unregisterAll(); remote.stop(); media.killAll(); try { youtube.killAll(); } catch {} try { recorder.end(); } catch {} });
+app.on('will-quit', () => { writeConfigNow(); globalShortcut.unregisterAll(); remote.stop(); media.killAll(); try { youtube.killAll(); } catch {} for (const r of allRecorders()) { try { r.end(); } catch {} } try { cardsStop(); } catch {} });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+// (a Mac that shuts down or logs out: exit protection does not hold it up — on Windows the window is told, above)
+app.whenReady().then(() => { if (process.platform !== 'win32') powerMonitor.on('shutdown', () => { exitOk = true; setTimeout(() => { exitOk = false; }, 60000).unref(); }); });
+// the now-playing file: no song name is left in it when the player closes
+app.on('will-quit', () => { const n = config.nowOut; if (n && n.on && path.isAbsolute(String(n.file || '')) && /\.txt$/i.test(n.file)) { try { fs.writeFileSync(n.file, String(n.idle || '').slice(0, 2000), 'utf8'); } catch {} } });

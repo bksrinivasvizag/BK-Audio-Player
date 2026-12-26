@@ -18,13 +18,15 @@ function baseName(name, at = new Date()) {
   const clean = String(name || '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').replace(/[. ]+$/, '').trim().slice(0, 120);
   return clean || `Recording ${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}-${pad(at.getMinutes())}-${pad(at.getSeconds())}`;
 }
-const taken = (f) => fsp.access(f).then(() => true, () => false);
+// (several recorders write at the same time: a name one of them is about to use counts as taken too)
+const reserved = new Set(), nameKey = (f) => path.normalize(f).toLowerCase();
+const taken = (f) => (reserved.has(nameKey(f)) ? Promise.resolve(true) : fsp.access(f).then(() => true, () => false));
 // a file name that isn't taken: "Name.mp3", "Name (2).mp3" … — nor its list of markers ("Name markers.csv" is the
 // same for every format: a recording of the same name must not write over another one's markers)
 async function freeFile(dir, base, ext) {
   for (let n = 1; n < 1000; n++) {
     const f = path.join(dir, `${base}${n > 1 ? ` (${n})` : ''}.${ext}`);
-    if (!(await taken(f)) && !(await taken(markers.listFile(f)))) return f;
+    if (!(await taken(f)) && !(await taken(markers.listFile(f))) && !reserved.has(nameKey(f))) { reserved.add(nameKey(f)); setTimeout(() => reserved.delete(nameKey(f)), 30000); return f; }
   }
   return path.join(dir, `${base} ${Date.now()}.${ext}`);
 }
@@ -59,6 +61,29 @@ class Recorder {
   // o: { dir, name, format: 'mp3' | 'wav' | 'flac', kbps, mono, rate, markList: keep the markers' list beside the file too }
   async start(o) {
     if (this.job) return { error: 'A recording is already running' };
+    const r = await this.open(o);
+    if (!r.ok) return r;
+    if (this.job) { this.drop(r.job); return { error: 'A recording is already running' }; }
+    this.job = r.job;
+    return r.info;
+  }
+  // the recording goes on in a new file (“a new file every hour”): the new file is opened first, then the sound goes
+  // to it from one piece to the next — nothing is lost between the two — and the file so far is finished behind it.
+  // → { ok, file: the new one, bytes: what it has by now, saved: the finished one }
+  async next(name) {
+    const old = this.job;
+    if (!old || old.stopping) return { error: 'Nothing is being recorded' };
+    const r = await this.open({ ...old.o, name });
+    if (!r.ok) return r;                                  // (the recording goes on in the file it has)
+    if (this.job !== old || old.stopping) { this.drop(r.job); return { error: 'The recording has ended' }; }
+    this.job = r.job;
+    const saved = await this.finish(old);
+    return { ...r.info, bytes: r.job.bytes, saved };
+  }
+  // a file that was opened and is not needed after all
+  drop(job) { job.stopping = true; try { job.p.kill(); } catch {} job.done.then(() => fsp.unlink(job.file).catch(() => {})); }
+  // the file and the program that writes it, ready for the sound
+  async open(o) {
     const format = FORMATS[o.format] ? o.format : 'mp3';
     const opts = { format, kbps: KBPS.includes(+o.kbps) ? +o.kbps : 192, mono: !!o.mono, rate: Math.max(8000, Math.min(192000, Math.round(+o.rate) || 48000)) };
     const dir = String(o.dir || '');
@@ -68,15 +93,14 @@ class Recorder {
     let p;
     try { p = spawn(this.ffmpeg(), ffArgs(opts, file), { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] }); }
     catch (err) { return { error: `The recorder could not start (${(err && err.message) || err})` }; }
-    const job = { p, file, format, rate: opts.rate, bytes: 0, err: '', done: null, ended: false, stopping: false, at: Date.now(), marks: [], listed: Promise.resolve(), markList: !!o.markList };
+    const job = { p, file, o, format, rate: opts.rate, bytes: 0, err: '', done: null, ended: false, stopping: false, at: Date.now(), marks: [], listed: Promise.resolve(), markList: !!o.markList };
     job.done = new Promise((res) => {
       const end = (code) => { if (job.ended) return; job.ended = true; res(code); if (this.job === job) { this.job = null; if (!job.stopping) this.onEnd({ file, error: job.err.trim().split(/\r?\n/).pop() || `the recorder stopped (${code})` }); } };
       p.on('close', end); p.on('error', (e) => { job.err += String((e && e.message) || e); end(-1); });
     });
     p.stderr.on('data', (d) => { if (job.err.length < 4000) job.err += d; });
     p.stdin.on('error', () => {});                       // (ffmpeg gone: its 'close' says so)
-    this.job = job;
-    return { ok: true, file, format, kbps: opts.kbps, mono: opts.mono, rate: opts.rate };
+    return { ok: true, job, info: { ok: true, file, format, kbps: opts.kbps, mono: opts.mono, rate: opts.rate } };
   }
   // sound: 16-bit samples, left and right in turn
   write(buf) {
@@ -90,6 +114,9 @@ class Recorder {
   async stop() {
     const j = this.job;
     if (!j) return { error: 'Nothing is being recorded' };
+    return this.finish(j);
+  }
+  async finish(j) {
     j.stopping = true;
     try { j.p.stdin.end(); } catch {}
     await Promise.race([j.done, new Promise(r => setTimeout(r, 20000))]);

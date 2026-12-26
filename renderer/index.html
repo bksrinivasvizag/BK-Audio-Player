@@ -15,6 +15,7 @@
     <span class="tb-clock-box" id="tbClockBox"><span id="tbClock" class="tb-clock" title="The time now">00:00:00</span><button id="clockSync" class="icon-btn small tb-sync" title="Check the clock with internet time (and set it right if it is off)"><i data-icon="refresh"></i></button></span>
     <button id="recBtn" class="icon-btn rec-btn" title="Recorder — record from a microphone, a line input or a mixer (or what the player plays)"><i data-icon="rec"></i><span id="recBtnTime" hidden></span><span id="recBtnLeft" class="rec-left" hidden></span></button>
     <button id="recMarkBtn" class="icon-btn rec-mark-btn" hidden title="Place a marker at this moment of the recording"><i data-icon="marker"></i></button>
+    <button id="rackBtn" class="rack-btn"><span>REC</span><b>1</b><b>2</b><b>3</b></button>
     <button id="updateBtn" class="update-pill" hidden></button>
     <label class="theme-pick" title="Change the look of the player">
       <span>Theme</span>
@@ -126,9 +127,10 @@
           </div>
         </div>
 
+        <div class="lvl" id="lvl" title="How loud the music is — left and right (before the volume)"><span class="lvl-b"><i></i><b></b></span><span class="lvl-b"><i></i><b></b></span></div>
         <div class="seek-row">
           <span id="curTime" class="time">0:00</span>
-          <input type="range" id="seek" class="range" min="0" max="1000" value="0" step="1" aria-label="Position in the song">
+          <span class="seek-wrap" id="seekWrap"><canvas id="waveBase"></canvas><canvas id="waveDone"></canvas><input type="range" id="seek" class="range" min="0" max="1000" value="0" step="1" aria-label="Position in the song"></span>
           <span id="durTime" class="time time-toggle" title="Click to change how times are shown">0:00</span>
         </div>
         <!-- the next hour: songs, folders and schedules (click: the Timeline window) -->
@@ -291,6 +293,9 @@
         </div>
 
         <h4>Show / hide</h4>
+        <div class="set-row view-row" id="viewRow">View <select id="viewSel" aria-label="View"></select><button type="button" id="viewNew">New…</button><button type="button" id="viewRename">Rename…</button><button type="button" id="viewDel">Delete</button></div>
+        <div class="set-row view-row" id="viewNameRow" hidden><input type="text" id="viewName" maxlength="40" autocomplete="off" spellcheck="false" placeholder="A name, for example Ramesh or Evening"><button type="button" id="viewOk" class="primary">Save</button><button type="button" id="viewNo">Cancel</button></div>
+        <div class="set-note" data-info='#viewRow'>Each person can have a view of their own: which panels and buttons are shown. “New…” makes one from what is shown now. While a view is chosen, everything you show or hide is kept in it. Change to another here, or right-click the gear in the main window. A view changes only what is on screen: the music, the queue and the other settings stay as they are — but a sleep timer, a “Stop at” or a speed whose button is hidden in the view is turned off.</div>
         <div class="show-checks">
           <div class="show-group">Panels</div>
           <label><input type="checkbox" id="pLeft"> Library panel (left side)</label>
@@ -351,9 +356,19 @@
             <option value="gap2">2 seconds of silence</option><option value="gap5">5 seconds of silence</option>
             <option value="gap10">10 seconds of silence</option><option value="gap30">30 seconds of silence</option>
             <option value="fade3">Smooth fade (3 s)</option><option value="fade5">Smooth fade (5 s)</option><option value="fade8">Smooth fade (8 s)</option>
+            <option value="cross3">Crossfade — two songs overlap (3 s)</option><option value="cross5">Crossfade — two songs overlap (5 s)</option><option value="cross8">Crossfade — two songs overlap (8 s)</option><option value="cross12">Crossfade — two songs overlap (12 s)</option>
           </select>
         </label>
+        <div class="set-note" data-info='label:has(#transitionSel)'>“Smooth fade” turns one song down, then the next one up. “Crossfade” starts the next song while the one before is still fading out, so there is no pause at all. It works between songs that are files; a video, YouTube, a very short song, a song with a part, a wait or “stop after it” of its own, and scheduled songs play straight on.</div>
         <label class="set-row check"><input type="checkbox" id="levelingSet"> Even out loudness (quiet and loud recordings play at a similar level)</label>
+        <label class="set-row check"><input type="checkbox" id="nowOn"> Write the song playing now into a text file (for OBS and other programs)</label>
+        <div id="nowBox" hidden>
+          <div class="pl-folder"><i data-icon="folder"></i><div class="t"><div>Text file</div><div class="sub" id="nowFile"></div></div><button id="nowChoose">Choose…</button></div>
+          <label class="set-row">It says <input type="text" id="nowText" maxlength="200" autocomplete="off" spellcheck="false" placeholder="{song}"></label>
+          <label class="set-row">When nothing plays <input type="text" id="nowIdle" maxlength="200" autocomplete="off" spellcheck="false" placeholder="(empty)"></label>
+          <div class="set-note warn" id="nowBad" hidden></div>
+        </div>
+        <div class="set-note" data-info='label:has(#nowOn)'>The file changes the moment another song starts. In OBS: add a source “Text”, tick “Read from file” and choose this file. In “It says” you can use {song} (the song’s name), {next} (the song after it), {folder} (its folder) and {start} (the time it started) — for example: Now: {song} · Next: {next}</div>
         <label class="set-row check"><input type="checkbox" id="miniMinSet" checked> Minimize the main window when the mini player opens</label>
         <div class="set-row inline ann-row"><label class="check"><input type="checkbox" id="annOnSet"> Announcement button — lowers the music to</label>
           <select id="annLevelSet"><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option></select><span>of its volume</span></div>
@@ -438,6 +453,18 @@
         <label class="set-row check"><input type="checkbox" id="recConfirmSet"> Ask before “Stop and save” ends a recording</label>
         <label class="set-row check"><input type="checkbox" id="recMarkListSet"> Also keep the markers as a list beside the recording (a .csv file: Excel opens it, Adobe Audition imports it)</label>
         <div class="set-note" data-info='label:has(#recMarkListSet)'>Markers: while it records, click <b>Marker</b> in the Recorder (or press M there), or the small marker button beside the red time in the top bar. A WAV or MP3 file keeps its markers inside: Adobe Audition and other editors show them at their places, as Marker 01, Marker 02 … A FLAC file can’t hold them: it gets the list beside it.</div>
+        <label class="set-row">New file
+          <select id="recSplitSet">
+            <option value="0">One file for the whole recording</option><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60">Every hour, on the hour</option><option value="120">Every 2 hours</option><option value="240">Every 4 hours</option>
+          </select>
+        </label>
+        <div class="set-note" data-info='label:has(#recSplitSet)'>A long recording is easier to use in parts. The new file begins by the clock (every hour: at 7:00, 8:00, 9:00 …), and nothing is lost between two files.</div>
+        <label class="set-row">Warn when no sound comes in
+          <select id="recSilenceSet">
+            <option value="0">Never</option><option value="30">After 30 seconds</option><option value="60">After a minute</option><option value="120">After 2 minutes</option><option value="300">After 5 minutes</option>
+          </select>
+        </label>
+        <div class="set-note" data-info='label:has(#recSilenceSet)'>It goes on recording, and says that it hears nothing: a cable is out, the mixer is off, or the wrong input is chosen. The drive is watched too: with less than 500 MB free the recording is stopped and saved, so the file is never broken.</div>
         <div class="set-row inline rec-name-row">File name starts with
           <input id="recPrefixSet" type="text" maxlength="60" spellcheck="false" autocomplete="off" placeholder="Recording">
         </div>
@@ -451,6 +478,13 @@
           <button id="recOpenSet">Open folder</button>
           <button id="recOpenWin"><i data-icon="rec"></i> Open the Recorder</button>
         </div>
+        <div class="set-row inline" id="rackUseRow">Recorders with settings of their own
+          <label class="rk-f"><input type="checkbox" checked disabled> Recorder 1</label>
+          <label class="rk-f"><input type="checkbox" id="rackUse2"> Recorder 2</label>
+          <label class="rk-f"><input type="checkbox" id="rackUse3"> Recorder 3</label>
+          <button id="rackSetOpen"><i data-icon="rec"></i> Open them</button>
+        </div>
+        <div class="set-note" data-info='#rackUseRow'>Beside the main Recorder there are up to three more, each with its own sound card, format, folder, name and times. They can all record at the same time. Recorder 1 is always there; turn 2 and 3 on when you need them. “REC” in the top bar opens them, and shows which one is recording. One that is turned off keeps its settings, but does not record.</div>
         <div class="set-note" id="recSizeSetNote"></div>
         <div class="set-note" data-info='sec:Recording'>A change made while a recording is running counts from the next recording. The Recorder’s button can be hidden in Show / hide › Top bar.</div>
 
@@ -467,6 +501,12 @@
         <label class="set-row check" id="awakeScreenRow" hidden><input type="checkbox" id="awakeScreen"> Keep the screen on too</label>
         <div class="set-note" id="awakeNote" hidden></div>
         <div class="set-note" data-info="label:has(#awakeMode)">A sleeping computer plays nothing — no schedule, no queue. Choose hours that cover your schedules and begin while the computer is still awake: the player can keep it from going to sleep, but can’t wake it up.</div>
+        <label class="set-row check"><input type="checkbox" id="fillOn"> When the queue ends, play on from a default folder (no silence)</label>
+        <div id="fillBox" hidden>
+          <div class="pl-folder"><i data-icon="folder"></i><div class="t"><div>Default folder</div><div class="sub" id="fillFolder"></div></div><button id="fillChoose">Choose…</button></div>
+          <label class="set-row">Its songs play <select id="fillOrder"><option value="random">At random</option><option value="name">By name (1, 2, 3…)</option></select></label>
+        </div>
+        <div class="set-note" data-info='label:has(#fillOn)'>When the last song of the queue is over, songs of this folder (and its subfolders) play one after another. No song plays twice until all of them have played. Add a song to the queue at any time: it plays after the song that is on. Stop, “Stop the music at a time”, the sleep timer and “Stop after each song” still stop the music. With Loop all the queue never ends, so this folder is not needed.</div>
         <div class="set-note" data-info='sec:Running unattended'>If the window ever stops working, the player opens it again by itself and carries on with the music — that needs no setting.</div>
 
         <h4>Remote control (Stream Deck / phone)</h4>
@@ -514,6 +554,14 @@
         <div class="set-row inline"><button id="lockSave" class="primary">Turn the lock on</button><button id="lockOff" hidden>Turn the lock off</button></div>
         <div class="set-note" id="lockNote"></div>
         <div class="set-note" data-info='sec:Operator lock'>After the PIN is typed, Settings and the Scheduler stay open to you until two minutes after you close them — or press the padlock in the top bar to lock at once. Forgotten the PIN? Help › “Operator lock” says how to remove it.</div>
+
+        <h4>Exit protection</h4>
+        <label class="set-row">When the player is closed
+          <select id="exitMode"><option value="off">It closes at once</option><option value="ask">Ask first: are you sure?</option><option value="code">Ask for a code</option></select>
+        </label>
+        <div class="set-row inline lock-row" id="exitCodeRow" hidden><span id="exitCodeLabel">Code (4 to 8 digits)</span><input type="password" id="exitPin1" class="pin-in" inputmode="numeric" maxlength="8" autocomplete="new-password" aria-label="Code"><span>again</span><input type="password" id="exitPin2" class="pin-in" inputmode="numeric" maxlength="8" autocomplete="new-password" aria-label="The code again"><button id="exitSave" class="primary">Save the code</button></div>
+        <div class="set-note" id="exitNote"></div>
+        <div class="set-note" data-info='label:has(#exitMode)'>So that the music, the schedules and the recordings are not stopped by a slip of the hand. The question also offers to minimize the window instead. Shutting the computer down, and “Restart and update”, are not held up. Forgotten the code? Help › “Exit protection” says how to remove it.</div>
 
         <h4>Keyboard shortcuts</h4>
         <table class="keys">
@@ -680,12 +728,12 @@
       <div class="dlg-body">
         <div class="sub fo-path" id="tmWhat"></div>
         <div id="tmCutBox">
-          <div class="tm-h" id="tmCutH">How much of it plays</div>
+          <div class="tm-h"><span id="tmCutH">How much of it plays</span></div>
           <span class="seg se-seg" id="tmPfKind" hidden><button type="button" data-v="for">For a length of time</button><button type="button" data-v="until">Until a time of day</button></span>
           <div class="tm-line" id="tmUntilLine" hidden><span>Play until</span><input type="time" id="tmUntil" class="at-time" step="60"><span class="sub" id="tmUntilIn"></span></div>
           <div class="tm-line" id="tmForLine"><span id="tmCutLbl">The first</span><input type="number" class="fo-num tm-n" id="tmCutM" min="0" max="600" step="1" title="Minutes"><span class="sub">min</span><input type="number" class="fo-num tm-n" id="tmCutS" min="0" max="59" step="1" title="Seconds"><span class="sub">sec</span></div>
           <div class="set-note" id="tmCutNote"></div>
-          <div class="tm-h" id="tmAfterH">After it</div>
+          <div class="tm-h"><span id="tmAfterH">After it</span></div>
           <span class="seg se-seg" id="tmAfter"><button type="button" data-v="next">Continue the queue</button><button type="button" data-v="stop">Stop</button><button type="button" data-v="wait">Wait, then continue</button></span>
           <div class="set-note" id="tmAfterNote"></div>
         </div>
@@ -734,16 +782,71 @@
     </div>
   </div>
 
+  <!-- the player is being closed (exit protection) -->
+  <div class="modal" id="exitModal" hidden>
+    <div class="dialog fo-dialog tm-dialog pin-dialog">
+      <div class="dlg-hdr" title="Drag to move"><span id="exitTitle">Close the player?</span><button class="icon-btn" data-close title="Keep it open"><i data-icon="x"></i></button></div>
+      <div class="dlg-body">
+        <div class="set-note" id="exitWhat"></div>
+        <div class="tm-line" id="exitLine"><input type="password" id="exitIn" class="pin-in" inputmode="numeric" maxlength="8" autocomplete="off" aria-label="Code"></div>
+        <div class="set-note warn" id="exitWrong" hidden></div>
+        <div class="yt-actions"><button id="exitMin">Minimize instead</button><span style="flex:1"></span><button id="exitCancel">Keep it open</button><button id="exitOk" class="primary">Close the player</button></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scheduler › History › Print… -->
+  <div class="modal" id="printModal" hidden>
+    <div class="dialog fo-dialog tm-dialog pr-dialog">
+      <div class="dlg-hdr" title="Drag to move"><span>Print a log</span><button class="icon-btn dlg-x" id="prX" title="Back to the log"><i data-icon="x"></i></button></div>
+      <div class="dlg-body">
+        <div class="pr-grid">
+          <label for="prKind">Log</label><select id="prKind"><option value="play">Everything played</option><option value="sched">Schedule log</option></select>
+          <label for="prWhen">Days</label><select id="prWhen"><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="week">This week</option><option value="month">This month</option><option value="last">Last month</option><option value="own">From – to…</option></select>
+          <span></span><span class="pr-dates"><input type="date" id="prFrom" aria-label="From"> – <input type="date" id="prTo" aria-label="To"></span>
+          <label for="prName">Name at the top</label><input type="text" id="prName" maxlength="120" placeholder="For example your centre or station" autocomplete="off" spellcheck="false">
+          <span>Logo at the top</span><span class="pr-logo"><img id="prLogo" alt="Your logo" hidden><span class="sub" id="prLogoNo">None</span><button type="button" id="prLogoPick">Choose…</button><button type="button" id="prLogoOff" hidden>Remove</button></span>
+        </div>
+        <div id="prPlayBox">
+          <label class="set-row check"><input type="checkbox" id="prSongs" checked> Only the songs that played (without notes and songs not played)</label>
+          <label class="set-row check"><input type="checkbox" id="prTotals"> Each song’s total at the end</label>
+        </div>
+        <div class="set-note warn" id="prSay" hidden></div>
+        <div class="yt-actions"><button id="prCancel">Cancel</button><span style="flex:1"></span><button id="prPdf">Save as PDF…</button><button id="prPrint" class="primary">Print…</button></div>
+      </div>
+    </div>
+  </div>
+
   <!-- right-click › Play at a specific time… -->
   <div class="modal" id="atModal" hidden>
     <div class="dialog fo-dialog tm-dialog">
       <div class="dlg-hdr" title="Drag to move"><span id="atTitle">Play at a specific time</span><button class="icon-btn" data-close title="Close"><i data-icon="x"></i></button></div>
       <div class="dlg-body">
-        <div class="tm-h">Play it at</div>
+        <div class="tm-h"><span id="atHead">Play it at</span></div>
         <div class="tm-line"><input type="time" id="atTime" class="at-time" step="60" aria-label="The time it plays at"></div>
         <div class="tm-quick" id="atQuick"><button type="button" data-in="5">in 5 min</button><button type="button" data-in="10">in 10 min</button><button type="button" data-in="15">in 15 min</button><button type="button" data-in="30">in 30 min</button><button type="button" data-in="60">in 1 hour</button></div>
         <div class="set-note" id="atNote"></div>
         <div class="yt-actions"><button id="atRemove" hidden>Cancel the set time</button><span style="flex:1"></span><button id="atCancel">Cancel</button><button id="atSave" class="primary">Save</button></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- every schedule by week or month (calendar.js) -->
+  <div class="modal" id="calModal" hidden>
+    <div class="dialog cal-dialog">
+      <div class="dlg-hdr" title="Drag to move"><span>Schedule calendar</span><button class="icon-btn" data-close title="Close"><i data-icon="x"></i></button></div>
+      <div class="dlg-body cal-body">
+        <div class="cal-bar">
+          <button id="calPrev" title="Earlier">‹</button><button id="calToday">Today</button><button id="calNext" title="Later">›</button>
+          <b id="calTitle"></b>
+          <span id="calOff" class="cal-off" hidden>The Scheduler is off: nothing starts</span>
+          <span class="spacer"></span>
+          <input type="date" id="calGo" title="Go to a day" aria-label="Go to a day">
+          <select id="calShow" title="What is shown" aria-label="What is shown"></select>
+          <span class="seg se-seg" id="calKind"><button data-k="week">Week</button><button data-k="month">Month</button></span>
+          <button id="calNew" class="primary"><i data-icon="plus"></i><span>New schedule</span></button>
+        </div>
+        <div id="calGrid"></div>
       </div>
     </div>
   </div>
@@ -765,6 +868,7 @@
           <div class="sched-foot">
             <button id="schedAddBtn" class="primary"><i data-icon="plus"></i><span>Add schedule</span></button>
             <button id="recSchedAddBtn" title="Record at set times: the Recorder starts by itself, and stops after a number of minutes or at a time"><i data-icon="rec"></i><span>Add recording schedule</span></button>
+            <button id="schedCalBtn" title="All schedules and recordings by week or month — add and change them there"><i data-icon="calendar"></i><span>Calendar</span></button>
             <button id="schedLogBtn" title="What each schedule played, when, and what was skipped (the schedule log)"><i data-icon="list"></i><span>History</span></button>
             <span class="spacer"></span><span class="sub" id="schedClock"></span>
           </div>
@@ -780,7 +884,7 @@
           <div class="set-note sched-log-note" id="schedLogNotePlay" data-info=".sched-log-bar" hidden>♪ a song played: from–to, how long, and how it ended (to the end, ✂ faded out, another song started, stopped) · ⤼ not played · 📁 a folder’s turn · ⌛ a wait · ⏰ a set time · ■ the music stopped. The time in front is when it was written (when the song ended).</div>
           <div class="set-note sched-log-note" id="schedLogNoteSched" data-info=".sched-log-bar">▶ a schedule started · ♪ a song played (from–to) · ⤼ skipped / not played (and why) · ■ how it ended · · Coming up changes. A song of a folder that didn’t play is not counted, so it comes another time.</div>
           <pre class="sched-log" id="schedLogText"></pre>
-          <div class="sched-foot"><button id="schedLogFile"><i data-icon="reveal"></i><span>Open the log file</span></button><button id="schedLogFolder"><i data-icon="folderOpen"></i><span>Open its folder</span></button><span class="play-export" id="playExport" hidden><select id="playExportMonth" title="The month to export" aria-label="The month to export"></select><button id="playExportBtn" title="Save that month of the Play log as a table (CSV) that opens in Excel — with a second file of each song’s total"><i data-icon="save"></i><span>Export to Excel…</span></button></span><span class="spacer"></span><span class="sub" id="schedLogInfo"></span></div>
+          <div class="sched-foot"><button id="schedLogFile"><i data-icon="reveal"></i><span>Open the log file</span></button><button id="schedLogFolder"><i data-icon="folderOpen"></i><span>Open its folder</span></button><span class="play-export" id="playExport" hidden><select id="playExportMonth" title="The month to export" aria-label="The month to export"></select><button id="playExportBtn" title="Save that month of the Play log as a table (CSV) that opens in Excel — with a second file of each song’s total"><i data-icon="save"></i><span>Export to Excel…</span></button></span><button id="printBtn" title="Print this log, or save it as a PDF — with your name and logo at the top"><i data-icon="print"></i><span>Print…</span></button><span class="spacer"></span><span class="sub" id="schedLogInfo"></span></div>
         </div>
         <!-- one recording schedule -->
         <div id="recSchedEditView" hidden>
@@ -851,6 +955,8 @@
           <div class="set-note" id="seCardNote" data-info="label:has(#seCard)"></div>
           <label class="set-row" id="seVolRow" hidden>Volume <input type="range" id="seVol" class="range vol" min="0" max="100" value="80"><span id="seVolNum" class="sub">80</span></label>
           <div id="sePreBox">
+            <label class="set-row">When its time comes <select id="seSoft"><option value="0">Start at the time — the playing song fades out</option><option value="-1">Wait until the playing song has ended</option><option value="5">Wait for the playing song — 5 minutes at most</option><option value="10">Wait for the playing song — 10 minutes at most</option><option value="15">Wait for the playing song — 15 minutes at most</option><option value="30">Wait for the playing song — 30 minutes at most</option><option value="60">Wait for the playing song — an hour at most</option></select></label>
+            <div class="set-note" data-info='label:has(#seSoft)'>“Wait until the playing song has ended”: the song is not cut off; the scheduled songs play right after it, a little later than the time. With “… at most”, they cut in when the song is still playing after so many minutes. When nothing is playing, they start at the time. A YouTube live has no end: it is not waited for. An “Ends at” time always starts by itself, so that it can end on time.</div>
             <label class="set-row check se-pre"><input type="checkbox" id="sePreOn"> <span>Before its time, fade the playing song out — starting</span> <input type="number" id="sePreSecs" min="1" max="300" step="1" value="10" disabled title="How many seconds before the time the playing song starts to fade out (1 to 300)" aria-label="Seconds before the time"> <span>seconds before (the scheduled songs then start exactly at the time)</span></label>
           </div>
           <div id="seAfterBox">
@@ -864,12 +970,55 @@
     </div>
   </div>
 
+  <!-- Recorders 1, 2 and 3 (recorders.js): the three of them, and the settings of one -->
+  <div class="modal" id="rackModal" hidden>
+    <div class="dialog rack-dialog">
+      <div class="dlg-hdr" title="Drag to move"><span id="rackTitle">Recorders</span><button class="icon-btn" data-close title="Close (a recording goes on)"><i data-icon="x"></i></button></div>
+      <div class="dlg-body">
+        <div id="rackListView"><div class="rack-list" id="rackList"></div><button id="rackMore" class="rack-more"><i data-icon="gear"></i> More recorders…</button></div>
+        <div id="rackEditView" hidden>
+          <div class="set-note warn" id="rkRunning" hidden>It is recording now. The name, source, format and folder count from its next recording; the volume and the end of its time at once.</div>
+          <label class="set-row">Name <input id="rkName" type="text" maxlength="60" autocomplete="off" spellcheck="false"></label>
+          <h4>Record from</h4>
+          <div class="set-row"><select id="rkSource" aria-label="Record from"></select><button id="rkRefresh" title="Look for sound cards again (after plugging one in)">Refresh</button></div>
+          <div class="rk-level"><div class="rec-bar"><i id="rkLevel"></i></div><span class="sub" id="rkSourceState"></span></div>
+          <div class="rec-vol"><span>Volume</span><input type="range" id="rkGain" class="range" min="0" max="200" step="1" value="100" aria-label="Recording volume"><b id="rkGainNum">100%</b></div>
+          <h4>File</h4>
+          <div class="set-row inline"><label class="rk-f">Format <select id="rkFormat"><option value="mp3">MP3 — small</option><option value="wav">WAV — nothing lost</option><option value="flac">FLAC — nothing lost, smaller</option></select></label>
+            <label class="rk-f" id="rkKbpsRow">Quality <select id="rkKbps"><option value="64">64 kbps</option><option value="96">96 kbps</option><option value="128">128 kbps</option><option value="192">192 kbps</option><option value="256">256 kbps</option><option value="320">320 kbps</option></select></label>
+            <label class="set-row check rk-f"><input type="checkbox" id="rkMono"> Mono</label></div>
+          <label class="set-row">New file <select id="rkSplit"><option value="0">One file for the whole recording</option><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60">Every hour, on the hour</option><option value="120">Every 2 hours</option><option value="240">Every 4 hours</option></select></label>
+          <div class="pl-folder"><i data-icon="folder"></i><div class="t"><div>Saved in</div><div class="sub" id="rkFolder"></div></div><button id="rkChoose">Choose…</button></div>
+          <div class="set-note" id="rkFile"></div>
+          <h4>Times</h4>
+          <label class="set-row check"><input type="checkbox" id="rkOn"> Record by itself at these times</label>
+          <div id="rkWhen" hidden>
+            <div class="rk-times" id="rkTimes"></div>
+            <button id="rkAdd"><i data-icon="plus"></i> Add a time</button>
+            <div class="rk-days"><span class="seg se-seg" id="rkRepeat"><button type="button" data-r="daily">Every day</button><button type="button" data-r="days">Chosen days</button><button type="button" data-r="date">One date</button></span></div>
+            <div class="se-days" id="rkDays" hidden><button type="button" data-d="1">Mon</button><button type="button" data-d="2">Tue</button><button type="button" data-d="3">Wed</button><button type="button" data-d="4">Thu</button><button type="button" data-d="5">Fri</button><button type="button" data-d="6">Sat</button><button type="button" data-d="0">Sun</button></div>
+            <div class="set-row" id="rkDateRow" hidden><input id="rkDate" type="date"></div>
+          </div>
+          <label class="set-row rk-warn">Warn when no sound comes in <select id="rkSilence"><option value="0">Never</option><option value="30">After 30 seconds</option><option value="60">After a minute</option><option value="120">After 2 minutes</option><option value="300">After 5 minutes</option></select></label>
+          <div class="set-note warn" id="rkProblem" hidden></div>
+          <div class="yt-actions"><button id="rkCancel">Cancel</button><button id="rkSave" class="primary">Save</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="ctx" id="ctxMenu" hidden></div>
   <div class="toast" id="toast"></div>
 </div>
 <script src="help/help.js"></script>
 <script src="help/window-help.js"></script>
+<script src="help/option-info.js"></script>
 <script src="app.js"></script>
+<script src="meters.js"></script>
+<script src="crossfade.js"></script>
+<script src="recorders.js"></script>
+<script src="calendar.js"></script>
+<script src="printlog.js"></script>
 <script src="info.js"></script>
 </body>
 </html>

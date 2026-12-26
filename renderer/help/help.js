@@ -98,7 +98,8 @@ window.HELP_TOPICS = [
 <li><b>Theme</b>, <b>Display</b> (sizes, the player’s name) and <b>Show / hide</b> — how the player looks. See <a data-topic="look">Themes, sizes and what is shown</a>.</li>
 <li><b>Sound output</b> — the sound card, and pre-listen on / off with its card. See <a data-topic="cards">Sound cards</a>.</li>
 <li><b>Playback</b> — starting with Windows, carrying on playing, global shortcuts, the File Explorer menu, fade-out length, long tracks, times around the progress bar.</li>
-<li><b>Extra features</b> — between songs, even loudness, the mini player.</li>
+<li><b>Extra features</b> — between songs (silence, fade, crossfade), even loudness, the now-playing text file, the mini player.</li>
+<li><b>Recording</b> — the Recorder, and Recorders 1, 2 and 3. <b>Running unattended</b> — keeping the computer awake, and a default folder so there is no silence. <b>Exit protection</b> — the player is not closed by a slip.</li>
 <li><b>YouTube</b> (the save folder, the quality and your YouTube live channels), <b>Scheduler</b>, <b>Remote control</b> (phone and Stream Deck), <b>Updates</b> and <b>Keyboard shortcuts</b>.</li>
 <li><b>Backup</b> — every setting in one file, and putting it back after a reinstall. See <a data-topic="backup">Backup</a>.</li>
 </ul>` },
@@ -181,17 +182,25 @@ window.HELP_TOPICS = [
 
 { id: 'transitions', group: 'Queue and playing', title: 'Between songs, even loudness, fade-out, long tracks',
   summary: 'Silence or a smooth fade between songs, evening out loud and quiet recordings, and more.',
-  words: 'between songs gap silence pause crossfade smooth fade transition loudness level normalize volume even quiet loud fade-out length long tracks resume remember where stopped',
+  words: 'between songs gap silence pause crossfade cross-fade overlap mix dj smooth fade transition loudness level normalize volume even quiet loud fade-out length long tracks resume remember where stopped',
   see: ['controls', 'start'],
   body: `
 <p>These are in Settings › <b>Extra features</b> and › <b>Playback</b>:</p>
 <img src="help/settings-extra.webp" alt="Settings, Extra features">
 <ul>
-<li><span class="ui">Between songs</span> — <i>Play straight on</i>, a few seconds of <i>silence</i>, or a <i>smooth fade</i> (the end of one song fades into the next). While a silence or a smooth fade is set, a small button beside the volume shows it (for example <i>5s</i>): click it to choose another or to turn it off.</li>
+<li><span class="ui">Between songs</span> — <i>Play straight on</i>, a few seconds of <i>silence</i>, a <i>smooth fade</i> (one song goes down, then the next one comes up), or a <i>crossfade</i> (see below). While one of them is set, a small button beside the volume shows it (for example <i>5s</i>): click it to choose another or to turn it off.</li>
 <li><span class="ui">Even out loudness</span> — quiet and loud recordings play at a similar level, so you don’t have to keep changing the volume.</li>
 <li><span class="ui">Fade-out length</span> (Playback) — how long “Fade out and stop” takes (the sleep timer’s fade takes at least 5 s).</li>
 <li><span class="ui">Remember where I stopped in long tracks</span> (Playback) — songs of 10 minutes or more carry on where you left them.</li>
 <li><span class="ui">Times around the progress bar</span> (Playback) — played, time left and / or full length.</li>
+</ul>
+<h5>Crossfade — two songs overlap</h5>
+<ul>
+<li>The next song starts while the one before is still fading out, for 3, 5, 8 or 12 seconds. There is no pause at all between them, and the loudness stays even.</li>
+<li>It works between two songs that are files, on this computer or on a NAS. Before and after a video or a YouTube song the player plays straight on.</li>
+<li>There is no overlap where you asked for something else: a wait or “stop after it”, a song that plays only a part, Stop after each song, Loop one, and before scheduled songs. A very short song plays whole too (with 3 seconds: one under 10 seconds; with 12: one under 28).</li>
+<li>With “Skip silence” on, the overlap is counted from the song’s last sound.</li>
+<li>Pause, Stop, Next or choosing another song ends the overlap at once.</li>
 </ul>` },
 
 { id: 'cards', group: 'Queue and playing', title: 'Sound cards (sound output) and the Test beep',
@@ -247,9 +256,9 @@ window.HELP_TOPICS = [
 <p>Right-click a song (or several selected) in the queue or the song list → <span class="ui">Add to playlist…</span>, then choose a saved playlist or type a new name. Songs already in it are left out.</p>
 <img src="help/add-to-playlist.webp" alt="Add to playlist">` },
 
-{ id: 'play-at-time', group: 'Queue and playing', title: 'Play a song or folder at a specific time; the clock',
-  summary: 'Right-click anything in the queue › Play at a specific time… — it plays at that time; until then the queue passes it over. The clock at the top shows the time with seconds.',
-  words: 'play at time specific time set time clock seconds digital sync internet time ntp wrong clock correct cancel time',
+{ id: 'play-at-time', group: 'Queue and playing', title: 'Play or end a song at a specific time; the clock',
+  summary: 'Right-click anything in the queue › Play at a specific time… — it plays at that time; until then the queue passes it over. Or End at a specific time… — a song finishes at that time. The clock at the top shows the time with seconds.',
+  words: 'play at time specific time set time end at ends finish by clock seconds digital sync internet time ntp wrong clock correct cancel time',
   see: ['queue', 'timeline', 'schedule-play'],
   body: `
 <p><b>Play at a specific time…</b> (right-click a song or a folder in the queue): choose the time (or “in 5 / 10 / 15 / 30 min”, “in 1 hour”). A time that has passed today means tomorrow.</p>
@@ -259,6 +268,13 @@ window.HELP_TOPICS = [
 <li>At its time the playing song fades out and it plays — also when nothing is playing then. Then the queue goes on after it. A schedule playing at that time goes first; it plays right after it.</li>
 <li>Its time shows beside it in the queue in yellow; <b>×</b> cancels it (it plays in its turn again). Starting it yourself (double-click) cancels the time too.</li>
 <li>The set time is kept when the player is closed and opened again; a time that passed while it was closed is dropped (you get a note).</li>
+</ul>
+<p><b>End at a specific time…</b> (right-click a song in the queue): choose when the song must <b>finish</b>. The player counts back its length and starts it that much earlier — a 5-minute song that ends at 06:00 starts at 05:55. The window shows the start before you save; in the queue the song shows <i>ends 06:00</i> in yellow.</p>
+<ul>
+<li>The music’s fade-out ends just as the song starts. The playing speed, “Skip silence” and “Play only part of it” are counted in. A long song starts from its beginning.</li>
+<li>If it is already too late for the song to end at that time today, it is set for tomorrow.</li>
+<li>If a schedule is playing at its start, the song waits for it. When it could only start more than 2 minutes late, its time is cancelled and it plays in its turn (you get a note).</li>
+<li>It is for one song at a time, not for a folder or a live stream. For several songs that end together, use the Scheduler with <i>Ends at</i>.</li>
 </ul>
 <p><b>The clock</b> at the top shows the time now with seconds (Settings › Show / hide › Top bar). The <b>sync button</b> beside it checks the computer's clock with internet time; if it is off, it offers to set Windows' clock right (Windows asks for permission). The schedules and set times follow the computer's clock.</p>
 `},
@@ -387,7 +403,7 @@ window.HELP_TOPICS = [
 // ---------------------------------------------------------------- Scheduler
 { id: 'scheduler', group: 'Scheduler', title: 'Scheduler: play songs at set times',
   summary: 'Songs that play by themselves at a time — every day, today, on a date or on chosen days.',
-  words: 'scheduler schedule schedules timer alarm time clock automatic announcement bell traffic control daily weekly date routine programme program',
+  words: 'calendar week month overview scheduler schedule schedules timer alarm time clock automatic announcement bell traffic control daily weekly date routine programme program',
   see: ['schedule-make', 'schedule-play'],
   body: `
 <p>The Scheduler plays songs by itself at set times — for example a bell, a traffic control song or a morning class. Open it with the <b>yellow clock</b> above the queue, or in Settings › Scheduler.</p>
@@ -398,12 +414,13 @@ window.HELP_TOPICS = [
 <li>The <b>tick box</b> turns one schedule on or off; <span class="ui">Scheduler on</span> (top right) turns all of them on or off.</li>
 <li><b>▶</b> plays a schedule now, to try it · <b>✎</b> edits it · the <b>bin</b> deletes it (the songs themselves are not touched).</li>
 <li><span class="ui">Add schedule</span> makes a new one — see <a data-topic="schedule-make">Make a schedule</a>.</li>
+<li><span class="ui">Calendar</span> shows every schedule and planned recording by <b>week</b> or by <b>month</b>, as blocks at their times. Double-click an empty place to add a schedule on that day and at that time; double-click a block to change it. Right-click a block to skip it this once, or to play it now. Amber is the player’s sound card, blue another sound card, red a recording.</li>
 </ul>
 <div class="warn">Schedules play while BK Audio Player is open, by this computer’s clock. A time missed while the app was closed (or the computer asleep) is not played late — unless it has an end time (“until”): then it still plays, until its end. Tip: Settings › Playback › <span class="ui">Start BK Audio Player when Windows starts</span>.</div>` },
 
 { id: 'schedule-make', group: 'Scheduler', title: 'Make a schedule, step by step',
   summary: 'Name, songs, times, days, sound card and what happens afterwards.',
-  words: 'new schedule add create edit make times time days date songs every day today only selected days sound card after save until end time ends at finish by youtube live channel',
+  words: 'wait until song ends finish first cut in new schedule add create edit make times time days date songs every day today only selected days sound card after save until end time ends at finish by youtube live channel',
   see: ['scheduler', 'schedule-play'],
   body: `
 <img src="help/schedule-edit.webp" alt="Editing a schedule">
@@ -414,6 +431,7 @@ window.HELP_TOPICS = [
 <li><b>Times</b> — choose a time and click <span class="ui">Add this time</span>. Add as many times a day as you like. <span class="ui">until</span> (optional) is when the scheduled songs stop — the time shows as <i>06:00 – 07:30</i>. An end at or before the start is the next day (23:00 – 01:00). A YouTube live needs an end for every time (a live stream never ends by itself); a time without one is outlined in amber.<br><b>Starts at / Ends at</b> — <i>Starts at</i> is the usual choice. With <i>Ends at</i> you choose when the songs must <b>finish</b>: the player adds up their lengths and starts them that much earlier (a 5-minute song that ends at 07:00 starts at 06:55). The time shows as <i>ends 07:00 · starts 06:55:00</i>. If music is playing, its fade-out ends just as the songs start. The playing speed and “Skip silence” are counted in. It can’t be used with a YouTube live, which has no length.</li>
 <li><b>Play on</b> — <i>Every day</i>, <i>Today only</i>, <i>A date</i>, or <i>Selected days</i> (then click the days).</li>
 <li><b>Sound card</b> — the player’s own card (the music fades out for it), or another card (it plays alongside the music, with its own volume).</li>
+<li><b>When its time comes</b> — usually the playing song fades out at the time. Choose to <i>wait</i> instead and the playing song ends first, then the scheduled songs start: however long that takes, or for 5, 10, 15, 30 or 60 minutes at most (then it cuts in). <b>Next</b> starts them at once. Only on the player’s card, and not with <i>Ends at</i>.</li>
 <li><b>After the scheduled songs</b> — go back to the interrupted song (from where it was), the next song in the queue, or stop.</li>
 <li>Click <span class="ui">Save</span>. The message tells you when it plays next.</li>
 </ol>
@@ -501,7 +519,7 @@ window.HELP_TOPICS = [
 
 { id: 'look', group: 'Look and comfort', title: 'Themes, sizes and what is shown',
   summary: 'Light or dark themes, bigger text, hiding parts you don’t use.',
-  words: 'theme themes dark light colour color look appearance size bigger smaller text font zoom interface hide show buttons panel library ctrl+b fold player name rename computer name pill which player title',
+  words: 'view views profile profiles person user waveform wave shape level meter meters vu loudness info help icon theme themes dark light colour color look appearance size bigger smaller text font zoom interface hide show buttons panel library ctrl+b fold player name rename computer name pill which player title',
   see: ['mini', 'keys'],
   body: `
 <img src="help/settings-theme.webp" alt="Settings, Theme">
@@ -511,6 +529,10 @@ window.HELP_TOPICS = [
 <li><b>Player name</b> (Settings › Display) — a name for this player, up to 40 letters, for example <i>Hall PC</i>. It shows as a small pill on the left of the top bar (the playing song is in the middle), it is the window’s title (only the name, never the song — so other programs can find this player’s window by it) and it shows on the phone remote — handy when several players run on one network. Type it and click <span class="ui">Save</span> (or press <kbd>Enter</kbd>); empty means the computer’s own name.</li>
 <li><b>Find a setting…</b> — the box at the top of Settings (<span class="ui">Ctrl + F</span> goes to it). Type a word — “fade”, “sound card”, “startup”, “password” — and only the settings with it stay, each under its section, with the word marked. <span class="ui">Esc</span> or ✕ clears it; a click on a section’s heading opens the whole section; <span class="ui">Look in Help</span> searches the Help topics for the same words.</li>
 <li><b>Show / hide</b> — untick the parts and buttons you don’t use; <span class="ui">Show everything</span> brings them all back.</li>
+<li><b>Views — each person their own</b> — in <span class="ui">Show / hide › View</span>, <span class="ui">New…</span> keeps what is shown now under a name, for example <i>Ramesh</i>. While a view is chosen, everything you show or hide is kept in it. Change to another view there, or right-click the gear in the main window. The first view, <i>Standard</i>, is always there. A view changes only what is on screen, not the music or the other settings.</li>
+<li><b>Waveform</b> — the time bar shows the shape of the song: loud parts high, quiet parts low. Each song file is looked at once, for a moment, and its shape is kept. Untick it in <span class="ui">Show / hide › Player</span> for the plain bar.</li>
+<li><b>Level meters</b> — two thin bars over the time bar, left and right: how loud the music is before the volume. Off at first; tick them in <span class="ui">Show / hide › Player</span>. They rest while the window is minimized or the music is paused.</li>
+<li><b>The ⓘ buttons</b> — a click tells what an option or a part of the window does. Those in the main window can be hidden in <span class="ui">Show / hide › Top bar</span>.</li>
 <li><b>Song lengths in the Songs list</b> — off at first. Tick it in <span class="ui">Show / hide › Songs</span> and each song shows its length (3:45) at the right of its row, as in the queue. A length that is not known yet is read when the song comes on screen and is kept for next time, so a long list on a network drive fills in as you scroll.</li>
 <li>The separate windows — Settings, the Timeline, the Recorder, Add from YouTube and the mini player — each have a small <b>pin</b>: in their title bar, right before the minimize button (on a Mac, in their top right corner; in the mini player, among its buttons). Pinned, a window sticks to the player’s window: move the player’s window and it moves along. It can still be moved by itself, and the pin is remembered. Click the pin again to unstick it. On a Mac, Settings, the Timeline and Add from YouTube start out pinned, as they have always moved with the player there; unpinned, such a window is on its own and can go behind the player’s window.</li>
 <li>Hide the whole library panel with the button in the top bar or <kbd>Ctrl</kbd>+<kbd>B</kbd>. Fold away <span class="ui">Library Folders</span> or the song list with their arrows. Drag the dividers to change the sizes (double-click a divider to reset it).</li>
@@ -615,12 +637,25 @@ window.HELP_TOPICS = [
 <li>Five wrong tries: 30 seconds of waiting.</li>
 <li><span class="ui">Change the PIN</span> and <span class="ui">Turn the lock off</span> are in the same place (you are asked for the PIN on the way into Settings).</li>
 </ul>
-<div class="warn"><b>Forgotten the PIN?</b> Close BK Audio Player. Open its settings folder (Windows: type <i>%APPDATA%\\BK Audio Player</i> in File Explorer’s address bar), open <i>config.json</i> in Notepad, delete the part that begins with <i>"operatorLock"</i> up to its closing <i>}</i> (and the comma after it), save, and start the player again. Or restore a backup made before the lock was turned on.</div>
+<div class="warn"><b>Forgotten the PIN?</b> Close BK Audio Player. Open its settings folder (Windows: type <i>%APPDATA%\\Audio Player</i> in File Explorer’s address bar; Mac: <i>~/Library/Application Support/Audio Player</i>), open <i>config.json</i> in Notepad, delete the part that begins with <i>"operatorLock"</i> up to its closing <i>}</i> (and the comma after it), save, and start the player again. Or restore a backup made before the lock was turned on.</div>
 <div class="tip">The lock keeps changes from being made by mistake; it is not a safe. Someone who can edit the settings file can remove it, as described above.</div>` },
+
+{ id: 'exit-protection', group: 'Look and comfort', title: 'Exit protection: the player is not closed by a slip',
+  summary: 'Before it closes, the player asks — or asks for a code.',
+  words: 'exit protection close closing quit shut window x code password pin are you sure ask minimize forgot forgotten',
+  see: ['operator-lock', 'unattended'],
+  body: `
+<p>Off until you turn it on — in Settings › <b>Exit protection</b>:</p>
+<ul>
+<li><b>Ask first</b> — a question with <span class="ui">Keep it open</span>, <span class="ui">Close the player</span> and <span class="ui">Minimize instead</span>.</li>
+<li><b>Ask for a code</b> — type a code of 4 to 8 digits twice and press <span class="ui">Save the code</span>. Then only someone who knows it can close the player, or change this setting. Five wrong tries: 30 seconds of waiting.</li>
+</ul>
+<p>Shutting the computer down or signing out, and <span class="ui">Restart and update</span>, are not held up. If a recording is running, that question comes too, as before.</p>
+<div class="warn"><b>Forgotten the code?</b> End BK Audio Player in the Task Manager (Mac: Force Quit). Open its settings folder (Windows: type <i>%APPDATA%\\Audio Player</i> in File Explorer’s address bar; Mac: <i>~/Library/Application Support/Audio Player</i>), open <i>config.json</i> in Notepad, delete the part that begins with <i>"exitLock"</i> up to its closing <i>}</i> (and the comma after it), save, and start the player again.</div>` },
 
 { id: 'unattended', group: 'Look and comfort', title: 'Running unattended: keep the computer awake, daily backup',
   summary: 'Stop the computer going to sleep before a schedule; a backup file written by itself every day.',
-  words: 'awake sleep sleeping standby hibernate screen off unattended alone by itself all day power keep awake daily backup automatic auto every day crash reload restart window',
+  words: 'default folder fallback filler empty queue no silence continue awake sleep sleeping standby hibernate screen off unattended alone by itself all day power keep awake daily backup automatic auto every day crash reload restart window',
   see: ['backup', 'scheduler', 'start'],
   body: `
 <p>For a computer that plays by itself all day. Both are off until you turn them on.</p>
@@ -635,6 +670,14 @@ window.HELP_TOPICS = [
 <li>One file a day (<i>BK Audio Player backup 2026-12-09 (auto).bkbackup</i>), written the first time the player is open that day — the same file as <span class="ui">Save backup file…</span>.</li>
 <li>They go to <i>Documents › BK Audio Player backups</i>, or the folder you choose — another disk, a NAS or a cloud drive is safest. The last 14 are kept (you can change the number).</li>
 <li>When the folder can’t be reached (a NAS that is off) Settings › Backup says so, and it is tried again every 15 minutes.</li>
+</ul>
+<p><b>No silence when the queue ends</b> — Settings › <b>Running unattended</b> › <span class="ui">When the queue ends, play on from a default folder</span>:</p>
+<ul>
+<li>Choose a folder. When the last song of the queue is over, its songs play one after another, at random or by name. No song plays twice until all of them have played.</li>
+<li>Add a song to the queue at any time: it plays after the song that is on. When it is over, the default folder goes on.</li>
+<li>Stop, “stop after it” and the sleep timer still stop the music. Schedules play at their times and then the folder goes on.</li>
+<li>If the folder can’t be reached (a NAS that is off), it is tried again every 20 seconds, until you press Stop. A song put in the queue meanwhile plays first.</li>
+<li>It also plays when none of the queue’s songs can be played (their drive is off). Those songs stay in the queue.</li>
 </ul>
 <div class="tip">If the window ever stops working, the player opens it again by itself and carries on with the music. That needs no setting.</div>` },
 
@@ -668,7 +711,7 @@ window.HELP_TOPICS = [
 
 { id: 'play-report', group: 'Scheduler', title: 'Play log as a monthly report for Excel',
   summary: 'Save a month of the Play log as a table (CSV), with each song’s total.',
-  words: 'report export excel csv spreadsheet table month monthly play log history list songs played statistics count total royalty',
+  words: 'print printer paper pdf logo report export excel csv spreadsheet table month monthly play log history list songs played statistics count total royalty',
   see: ['play-log', 'scheduler'],
   body: `
 <p>Scheduler › <span class="ui">History</span> › <span class="ui">Everything played</span>: choose a month at the bottom and press <span class="ui">Export to Excel…</span>.</p>
@@ -676,6 +719,24 @@ window.HELP_TOPICS = [
 <li>Two files are saved, and the folder opens: <i>BK Audio Player - Play log 2026-12.csv</i> — one row for every line of the log (date, song, where it came from, started, ended, how long it played, how it ended) — and <i>… - songs.csv</i> — each song with how many times it played and for how long, most played first.</li>
 <li>Double-click a file to open it in Excel (or LibreOffice, Google Sheets). Names in any language read correctly.</li>
 <li>The song playing at the moment is written to the log when it ends, so it is in the next export.</li>
+</ul>
+<h5>On paper or as a PDF</h5>
+<ul>
+<li>Scheduler › <span class="ui">History</span> › <span class="ui">Print…</span>: choose the log (everything played, or the schedule log) and the days: today, this week, this month, or any two days.</li>
+<li>Give a <b>name</b> and a <b>logo</b> for the top of the page, for example of your centre or station. They are kept for the next time.</li>
+<li><span class="ui">Save as PDF…</span> makes a file to send or keep; <span class="ui">Print…</span> opens the printer’s own window. <i>Each song’s total at the end</i> adds how often each song played.</li>
+</ul>` },
+
+{ id: 'now-file', group: 'Queue and playing', title: 'The song playing now in a text file (OBS and other programs)',
+  summary: 'Show the name of the song in a live stream or on a screen.',
+  words: 'now playing text file txt obs vmix stream streaming live overlay title name of the song screen display output',
+  see: ['play-report', 'timeline'],
+  body: `
+<p>Off until you turn it on — Settings › <b>Extra features</b> › <span class="ui">Write the song playing now into a text file</span>. Choose where the file goes.</p>
+<ul>
+<li>The file changes the moment another song starts. While the music is paused or stopped it holds the words of <span class="ui">When nothing plays</span>, or nothing.</li>
+<li><b>In OBS:</b> add a source <i>Text (GDI+)</i>, tick <i>Read from file</i> and choose the file. OBS shows the new song by itself.</li>
+<li><span class="ui">It says</span> — the words in the file. <b>{song}</b> is the song’s name, <b>{next}</b> the song after it, <b>{folder}</b> its folder and <b>{start}</b> the time it started. For example: <i>Now: {song} · Next: {next}</i>. With Shuffle on, the next song is not known yet and stays empty.</li>
 </ul>` },
 
 { id: 'schedule-overlap', group: 'Scheduler', title: 'Warning when schedules overlap',
@@ -708,13 +769,30 @@ window.HELP_TOPICS = [
 </ul>
 <p>Everything else is in Settings › <b>Recording</b>:</p>
 <ul>
-<li><span class="ui">Record from</span> — any sound input of the computer (a microphone, the line input, a USB mixer or sound card), or <i>What this player plays</i>: the music as it goes to the sound card.</li>
+<li><span class="ui">Record from</span> — any sound input of the computer (a microphone, the line input, a USB mixer or sound card), or <i>What this player plays</i>: the music as it goes to the sound card. On Windows also <i>Everything this computer plays</i>, and what any one of its sound cards plays (a browser, a meeting, another player).</li>
 <li><span class="ui">Format</span> — MP3 (small; choose the quality, 64 to 320 kbps), WAV (nothing lost, about 690 MB an hour) or FLAC (nothing lost, about half of WAV). <span class="ui">Mono</span> is enough for a talk.</li>
 <li><span class="ui">File name starts with</span> — for example “Murli class”; the date and time are added: <i>Murli class 2026-12-09 06-30-00.mp3</i>.</li>
 <li>The folder the recordings are saved in (at first <i>Music › BK Audio Player recordings</i>).</li>
+<li><span class="ui">New file</span> — a long recording in parts: every 15 or 30 minutes, every hour on the hour, every 2 or 4 hours. Nothing is lost between two files.</li>
+<li><span class="ui">Warn when no sound comes in</span> — it goes on recording, but tells you: a cable is out, or the mixer is off.</li>
+<li>The drive is watched: with less than 500 MB free the recording is stopped and saved, so the file is never broken.</li>
 </ul>
 <div class="tip">To record a speaker, plug the mixer’s recording output into the computer’s line input (or use a USB mixer) and choose that input. The player does not play the input back, so nothing can howl.</div>
 <div class="warn">If no input is listed, or the bars stay empty: Windows Settings › Privacy &amp; security › Microphone must allow desktop apps to use the microphone. If the computer goes to sleep the recording ends there — see “Running unattended”.</div>` },
+
+{ id: 'recorders123', group: 'Look and comfort', title: 'Recorders 1, 2 and 3: several recordings at the same time',
+  summary: 'Each with its own sound card, file format, folder and times.',
+  words: 'rec 1 2 3 recorder one two three multiple several recorders record at the same time sound card each input source format folder name times days start stop schedule hall class logger',
+  body: `
+<p>Beside the main Recorder there are up to three more. Each has settings of its own, and they can all record at the same time — recorder 1 the microphone, recorder 2 the mixer, recorder 3 what a sound card plays.</p>
+<ul>
+<li><span class="ui">REC</span> in the top bar (beside the round Recorder button) opens them. Its numbers show the state: red — it records; orange — something is wrong (the window says what).</li>
+<li>At first there is only Recorder 1. Settings › <b>Recording</b> turns <b>Recorder 2</b> and <b>Recorder 3</b> on. One that is turned off keeps its settings, but does not record.</li>
+<li><span class="ui">Record</span> and <span class="ui">Stop</span> start and end one by hand. The gear opens its settings: <b>name</b>, <b>record from</b> (its own microphone, line input, mixer, or a sound card), <b>volume</b>, <b>format</b> and quality, <b>folder</b>, a <b>new file</b> every so often, and the <b>no sound</b> warning.</li>
+<li><b>Times</b>: “from – to” on every day, today, a date or selected days. It then records by itself. Two times that meet (06:00–07:00 and 07:00–08:00) give two files with nothing lost between them.</li>
+<li>If the input is unplugged, or the drive is full or not there, what was recorded is saved, and it tries again until the end of its time. If the player is closed and opened again in the middle of a time, it records what is left of it.</li>
+</ul>
+<div class="tip">What a sound card plays can be recorded on Windows only. A Mac gives no program the sound of another.</div>` },
 
 // ---------------------------------------------------------------- Problems
 { id: 'trouble', group: 'Problems', title: 'Something doesn’t work — what to try',

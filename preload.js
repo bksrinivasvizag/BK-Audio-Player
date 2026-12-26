@@ -3,6 +3,10 @@ const { contextBridge, ipcRenderer, webUtils, webFrame } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
   platform: process.platform,
+  // exit protection: the main process asks before it closes the player
+  exit: { onAsk: (cb) => ipcRenderer.on('exit:ask', () => cb()), shown: () => ipcRenderer.send('exit:shown'), answer: (ok) => ipcRenderer.send('exit:answer', !!ok), minimize: () => ipcRenderer.send('exit:minimize') },
+  tail: (p, from, secs, rate) => ipcRenderer.invoke('tail:get', p, from, secs, rate),      // the last part of a song as plain sound, or null
+  wave: (p) => ipcRenderer.invoke('wave:get', p),      // the shape of a song: 600 numbers (0–255), or null
   winBar: (c) => ipcRenderer.send('win:bar', c),
   setZoom: (z) => webFrame.setZoomFactor(z),
   displayInfo: () => ipcRenderer.invoke('display:info'),
@@ -28,6 +32,8 @@ contextBridge.exposeInMainWorld('api', {
   globalShortcutState: () => ipcRenderer.invoke('shortcuts:state'),
   confirm: (o) => ipcRenderer.invoke('dialog:confirm', o),
   clock: { check: () => ipcRenderer.invoke('clock:check'), fix: (ms) => ipcRenderer.invoke('clock:fix', ms) },
+  print: { head: () => ipcRenderer.invoke('print:head'), setName: (n) => ipcRenderer.send('print:name', n), logo: (pick) => ipcRenderer.invoke('print:logo', pick), log: (ask) => ipcRenderer.invoke('print:log', ask) },      // (a log on paper or as a PDF)
+  nowFile: { write: (f, text) => ipcRenderer.send('nowfile:write', f, text), choose: (now) => ipcRenderer.invoke('nowfile:choose', now), onSaid: (cb) => ipcRenderer.on('nowfile:said', (_e, bad) => cb(bad)) },
   playlog: { write: (lines) => ipcRenderer.send('playlog:write', lines), recent: () => ipcRenderer.invoke('playlog:recent'), open: (which) => ipcRenderer.invoke('playlog:open', which),
     months: () => ipcRenderer.invoke('playlog:months'), exportMonth: (month) => ipcRenderer.invoke('playlog:export', month) },   // (a month as a table for Excel)
   // a backup by itself once a day · keeping the computer awake · silence at the start and end of a song
@@ -37,8 +43,16 @@ contextBridge.exposeInMainWorld('api', {
   silenceOf: (p) => ipcRenderer.invoke('silence:get', p),
   // the Recorder: the window sends the sound, the main process writes the file
   rec: { info: () => ipcRenderer.invoke('rec:info'), start: (o) => ipcRenderer.invoke('rec:start', o), data: (buf) => ipcRenderer.send('rec:data', buf),
-    stop: () => ipcRenderer.invoke('rec:stop'), choose: () => ipcRenderer.invoke('rec:choose'), open: () => ipcRenderer.invoke('rec:open'), mic: () => ipcRenderer.invoke('rec:mic'), fit: (h) => ipcRenderer.send('rec:fit', h), mark: (name) => ipcRenderer.invoke('rec:mark', name) },
+    stop: () => ipcRenderer.invoke('rec:stop'), choose: () => ipcRenderer.invoke('rec:choose'), open: () => ipcRenderer.invoke('rec:open'), mic: () => ipcRenderer.invoke('rec:mic'), fit: (h) => ipcRenderer.send('rec:fit', h), mark: (name) => ipcRenderer.invoke('rec:mark', name),
+    next: (name) => ipcRenderer.invoke('rec:next', name), free: (n) => ipcRenderer.invoke('rec:free', n), log: (line) => ipcRenderer.send('rec:log', line) },
   onRecEnded: (fn) => ipcRenderer.on('rec:ended', (_e, info) => fn(info)),
+  // what one sound card plays (Windows)
+  card: { open: (name) => ipcRenderer.invoke('card:open', name), close: (id) => ipcRenderer.send('card:close', id),
+    onData: (fn) => ipcRenderer.on('card:data', (_e, id, buf) => fn(id, buf)), onEnded: (fn) => ipcRenderer.on('card:ended', (_e, id, why) => fn(id, why)) },
+  // Recorders 1, 2 and 3 (n: 0 to 2)
+  rack: { info: () => ipcRenderer.invoke('rack:info'), start: (n, o) => ipcRenderer.invoke('rack:start', n, o), data: (n, buf) => ipcRenderer.send('rack:data', n, buf),
+    next: (n, name) => ipcRenderer.invoke('rack:next', n, name), stop: (n) => ipcRenderer.invoke('rack:stop', n), choose: (from) => ipcRenderer.invoke('rack:choose', from), open: (n) => ipcRenderer.invoke('rack:open', n),
+    onEnded: (fn) => ipcRenderer.on('rack:ended', (_e, n, info) => fn(n, info)) },
   playlists: {
     list: () => ipcRenderer.invoke('playlists:list'),
     save: (name, paths) => ipcRenderer.invoke('playlists:save', name, paths),

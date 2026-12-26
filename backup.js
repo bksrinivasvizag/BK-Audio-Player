@@ -226,6 +226,7 @@ async function save(file, config, ctx) {
       entries.push({ name: 'playlists/folder/' + path.basename(f), file: f, mtime: (await fsp.stat(f)).mtime }); counts.playlists++;
     }
   }
+  { const f = path.join(ctx.userDir, 'print-logo.png'), st = await fsp.stat(f).catch(() => null); if (st) entries.push({ name: 'print-logo.png', file: f, mtime: st.mtime }); }      // (the logo on a printed log)
   let schedBytes = 0;
   for (const f of await listFiles(ctx.schedFolder, true)) {
     const st = await fsp.stat(f).catch(() => null); if (!st) continue;
@@ -324,6 +325,7 @@ async function restore(file, current, ctx) {
       try { out = Buffer.from(JSON.stringify(deepMap(JSON.parse(buf.toString('utf8')), remap)), 'utf8'); } catch {}
       await stage(target, (tmp) => fsp.writeFile(tmp, out));
     }
+    if (z.names.includes('print-logo.png')) { const buf = await z.get('print-logo.png'); await stage(path.join(ctx.userDir, 'print-logo.png'), (tmp) => fsp.writeFile(tmp, buf)); }
     // playlists in the chosen playlists folder: put back there (a file already there is left alone); when that
     // folder can't be reached, into Music › BK Audio Player Playlists
     const folderLists = z.names.filter(n => /^playlists\/folder\/[^/]+\.m3u8?$/i.test(n));

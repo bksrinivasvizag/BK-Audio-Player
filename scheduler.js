@@ -29,6 +29,9 @@
 // folder join the round; songs taken out are dropped from it. A folder on a network / USB drive: the next songs
 // are copied to this computer ahead of their time, so they play even when the drive is not there then.
 //
+// “After the playing song” (soft): at its time the window lets the song that is playing end first, for at most soft
+// minutes (−1: however long it is); when nothing plays it starts at once. Not for “ends at”, nor on another card.
+//
 // Skips (“coming up” › Skip): skips holds 'YYYY-MM-DD HH:MM' keys of times that are not to play; undone with Undo.
 // One song skipped at one time (“coming up” › its songs › Skip): songSkips { 'YYYY-MM-DD HH:MM': [the song] } — the
 // song's path (a list of songs) or its place in the folder (a folder): the other songs play; a folder's skipped song
@@ -407,7 +410,7 @@ class Scheduler {
           const list = mine.map(([k, n, secs]) => ({ k, name: n, ...(secs ? { secs: Math.round(secs) } : {}), ...(off.has(k) ? { skipped: true } : {}) }));
           const songs = list.filter(x => !x.skipped).map(x => x.name);
           out.push({ id: it.id, name: it.name || '', time: t, ...(end ? { until: hm(end) } : {}), ...(when.finish ? { finish: true, start: hms(at) } : {}), date: ymd(when.tm), at: at.getTime(), mins: Math.max(0, Math.ceil((at - now) / 60000)),
-            songs: songs.slice(0, 20), count: fold ? (mine.length ? songs.length : it.perRun || 1) : songs.length, list: list.slice(0, 200), card: it.card || 'main', after: it.after || 'resume', ...(this.preOf(it) ? { pre: this.preOf(it) } : {}),
+            songs: songs.slice(0, 20), count: fold ? (mine.length ? songs.length : it.perRun || 1) : songs.length, list: list.slice(0, 200), card: it.card || 'main', after: it.after || 'resume', ...(this.preOf(it) ? { pre: this.preOf(it) } : {}), ...(it.soft && !when.finish ? { soft: it.soft } : {}),
             ...(sent ? { sent: true } : {}),
             ...(list.length && !songs.length ? { allSkipped: true } : {}),
             ...(fold ? { folder: { name: path.basename(it.folder), path: it.folder, order: it.order || 'random', played: (rot.played || []).length, total: rot.total || 0,
@@ -844,7 +847,7 @@ class Scheduler {
         const rotation = isFolderItem(it) ? { played: (it.rot?.played || []).length, total: it.rot?.total || 0, round: it.rot?.round || 1,
           next: (it.rot?.next || []).map(songName), folderName: path.basename(it.folder), long: it.rot?.long || 0, unmeasured: it.rot?.unmeasured || 0,
           secs: Math.round((it.rot?.next || []).reduce((t, f) => t + ((it.rot?.len || {})[f] || 0), 0)), where: this.needsCopy(path.join(it.folder, 'x')) ? 'remote' : 'here' } : undefined;
-        return { ...it, songs, rot: undefined, skips: undefined, songSkips: undefined, rotation, fired: undefined, summary: this.describe(it), next: n ? { date: ymd(n.at), time: hm(n.at), today: ymd(n.at) === ymd(now) } : null, done, ...(run ? { runSecs: run.pending ? 0 : Math.round(run.secs * 10) / 10 } : {}) };
+        return { ...it, songs, rot: undefined, skips: undefined, skipped: this.keepSkips(it.skips), songSkips: undefined, rotation, fired: undefined, summary: this.describe(it), next: n ? { date: ymd(n.at), time: hm(n.at), today: ymd(n.at) === ymd(now) } : null, done, ...(run ? { runSecs: run.pending ? 0 : Math.round(run.secs * 10) / 10 } : {}) };
       }).sort(byTime),            // arranged by time of day: the earliest time first (then the name)
     };
   }
@@ -1026,7 +1029,9 @@ class Scheduler {
     const card = String(x.card || 'main').slice(0, 300);
     const after = ['resume', 'next', 'stop'].includes(x.after) ? x.after : 'resume';
     const volume = Math.max(0, Math.min(100, Math.round(+x.volume >= 0 ? +x.volume : 80)));
-    const fadeBefore = Math.max(0, Math.min(300, Math.round(+x.fadeBefore) || 0));
+    // soft: at its time it waits for the playing song to end — at most so many minutes (−1: however long it is)
+    const soft = [-1, 5, 10, 15, 30, 60].includes(+x.soft) ? +x.soft : 0;
+    const fadeBefore = soft ? 0 : Math.max(0, Math.min(300, Math.round(+x.fadeBefore) || 0));
     // “ends at”: these times are when the songs finish
     const finish = [...new Set((Array.isArray(x.finish) ? x.finish : []).map(String))].filter(t => times.includes(t)).sort();
     if (finish.length && songs.some(s => YT_LIVE_PAGE.test(s.path))) return { error: 'A YouTube live has no length, so it can’t use “Ends at” — use “Starts at” with “until”' };
@@ -1040,7 +1045,7 @@ class Scheduler {
     }
     // a channel's live page plays as long as it is live: it needs an end time
     if (songs.some(s => YT_LIVE_PAGE.test(s.path)) && times.some(t => !ends[t])) return { error: 'A YouTube live needs an end time for every start time (“until”)' };
-    return { item: { name, ...fold, songs, times, ...(Object.keys(ends).length ? { ends } : {}), ...(finish.length ? { finish } : {}), repeat, date, days, card, after, volume, ...(fadeBefore ? { fadeBefore } : {}), enabled: x.enabled !== false } };
+    return { item: { name, ...fold, songs, times, ...(Object.keys(ends).length ? { ends } : {}), ...(finish.length ? { finish } : {}), repeat, date, days, card, after, volume, ...(fadeBefore ? { fadeBefore } : {}), ...(soft ? { soft } : {}), enabled: x.enabled !== false } };
   }
   async upsert(x) {
     await refreshDrives();

@@ -376,7 +376,9 @@ Choose the songs and times, then press Save.
 **Add files…** — choose song files.
 **Add** — adds the YouTube link you pasted: a video, a playlist or a channel’s live page.
 Songs on a NAS or USB drive are copied to this computer when you save.
-**until** — optional: when the songs stop. A YouTube live needs it. A time before the start means the next day. The same time is refused.
+**Starts at** (default) — the songs start at this time.
+**Ends at** — the songs finish at this time. The player adds up their lengths and starts them earlier. A 5-minute song that ends at 07:00 starts at 06:55. The time in the list shows the start. Not for a YouTube live.
+**until** — optional, with Starts at: when the songs stop. A YouTube live needs it. A time before the start means the next day. The same time is refused.
 **Add this time** — adds the time. A time still in the box is not saved without it.
 **Every day, Today only, A date, Selected days** — when it plays.
 **Sound card** — the player’s card stops the music for the schedule. Another card plays beside the music.

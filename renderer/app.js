@@ -5642,7 +5642,7 @@ const ytState = new Map();   // id -> { saving: pct } | { error: text }
 function queueSub(t) {
   if (t.missing) return 'Not found — is the drive connected?';
   if (t.ff) return `${icon('folder')} From “${esc(t.ff.entry.name)}”${t.rel ? ' › ' + esc(relShow(t)) : ''} · leaves the queue when done`;
-  if (t.sched) return `${icon('clock')} Scheduled ${esc(t.sched.time)}${t.sched.name ? ' · ' + esc(t.sched.name) : ''}${t.sched.pre ? ` · ${icon('fade')} the music fades out ${t.sched.pre} s before` : ''} · leaves the queue when done`;
+  if (t.sched) return `${icon('clock')} Scheduled ${t.sched.finish ? 'to end at ' : ''}${esc(t.sched.time)}${t.sched.name ? ' · ' + esc(t.sched.name) : ''}${t.sched.pre ? ` · ${icon('fade')} the music fades out ${t.sched.pre} s before` : ''} · leaves the queue when done`;
   if (!isYt(t)) return esc(t.rootName) + (t.rel ? ' › ' + esc(relShow(t)) : '');
   const st = ytState.get(t.yt);
   if (st && st.saving !== undefined) return `YouTube · saving ${st.saving}%`;
@@ -6294,7 +6294,7 @@ async function schedulePlay(item, paths, label = '', endAt = 0) {
   paths = paths || [];
   let h = item.held;      // (the same one at every try)
   if (!h) {
-    h = item.held = { id: item.id, name: item.name || 'Scheduled songs', time: label, key: item.meta?.key || '', startAt: +item.meta?.startAt || 0 };
+    h = item.held = { id: item.id, name: item.name || 'Scheduled songs', time: label, finish: !!item.meta?.finish, key: item.meta?.key || '', startAt: +item.meta?.startAt || 0 };
     for (const o of schedHeld) if (o.id === h.id && o.live) schedCancelHeld(o);    // (a new time of it: the older wait is over)
     schedHeld.add(h);
   }
@@ -6345,7 +6345,7 @@ function schedStart(item, tracks, label, endAt) {
   const h = item.held || (item.held = {});
   if (h.cancelled) return;
   if (!tracks.length) { schedHeld.delete(h); toast(`Schedule “${title}”: none of its songs were found`); return; }
-  const meta = item.meta || {};
+  const meta = item.meta || {}, atTime = meta.finish ? `to end at ${label}` : label;
   // “fade the playing song out … s before the time”: the schedule comes early (meta.startAt: its time, meta.pre:
   // the seconds). Until the fade is due — or while there is nothing to fade out (nothing plays, another sound
   // card) — it waits here; its songs start at the time itself
@@ -6366,14 +6366,14 @@ function schedStart(item, tracks, label, endAt) {
   let run = schedRun;
   const runId = run ? run.id : ++schedN;
   // (end: each schedule's songs stop at its own end time, also when another one follows them in the queue)
-  const entries = tracks.map(t => ({ ...t, sched: { run: runId, id: item.id, name: title, time: label, rel: (meta.rels || {})[t.path] || '', counted: !!meta.counted, ...(endAt ? { end: endAt } : {}), ...(preS ? { pre: preS } : {}) } }));
+  const entries = tracks.map(t => ({ ...t, sched: { run: runId, id: item.id, name: title, time: label, rel: (meta.rels || {})[t.path] || '', counted: !!meta.counted, ...(endAt ? { end: endAt } : {}), ...(preS ? { pre: preS } : {}), ...(meta.finish ? { finish: true } : {}) } }));
   const tally = { id: item.id, name: title, time: label, played: 0, notPlayed: 0, from: Date.now(), key: meta.key || '', startAt };
   if (run) {      // another schedule while scheduled songs play: its songs follow them
     const last = Math.max(...S.queue.map((t, k) => (t.sched && t.sched.run === run.id ? k : -1)));
     S.queue.splice(last + 1, 0, ...entries);
     run.tallies.push(tally);
     schedEndArm(run);
-    renderQueue(); toast(`Scheduled ${label}: “${title}” plays after the scheduled songs${endAt ? ` (until ${hhmm(endAt)})` : ''}`);
+    renderQueue(); toast(`Scheduled ${atTime}: “${title}” plays after the scheduled songs${endAt ? ` (until ${hhmm(endAt)})` : ''}`);
     return;
   }
   const cur = S.queue[S.current];
@@ -6393,8 +6393,8 @@ function schedStart(item, tracks, label, endAt) {
   if (waitE) { if (S.current >= run.at) S.current += entries.length; if (S.selected >= run.at) S.selected += entries.length; }
   renderQueue(); schedShowNow();
   const fadeMs = playing && startAt ? startAt - Date.now() : 0;      // (> 0: the music fades out until its time)
-  toast(fadeMs > 250 ? `Scheduled ${label}: “${title}” — the music fades out for ${Math.round(fadeMs / 1000)} s${endAt ? `, it plays until ${hhmm(endAt)}` : ''}`
-    : `Scheduled ${label}: “${title}”${endAt ? ` until ${hhmm(endAt)}` : ''}`);
+  toast(fadeMs > 250 ? `Scheduled ${atTime}: “${title}” — the music fades out for ${Math.round(fadeMs / 1000)} s${endAt ? `, it plays until ${hhmm(endAt)}` : ''}`
+    : `Scheduled ${atTime}: “${title}”${endAt ? ` until ${hhmm(endAt)}` : ''}`);
   // the end time: the scheduled songs stop (a live stream would play on), then what the schedule says
   schedEndArm(run);
   const go = () => {
@@ -6675,7 +6675,7 @@ async function schedAlongside(item, tracks, label, title, endAt = 0) {
     schedShowNow(); return;
   }
   // taken at once (before waiting for the sound card), so a second schedule due in the same moment sees it
-  const a = schedAlong = { name: title, time: label, card: dev.label, cardId: dev.id, list: tracks.slice(), i: -1, tallies: [tally] };
+  const a = schedAlong = { name: title, time: label, finish: !!meta.finish, card: dev.label, cardId: dev.id, list: tracks.slice(), i: -1, tallies: [tally] };
   try { if (typeof schedAudio.setSinkId === 'function') await schedAudio.setSinkId(dev.id); }
   catch {
     toast(`Schedule “${title}”: its sound card is not connected`);
@@ -6685,7 +6685,7 @@ async function schedAlongside(item, tracks, label, title, endAt = 0) {
   if (schedAlong !== a) return;        // stopped meanwhile
   schedAudio.volume = Math.pow(clamp(item.volume === undefined ? 80 : +item.volume, 0, 100) / 100, 2);
   schedAudio.loop = false; schedAudio.defaultPlaybackRate = schedAudio.playbackRate = 1;
-  toast(`Scheduled ${label}: “${title}” on ${dev.label}${endAt ? ` until ${hhmm(endAt)}` : ''}`);
+  toast(`Scheduled ${meta.finish ? `to end at ${label}` : label}: “${title}” on ${dev.label}${endAt ? ` until ${hhmm(endAt)}` : ''}`);
   alongEndArm(a);      // the end time: it stops there too
   alongNext();
 }
@@ -7253,11 +7253,11 @@ const schedOpen = new Set();
 let schedLogLines = null;           // the schedule log (read when a description or History is opened)
 function schedDescHtml(it) {
   const rot = it.source === 'folder' ? it.rotation : null;
-  const times = (it.times || []).slice().sort().map(t => (it.ends && it.ends[t] ? `${t}–${it.ends[t]}` : t));
+  const times = (it.times || []).slice().sort().map(t => ((it.finish || []).includes(t) ? `ending at ${t}${it.runSecs > 0 ? ` (starts ${finishStart(t, it.runSecs)} — the songs are ${mmss(it.runSecs)} long)` : ''}` : `at ${it.ends && it.ends[t] ? `${t}–${it.ends[t]}` : t}`));
   const days = (it.days || []).slice().sort().map(d => DAYS[d]);
   const when = it.repeat === 'daily' || days.length === 7 ? 'every day' : it.repeat === 'date' ? `only on ${it.date}` : `every ${days.join(', ')}`;
   const p = [];
-  p.push(`<b>When:</b> at ${times.join(', ') || '(no time)'} ${when}.${Object.keys(it.ends || {}).length ? ' With an end time, its songs stop at the end time (and it still starts late, up to its end, if the player was closed).' : ''}`);
+  p.push(`<b>When:</b> ${times.join(', ') || '(no time)'} ${when}.${Object.keys(it.ends || {}).length ? ' With an end time, its songs stop at the end time (and it still starts late, up to its end, if the player was closed).' : ''}`);
   if (rot) {
     const how = it.limit === 'time' ? `as many whole songs as fit in ${it.minutes || 5} min (none is cut off${rot.long ? `; ${rot.long} song${rot.long === 1 ? ' is' : 's are'} longer than that and left out` : ''})` : `${it.perRun || 1} song${(it.perRun || 1) === 1 ? '' : 's'}`;
     p.push(`<b>Songs:</b> each time ${how}, ${it.order === 'name' ? 'by name (1, 2, 3… going on from where it stopped)' : 'at random'}, from the folder “${esc(rot.folderName)}” <span class="sub">(${esc(it.folder)})</span>${rot.where === 'remote' ? ' — a network / USB folder: the next songs are copied to this computer first' : ''}.`);
@@ -7360,11 +7360,11 @@ function schedShowNow() {
   $('#schedBtn').classList.toggle('on', onMain || !!schedAlong);
   const box = $('#schedNowBox'); if (!box) return;
   const parts = [];
-  if (onMain) parts.push(`Playing scheduled “${esc(curT.sched.name)}” (${esc(curT.sched.time)}) on the player’s sound card`);
-  if (schedAlong) parts.push(`Playing “${esc((schedAlong.list[schedAlong.i] || {}).name || schedAlong.name)}” (${esc(schedAlong.name)}, ${esc(schedAlong.time)}) on ${esc(schedAlong.card)}, alongside the music`);
+  if (onMain) parts.push(`Playing scheduled “${esc(curT.sched.name)}” (${curT.sched.finish ? 'ends ' : ''}${esc(curT.sched.time)}) on the player’s sound card`);
+  if (schedAlong) parts.push(`Playing “${esc((schedAlong.list[schedAlong.i] || {}).name || schedAlong.name)}” (${esc(schedAlong.name)}, ${schedAlong.finish ? 'ends ' : ''}${esc(schedAlong.time)}) on ${esc(schedAlong.card)}, alongside the music`);
   for (const h of schedHeld) {
     if (h.live) parts.push(`Waiting for the YouTube live of “${esc(h.name)}” — tried until ${hhmm(h.until)}`);
-    else if (h.waiting) parts.push(`“${esc(h.name)}” (${esc(h.time)}) is waiting for its time`);
+    else if (h.waiting) parts.push(`“${esc(h.name)}” (${h.finish ? 'ends ' : ''}${esc(h.time)}) is waiting for its time`);
   }
   box.hidden = !parts.length;
   if (parts.length) box.innerHTML = `${icon('clock')}<span>${parts.join('<br>')}</span><button id="schedStopBtn" class="text-btn">Stop</button>`;
@@ -7394,6 +7394,8 @@ function renderSoon() {
   const el = $('#schedSoon');
   el.hidden = !list.length;
   if (!list.length) { el.innerHTML = ''; return; }
+  // from – to: with “until”, and with “ends at” (from the start that was worked out)
+  const span = (s) => s.finish ? `${esc(hmShow(String(s.start || '').slice(0, 5)))}–${esc(hmShow(s.time))}` : `${esc(hmShow(s.time))}${s.until ? `–${esc(hmShow(s.until))}` : ''}`;
   el.innerHTML = `<div class="soon-hdr">${icon('clock')}<span>Coming up — next hour</span></div>` + list.map(s => {
     const shown = (s.songs || []).slice(0, 3);
     let songsTxt = shown.join(' · ') + (s.count > shown.length && shown.length ? ` + ${s.count - shown.length} more` : '');
@@ -7410,7 +7412,7 @@ function renderSoon() {
     const drop = n && !s.skipped ? `<button class="fo-drop ${open ? 'open' : ''}" data-soonopen title="${open ? 'Hide' : 'Show'} the songs it plays${s.sent ? '' : ' — each can be skipped'}">${n} song${n === 1 ? '' : 's'}${nSkip ? ` · ${nSkip} skipped` : ''}${icon('chev')}</button>` : '';
     if (s.skipped) {
       return `<div class="row soon-row skipped" ${at} title="Open this schedule">
-      <span class="soon-time"><b>${esc(hmShow(s.time))}${s.until ? `–${esc(hmShow(s.until))}` : ''}</b><small>skipped</small></span>
+      <span class="soon-time"><b>${span(s)}</b><small>skipped</small></span>
       <div class="t"><div>${esc(songsTxt || s.name || 'Scheduled songs')}</div>
         <div class="sub">${esc(s.name || 'Schedule')} · skipped${f ? ' — the song stays for next time' : ''}</div></div>
       <button class="soon-btn" data-unskip title="Play it at ${esc(s.time)} after all">${icon('refresh')}<span>Undo</span></button>
@@ -7418,7 +7420,7 @@ function renderSoon() {
     }
     if (s.allSkipped) songsTxt = 'Every song skipped — nothing plays';
     return `<div class="row soon-row ${s.allSkipped ? 'all-off' : ''}" ${at} title="Open this schedule">
-      <span class="soon-time"><b>${esc(hmShow(s.time))}${s.until ? `–${esc(hmShow(s.until))}` : ''}</b><small>${esc(soonWhen(s.mins))}</small></span>
+      <span class="soon-time"><b>${span(s)}</b><small>${esc(soonWhen(s.mins))}</small></span>
       <div class="t"><div class="soon-what"><span class="soon-names">${esc(songsTxt || s.name || 'Scheduled songs')}</span>${preTag(s.pre, s.card)}${drop}</div>
         <div class="sub">${esc(s.name || 'Schedule')} · ${esc(what)} · ${esc(where)}${after ? ', ' + esc(after) : ''}</div></div>
       <button class="soon-btn" data-skip${f ? ' data-folder' : ''} title="Don’t play it this time, or today">${icon('next')}<span>Skip</span>${icon('chev')}</button>
@@ -7482,6 +7484,41 @@ $('#schedList').addEventListener('click', async (e) => {
 });
 
 // ---- one schedule ----
+// a time is a start (the default) or an end: “Ends at” — the main process adds up the songs' lengths and starts them
+// that much earlier. seLen: how long this schedule's songs play, asked again when they change
+let seKind = 'start', seLen = { sig: '' };
+const seRule = (it) => JSON.stringify([it.folder || '', it.perRun, it.order, it.limit, it.minutes]);
+// when songs of `secs` seconds start, to end at t ('HH:MM')
+function finishStart(t, secs) { const [h, m] = t.split(':').map(Number), d = new Date(); d.setHours(h, m, 0, 0); return clockFmt(d.getTime() - secs * 1000, true); }
+function seLengthAsk() {
+  const it = seItem; if (!it || !it.finish.length) return;
+  const fold = it.source === 'folder';
+  const sig = JSON.stringify([it.source, it.card || 'main', fold ? seRule(it) : it.songs.map(s => s.path)]);
+  if (sig === seLen.sig) return;
+  if (fold ? !it.folder || seRule(it) !== it.savedRule : !it.songs.length) { seLen = { sig, later: fold, secs: 0 }; return; }
+  seLen = { sig, busy: true };
+  api.sched.preview({ id: it.id, source: it.source, folder: it.folder || '', card: it.card || 'main', songs: it.songs.map(s => ({ path: s.path, name: s.name, ...(s.from ? { from: s.from } : {}) })) })
+    .catch(() => null).then((r) => {
+      if (seItem !== it || seLen.sig !== sig) return;       // (changed meanwhile: asked again)
+      seLen = { sig, secs: (r && r.secs) || 0, unknown: (r && r.unknown) || [], later: fold && !(r && r.secs) };
+      renderSeTimes();
+    });
+}
+// each time with its end (“until”, optional); a YouTube live needs one: a time without it is outlined in amber.
+// An end time shows when its songs start
+function renderSeTimes() {
+  const it = seItem; if (!it) return;
+  seLengthAsk();
+  const ends = it.ends || {}, hasLive = it.source !== 'folder' && it.songs.some(s => liveLinkOf(s.path));
+  const x = (t) => `<button data-t="${esc(t)}" title="Take this time out">${icon('x')}</button>`;
+  const chip = (t) => {
+    if (!it.finish.includes(t)) return `<span class="se-chip${hasLive && !ends[t] ? ' warn' : ''}" title="${ends[t] ? `From ${esc(t)} until ${esc(ends[t])}` : hasLive ? 'A YouTube live needs an end time: take this time out and add it again with “until”' : ''}">${esc(t)}${ends[t] ? ` – ${esc(ends[t])}` : ''}${x(t)}</span>`;
+    const bad = hasLive ? 'a YouTube live has no length' : seLen.unknown && seLen.unknown.length ? `the length of “${seLen.unknown[0]}” can’t be read` : '';
+    const start = bad || (seLen.busy ? 'reading the length…' : seLen.secs > 0 ? `starts ${finishStart(t, seLen.secs)}` : seLen.later ? 'the start is worked out when you save' : 'add songs to see the start');
+    return `<span class="se-chip${bad ? ' warn' : ''}" title="The songs finish at ${esc(t)}${!bad && seLen.secs > 0 ? ` — together they are ${mmss(seLen.secs)} long` : ''}">ends ${esc(t)} <small>· ${esc(start)}</small>${x(t)}</span>`;
+  };
+  $('#seTimes').innerHTML = it.times.length ? it.times.map(chip).join('') : '<span class="sub">No time yet — choose one below and press “Add this time”.</span>';
+}
 function editSchedule(it) {
   seItem = it ? JSON.parse(JSON.stringify(it)) : { name: '', songs: [], times: [], ends: {}, repeat: 'daily', date: '', days: [], card: 'main', after: 'resume', volume: 80, enabled: true };
   if (!seItem.ends) seItem.ends = {};
@@ -7490,6 +7527,9 @@ function editSchedule(it) {
   seItem.limit = seItem.limit === 'time' ? 'time' : 'count'; seItem.minutes = seItem.minutes || 5;
   seItem.savedFolder = it ? seItem.folder || '' : '';          // (its round is shown while the folder is the same)
   seItem.savedLimit = seItem.limit; seItem.savedMinutes = seItem.minutes;
+  seItem.finish = Array.isArray(seItem.finish) ? seItem.finish : [];
+  seItem.savedRule = it ? seRule(seItem) : '';
+  seKind = 'start'; seLen = { sig: '' };
   $('#seUntil').value = '';
   seItem.ui = seItem.repeat === 'date' && SCHED && seItem.date === SCHED.today ? 'today' : seItem.repeat;
   if (!seItem.date && SCHED) seItem.date = SCHED.today;
@@ -7544,11 +7584,13 @@ function renderEditor() {
       <button class="icon-btn small" data-act="rm" title="Take it out">${icon('x')}</button>
     </div>`; }).join('') : '<div class="empty small">No songs yet — search the library below, add files, a playlist, the playing song or a YouTube link.</div>';
   it.times.sort();
-  // each time with its end ("until", optional); a YouTube live needs one: a time without it is outlined in amber
-  const ends = it.ends || {};
-  const hasLive = it.songs.some(s => liveLinkOf(s.path));
-  $('#seTimes').innerHTML = it.times.length ? it.times.map(t => `<span class="se-chip${hasLive && !ends[t] ? ' warn' : ''}" title="${ends[t] ? `From ${esc(t)} until ${esc(ends[t])}` : hasLive ? 'A YouTube live needs an end time: take this time out and add it again with “until”' : ''}">${esc(t)}${ends[t] ? ` – ${esc(ends[t])}` : ''}<button data-t="${esc(t)}" title="Take this time out">${icon('x')}</button></span>`).join('')
-    : '<span class="sub">No time yet — choose one below and press “Add this time”.</span>';
+  renderSeTimes();
+  const byEnd = seKind === 'end';
+  $('#seTimeKind').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.k === seKind));
+  $('#seUntilBox').hidden = byEnd;
+  $('#seTimeNote').textContent = byEnd
+    ? '“Ends at”: the songs finish at this time. The player adds up their lengths and starts them that much earlier — a 5-minute song that ends at 07:00 starts at 06:55. If music is playing, it fades out just before the start.'
+    : '“Starts at”: the songs start at this time. “until” is optional: the scheduled songs stop at that time, then what you choose below. A YouTube live needs it (a live stream never ends by itself); until then it reconnects by itself if it drops.';
   $('#seRepeat').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.r === it.ui));
   $('#seDateRow').hidden = it.ui !== 'date';
   $('#seDays').hidden = it.ui !== 'days';
@@ -7734,11 +7776,15 @@ $('#seNewRound').onclick = async () => {
   const now = l && l.ok && l.items.find(x => x.id === it.id);
   if (now && seItem === it) { it.rotation = now.rotation; renderEditor(); }
 };
+$('#seTimeKind').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b || !seItem) return; seKind = b.dataset.k; renderEditor(); $('#seTime').focus(); });
 $('#seTimeAdd').onclick = () => {
-  const t = $('#seTime').value, u = $('#seUntil').value;
+  const byEnd = seKind === 'end', t = $('#seTime').value, u = byEnd ? '' : $('#seUntil').value;
   if (!/^\d{2}:\d{2}$/.test(t)) { toast('Choose a time'); return; }
   if (u && u === t) { toast('The end time is the same as the start'); return; }
+  if (byEnd && seItem.source !== 'folder' && seItem.songs.some(s => liveLinkOf(s.path))) { toast('A YouTube live has no length, so it can’t use “Ends at” — use “Starts at” with “until”'); return; }
   if (!seItem.times.includes(t)) seItem.times.push(t);
+  seItem.finish = seItem.finish.filter(x => x !== t);      // (the same time again: as it is chosen now)
+  if (byEnd) seItem.finish.push(t);
   seItem.ends = { ...(seItem.ends || {}) };
   if (u) seItem.ends[t] = u; else delete seItem.ends[t];
   $('#seUntil').value = '';
@@ -7748,6 +7794,7 @@ $('#seTimes').addEventListener('click', (e) => {
   const b = e.target.closest('[data-t]'); if (!b) return;
   seItem.times = seItem.times.filter(t => t !== b.dataset.t);
   if (seItem.ends) delete seItem.ends[b.dataset.t];      // (its end goes with it)
+  seItem.finish = seItem.finish.filter(t => t !== b.dataset.t);
   renderEditor();
 });
 $('#seRepeat').addEventListener('click', (e) => {
@@ -7777,7 +7824,8 @@ $('#seSave').onclick = async () => {
   const item = {
     id: it.id, name: $('#seName').value.trim(), songs: it.songs.map(s => ({ path: s.path, name: s.name, ...(s.from ? { from: s.from } : {}) })), times: it.times,
     source: it.source, folder: it.folder || '', perRun: it.perRun || 1, order: it.order, limit: it.limit, minutes: it.minutes || 5,
-    ends: Object.fromEntries(Object.entries(it.ends || {}).filter(([t]) => it.times.includes(t))),
+    ends: Object.fromEntries(Object.entries(it.ends || {}).filter(([t]) => it.times.includes(t) && !it.finish.includes(t))),
+    finish: it.finish.filter(t => it.times.includes(t)), ...(it.finish.length && seLen.secs > 0 ? { runSecs: seLen.secs } : {}),      // (runSecs: for the overlap warning)
     repeat: it.ui === 'today' ? 'date' : it.ui, date: it.ui === 'today' ? (SCHED ? SCHED.today : '') : $('#seDate').value,
     days: it.days, card: it.card || 'main', after: it.after || 'resume', volume: it.volume ?? 80, enabled: $('#seEnabled').checked,
     fadeBefore: isMainCard(it.card) && $('#sePreOn').checked ? sePreSecs() : 0,
@@ -7958,6 +8006,7 @@ function schedOverlaps(item, others = (SCHED && SCHED.items) || []) {
   const lenOf = (it, t) => {
     const e = it.ends && it.ends[t];
     if (e) { let d = mins(e) - mins(t); if (d <= 0) d += 1440; return { m: d, sure: true }; }
+    if ((it.finish || []).includes(t) && it.runSecs > 0) return { m: it.runSecs / 60, sure: true };
     if (it.source === 'folder' && it.folder) return it.limit === 'time' ? { m: it.minutes || 5, sure: true } : { m: (it.perRun || 1) * 4, sure: false };
     let secs = 0, sure = true;
     for (const s of it.songs || []) { const d = durations.get(s.path); if (d > 0) secs += d; else { secs += 240; sure = false; } }
@@ -7965,7 +8014,11 @@ function schedOverlaps(item, others = (SCHED && SCHED.items) || []) {
   };
   const days = (it) => it.repeat === 'daily' ? [0, 1, 2, 3, 4, 5, 6] : it.repeat === 'days' ? (it.days || []) : it.repeat === 'date' && /^\d{4}-\d\d-\d\d$/.test(it.date || '') ? [new Date(it.date + 'T12:00:00').getDay()] : [];
   const sameDay = (a, b) => a.repeat === 'date' && b.repeat === 'date' ? a.date === b.date : days(a).some(d => days(b).includes(d));
-  const span = (it, t) => { const l = lenOf(it, t); return { a: mins(t), b: mins(t) + l.m, txt: `${t}–${l.sure ? '' : 'about '}${hm(mins(t) + l.m)}` }; };
+  const span = (it, t) => {
+    const l = lenOf(it, t);
+    if ((it.finish || []).includes(t)) return { a: mins(t) - l.m, b: mins(t), txt: `${l.sure ? '' : 'about '}${hm(mins(t) - l.m)}–${t}` };      // (“ends at”)
+    return { a: mins(t), b: mins(t) + l.m, txt: `${t}–${l.sure ? '' : 'about '}${hm(mins(t) + l.m)}` };
+  };
   const out = [], title = (it) => it.name || (it.rotation && it.rotation.folderName) || (it.songs && it.songs[0] && it.songs[0].name) || 'a schedule';
   for (const o of others) {
     if (!o || o.id === item.id || o.enabled === false || o.done) continue;

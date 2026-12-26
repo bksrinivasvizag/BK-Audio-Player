@@ -807,7 +807,12 @@ function makeScheduler() {
     notify: (ev) => toPage(ev),
     folder: path.join(app.getPath('music'), 'BK Audio Player Scheduled'),
     exts: media.MEDIA_EXTS,
-    measure: async (f) => { const i = await media.mediaInfo(f); return (i && i.audio && i.duration) || 0; },     // (a folder schedule with a time)
+    measure: async (f) => { const i = await media.mediaInfo(f); return (i && i.audio && i.duration) || 0; },     // (a folder schedule with a time, “ends at”)
+    silence: (f) => silenceOf(f),                 // (“ends at”, while silence is skipped)
+    ytLength: async (url) => {
+      const m = /(?:[?&]v=|youtu\.be\/)([\w-]{11})/i.exec(url), r = m && await youtube.resolveVideo(m[1]), v = r && r.items && r.items[0];
+      return (v && !v.live && v.duration) || 0;
+    },
   });
   folderQueue = new fq.FolderQueue({
     cfg: { get: (k, d) => (config[k] === undefined ? d : config[k]), set: (o) => { if (restoring) return; Object.assign(config, o); saveConfigSoon(); } },
@@ -819,6 +824,7 @@ ipcMain.handle('sched:list', () => scheduler.list());
 ipcMain.handle('sched:soon', () => { scheduler.refreshSoon(); return scheduler.soon; });
 ipcMain.handle('sched:upcoming', (_e, hours) => scheduler.upcoming(Math.max(1, Math.min(24, +hours || 6)) * 3600000));
 ipcMain.handle('sched:save', (_e, item) => scheduler.upsert(item));
+ipcMain.handle('sched:preview', (_e, item) => scheduler.preview(item));      // (how long its songs play: “ends at”)
 ipcMain.handle('sched:delete', (_e, id) => scheduler.remove(String(id)));
 ipcMain.handle('sched:enable', (_e, id, on) => scheduler.setEnabled(String(id), !!on));
 ipcMain.handle('sched:on', (_e, on) => scheduler.setOn(!!on));
@@ -1124,7 +1130,7 @@ async function silenceLoad() {
   try { silenceMap = new Map(Object.entries(JSON.parse(await fsp.readFile(silenceFile, 'utf8')))); } catch { silenceMap = new Map(); }
   return silenceMap;
 }
-ipcMain.handle('silence:get', async (_e, p) => {
+async function silenceOf(p) {
   p = String(p || '');
   if (!p || /^[a-z][a-z0-9+.-]+:\/\//i.test(p) || !media.isAudio(p)) return null;
   const map = await silenceLoad();
@@ -1141,7 +1147,8 @@ ipcMain.handle('silence:get', async (_e, p) => {
   clearTimeout(silenceTimer);
   silenceTimer = setTimeout(() => writeFileSafe(silenceFile, JSON.stringify(Object.fromEntries(map))).catch(() => {}), 10000);
   return { a: r.a, b: r.b };
-});
+}
+ipcMain.handle('silence:get', (_e, p) => silenceOf(p));
 
 // watch library folders so new / removed songs show up without a manual rescan
 const watchers = new Map();

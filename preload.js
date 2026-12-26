@@ -76,6 +76,7 @@ contextBridge.exposeInMainWorld('api', {
     list: () => ipcRenderer.invoke('sched:list'),
     soon: () => ipcRenderer.invoke('sched:soon'),
     save: (item) => ipcRenderer.invoke('sched:save', item),
+    preview: (item) => ipcRenderer.invoke('sched:preview', item),      // how long its songs play → { secs, unknown }
     remove: (id) => ipcRenderer.invoke('sched:delete', id),
     enable: (id, on) => ipcRenderer.invoke('sched:enable', id, on),
     setOn: (on) => ipcRenderer.invoke('sched:on', on),

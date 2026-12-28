@@ -257,15 +257,20 @@ window.HELP_TOPICS = [
 <img src="help/add-to-playlist.webp" alt="Add to playlist">` },
 
 { id: 'play-at-time', group: 'Queue and playing', title: 'Play or end a song at a specific time; the clock',
-  summary: 'Right-click anything in the queue › Play at a specific time… — it plays at that time; until then the queue passes it over. Or End at a specific time… — a song finishes at that time. The clock at the top shows the time with seconds.',
-  words: 'play at time specific time silence gap before drag below stays order fill with songs set time end at ends finish by clock seconds digital sync internet time ntp wrong clock correct cancel time',
-  see: ['queue', 'timeline', 'schedule-play'],
+  summary: 'Right-click anything in the queue › Play at a specific time… — it plays at that time and stays in its place in the queue: the songs below it play after it. Or End at a specific time… — a song finishes at that time. The clock at the top shows the time with seconds.',
+  words: 'play at time specific time silence gap before drag below stays order place fill with songs music set time end at ends finish by clock seconds digital sync internet time ntp wrong clock correct cancel time',
+  see: ['queue', 'fill-silence', 'timeline', 'schedule-play'],
   body: `
 <p><b>Play at a specific time…</b> (right-click a song or a folder in the queue): choose the time (or “in 5 / 10 / 15 / 30 min”, “in 1 hour”). A time that has passed today means tomorrow.</p>
 <ul>
-<li>Until then the queue <b>passes it over</b>: it stands in the queue where its time falls, never above the song playing.</li>
-<li>It moves to its place in the queue: right after the song or folder that will be playing at that time, so the queue reads in time order. Its time shows in yellow.</li>
-<li><b>Want silence before it instead?</b> Drag the songs <b>below</b> it. They stay there: the queue plays up to it, then it is silent until its time, then it plays, and the songs below follow. A green row above it shows the silence and how long it is. <b>Fill with songs</b> in that row ends this: the songs below play until its time again. During the silence, <b>Play now</b>, Play or Next starts it at once. With Shuffle on there is no such silence.</li>
+<li>It <b>stays in its place</b> in the queue. The songs above it play until then; the songs below it play after it. Nothing in the queue is moved.</li>
+<li>When the songs above it are over before its time, it is <b>silent</b> until then. A green row above it shows the silence and how long it is. <b>Play now</b>, Play or Next starts it at once.</li>
+<li><b>Music in the silence</b> — right-click the green row › <span class="ui">Fill with music from…</span>: songs of a folder play until its time (see <i>Music in the silences</i>).</li>
+<li><b>Fill with songs</b> in that row: the songs below it play until its time, and then it cuts in. It then stands where its time falls. To undo it, drag a song below it.</li>
+<li>When it is the first in the queue and you press Play, the songs below it wait too: it is silent, or music plays, until its time. Press Play again to start it at once.</li>
+<li>With Shuffle on, the other songs play at random until its time. With Loop all, the queue starts again from the top without waiting for it, and it cuts in at its time.</li>
+<li>A song you add below it waits for it too; the message says so. <b>Play next</b> during the silence puts a song before it, and that song plays at once.</li>
+<li>If its time comes while songs above it have not played yet, it plays at its time, and they follow it.</li>
 <li>At its time the playing song fades out and it plays — also when nothing is playing then. Then the queue goes on after it. A schedule playing at that time goes first; it plays right after it.</li>
 <li>Its time shows beside it in the queue in yellow; <b>×</b> cancels it (it plays in its turn again). Starting it yourself (double-click) cancels the time too.</li>
 <li>The set time is kept when the player is closed and opened again; a time that passed while it was closed is dropped (you get a note).</li>
@@ -278,6 +283,27 @@ window.HELP_TOPICS = [
 <li>It is for one song at a time, not for a folder or a live stream. For several songs that end together, use the Scheduler with <i>Ends at</i>.</li>
 </ul>
 <p><b>The clock</b> at the top shows the time now with seconds (Settings › Show / hide › Top bar). The <b>sync button</b> beside it checks the computer's clock with internet time; if it is off, it offers to set Windows' clock right (Windows asks for permission). The schedules and set times follow the computer's clock.</p>
+`},
+{ id: 'fill-silence', group: 'Queue and playing', title: 'Music in the silences: a folder fills the time before a set time',
+  summary: 'Right-click a silence in the queue › Fill with music from… — songs of a folder play until the next song starts at its time.',
+  words: 'fill gap gaps silence silences default folder instrumental melody filler background music before set time wait after soft fade in fade out leave silent',
+  see: ['play-at-time', 'song-timing', 'unattended'],
+  body: `
+<p>When the queue has to wait for a song with a set time, it is silent until then. Songs of a folder can play in that silence — for example soft instrumental music.</p>
+<ul>
+<li><b>One silence</b>: right-click its green row in the queue › <span class="ui">Fill with music from “…”</span> (your default folder) or <span class="ui">Fill from another folder…</span>. <span class="ui">Leave it silent</span> takes the music out again.</li>
+<li><b>All of them</b>: right-click a song or an empty part of the queue › <span class="ui">Fill every silence in the queue</span>.</li>
+<li><b>By itself, always</b>: Settings › <b>Running unattended</b> › <span class="ui">Fill every silence before a set time with its music</span>. There you also choose the default folder, whether its songs play at random or by name, and how softly the music starts and ends.</li>
+<li>A <b>wait after a song</b> (right-click › Wait after this song…) stays silent unless you fill it: right-click its green row.</li>
+</ul>
+<p><b>How it plays</b></p>
+<ul>
+<li>A song that fits the time is chosen first. If none fits, any song plays. No song plays twice until all have played, except one that fits the time exactly.</li>
+<li>The music starts softly and has faded out when the silence is over, so the next song starts exactly at its time.</li>
+<li>Meanwhile <b>Next</b> plays another song of the folder, <b>Play / Pause</b> pauses the music, and <b>Stop</b> ends it (Play starts it again). The song with the set time still plays at its time. <b>Play now</b> in the green row starts it at once.</li>
+<li>A silence shorter than 15 seconds stays silent, and so does “Stop after each song”.</li>
+<li>If the folder can’t be reached (a NAS that is off), it is tried again every 20 seconds.</li>
+</ul>
 `},
 { id: 'play-log', group: 'Queue and playing', title: 'History — everything played (the Play log)',
   summary: 'Every song the player played — from the queue, folders and schedules — with its time, how long it played and how it ended.',
@@ -672,13 +698,14 @@ window.HELP_TOPICS = [
 <li>They go to <i>Documents › BK Audio Player backups</i>, or the folder you choose — another disk, a NAS or a cloud drive is safest. The last 14 are kept (you can change the number).</li>
 <li>When the folder can’t be reached (a NAS that is off) Settings › Backup says so, and it is tried again every 15 minutes.</li>
 </ul>
-<p><b>No silence when the queue ends</b> — Settings › <b>Running unattended</b> › <span class="ui">When the queue ends, play on from a default folder</span>:</p>
+<p><b>No silence when the queue ends</b> — Settings › <b>Running unattended</b> › <span class="ui">When the queue ends, play on from the default folder</span>:</p>
 <ul>
-<li>Choose a folder. When the last song of the queue is over, its songs play one after another, at random or by name. No song plays twice until all of them have played.</li>
+<li>Choose the default folder above it. When the last song of the queue is over, its songs play one after another, at random or by name. No song plays twice until all of them have played.</li>
 <li>Add a song to the queue at any time: it plays after the song that is on. When it is over, the default folder goes on.</li>
 <li>Stop, “stop after it” and the sleep timer still stop the music. Schedules play at their times and then the folder goes on.</li>
 <li>If the folder can’t be reached (a NAS that is off), it is tried again every 20 seconds, until you press Stop. A song put in the queue meanwhile plays first.</li>
 <li>It also plays when none of the queue’s songs can be played (their drive is off). Those songs stay in the queue.</li>
+<li>The same folder can fill the silences before songs with a set time: see <i>Music in the silences</i>. While you have not chosen, it does so whenever this setting is on.</li>
 </ul>
 <div class="tip">If the window ever stops working, the player opens it again by itself and carries on with the music. That needs no setting.</div>` },
 

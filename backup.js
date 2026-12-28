@@ -314,7 +314,7 @@ async function restore(file, current, ctx) {
     // this computer's own: window places, the chosen network for phone links, the YouTube tool's last check
     for (const k of KEEP_HERE) { if (current[k] === undefined) delete cfg[k]; else cfg[k] = current[k]; }
     if (cfg.remote && typeof cfg.remote === 'object') { cfg.remote = { ...cfg.remote }; if (current.remote && current.remote.net) cfg.remote.net = current.remote.net; else delete cfg.remote.net; }
-    cfg.wasPlaying = false; cfg.resumeAfterUpdate = false;
+    cfg.wasPlaying = false; cfg.wasGap = false; cfg.resumeAfterUpdate = false;
     // playlists kept inside the app
     const appLists = z.names.filter(n => /^playlists\/app\/[^/]+\.json$/i.test(n));
     if (appLists.length) await fsp.mkdir(ctx.playlistDir, { recursive: true });

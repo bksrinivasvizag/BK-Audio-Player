@@ -847,7 +847,7 @@ ipcMain.handle('sched:pickFolder', async () => {
 ipcMain.handle('folder:pick', async (_e, folder, o) => {
   folder = String(folder || '');
   if (!path.isAbsolute(folder)) return { ok: false, error: 'That folder was not found' };
-  const r = await folderQueue.pick(folder, o);
+  const r = await (o && +o.fit > 0 ? folderQueue.pickFit(folder, o, +o.fit) : folderQueue.pick(folder, o));      // (fit: one song for a silence of so many seconds)
   if (r.ok) r.tracks = await media.markVideos(r.paths.map(p => makeTrack(p, folder)));
   return r;
 });
@@ -1380,7 +1380,7 @@ function m3uEntries(items) {
     const p = typeof it === 'string' ? it : it.path;
     const title = (typeof it === 'object' && it.name) || (fq.isFolderLine(p) ? path.basename((fq.parse(p) || {}).folder || '') || 'Folder'
       : isYtLink(p) ? 'YouTube' : path.basename(p, path.extname(p)));
-    const tm = typeof it === 'object' && it && (it.cut || it.wait || it.stop || it.pf || it.pu || it.wu || it.wn) ? `#BKTIMING:cut=${Math.round(+it.cut || 0)},wait=${Math.round(+it.wait || 0)},stop=${it.stop ? 1 : 0},pf=${Math.round(+it.pf || 0)}${/^\d\d:\d\d$/.test(it.pu || '') ? `,pu=${it.pu.replace(':', '')}` : ''}${/^\d\d:\d\d$/.test(it.wu || '') ? `,wu=${it.wu.replace(':', '')}` : ''}${it.wn ? ',wn=1' : ''}\n` : '';
+    const tm = typeof it === 'object' && it && (it.cut || it.wait || it.stop || it.pf || it.pu || it.wu || it.wn) ? `#BKTIMING:cut=${Math.round(+it.cut || 0)},wait=${Math.round(+it.wait || 0)},stop=${it.stop ? 1 : 0},pf=${Math.round(+it.pf || 0)}${/^\d\d:\d\d$/.test(it.pu || '') ? `,pu=${it.pu.replace(':', '')}` : ''}${/^\d\d:\d\d$/.test(it.wu || '') ? `,wu=${it.wu.replace(':', '')}` : ''}${it.wn ? ',wn=1' : ''}${it.wf && typeof it.wf !== 'string' ? ',wf=1' : ''}\n${typeof it.wf === 'string' ? `#BKWAITFILL:${it.wf.replace(/[\r\n]+/g, ' ')}\n` : ''}` : '';
     return `#EXTINF:-1,${String(title).replace(/[\r\n]+/g, ' ')}\n${tm}${p}`;
   }).join('\n');
 }
@@ -1403,6 +1403,7 @@ function withTiming(t, tm) {
   let wu = tm.wu; if (typeof wu === 'number' && wu >= 0) wu = String(wu).padStart(4, '0').replace(/^(\d\d)(\d\d)$/, '$1:$2');
   if (/^([01]\d|2[0-3]):[0-5]\d$/.test(wu || '')) { t.waitUntil = wu; delete t.waitAfter; delete t.stopAfter; }
   else if (+tm.wn) { t.waitNext = true; delete t.waitAfter; delete t.stopAfter; }        // (a wait until the next song's set time)
+  if (tm.wf && (t.waitAfter || t.waitUntil || t.waitNext)) t.waitFill = typeof tm.wf === 'string' && !/^\d$/.test(tm.wf) ? tm.wf : '*';      // (music plays in it: a folder, or the default folder)
   return t;
 }
 // a playlist file's text: UTF-8 — or, a file another program saved in the Windows code page (names with accents
@@ -1419,6 +1420,7 @@ async function readM3U(file) {
   let title = '', count = 0, timing = null;
   for (let l of all) {
     if (l.startsWith('#BKTIMING:')) { timing = {}; for (const [k, v] of l.slice(10).split(',').map(x => x.split('='))) timing[k.trim()] = +v; continue; }   // (BK Audio Player: the song's own timing)
+    if (l.startsWith('#BKWAITFILL:')) { if (timing) timing.wf = l.slice(12); continue; }      // (… and the folder whose music plays in its wait)
     if (l.startsWith('#')) { const m = /^#EXTINF:[^,]*,(.*)$/.exec(l); if (m) title = m[1].trim(); continue; }
     count++;
     const tm = timing; timing = null;
@@ -1528,7 +1530,7 @@ async function addToPlaylist(name, items) {
       if (typeof it === 'object' && it.name && isYtLink(p)) d.names[p] = it.name;
       if (typeof it === 'object' && it && (it.cut || it.wait || it.stop || it.pf || it.pu || it.wu || it.wn)) {   // (its timing, as playlists:save keeps it)
         d.timing = d.timing || {};
-        d.timing[d.paths.length - 1] = { ...(it.cut ? { cut: it.cut } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.stop ? { stop: 1 } : {}), ...(it.pf ? { pf: it.pf } : {}), ...(it.pu ? { pu: it.pu } : {}), ...(it.wu ? { wu: it.wu } : {}), ...(it.wn ? { wn: 1 } : {}) };
+        d.timing[d.paths.length - 1] = { ...(it.cut ? { cut: it.cut } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.stop ? { stop: 1 } : {}), ...(it.pf ? { pf: it.pf } : {}), ...(it.pu ? { pu: it.pu } : {}), ...(it.wu ? { wu: it.wu } : {}), ...(it.wn ? { wn: 1 } : {}), ...(it.wf ? { wf: typeof it.wf === 'string' ? it.wf.slice(0, 1000) : 1 } : {}) };
       }
     }
     d.saved = Date.now();
@@ -1552,7 +1554,7 @@ ipcMain.handle('playlists:save', async (_e, name, paths) => {
     for (const it of paths) if (typeof it === 'object' && it && isYtLink(it.path) && it.name) names[it.path] = it.name;
     const list = paths.map(it => (typeof it === 'string' ? it : it.path));
     const timing = {};
-    paths.forEach((it, k) => { if (typeof it === 'object' && it && (it.cut || it.wait || it.stop || it.pf || it.pu || it.wu || it.wn)) timing[k] = { ...(it.cut ? { cut: it.cut } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.stop ? { stop: 1 } : {}), ...(it.pf ? { pf: it.pf } : {}), ...(it.pu ? { pu: it.pu } : {}), ...(it.wu ? { wu: it.wu } : {}), ...(it.wn ? { wn: 1 } : {}) }; });
+    paths.forEach((it, k) => { if (typeof it === 'object' && it && (it.cut || it.wait || it.stop || it.pf || it.pu || it.wu || it.wn)) timing[k] = { ...(it.cut ? { cut: it.cut } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.stop ? { stop: 1 } : {}), ...(it.pf ? { pf: it.pf } : {}), ...(it.pu ? { pu: it.pu } : {}), ...(it.wu ? { wu: it.wu } : {}), ...(it.wn ? { wn: 1 } : {}), ...(it.wf ? { wf: typeof it.wf === 'string' ? it.wf.slice(0, 1000) : 1 } : {}) }; });
     await writeFileSafe(path.join(playlistDir, safeName(name) + '.json'), JSON.stringify({ name, saved: Date.now(), paths: list, names, ...(Object.keys(timing).length ? { timing } : {}) }, null, 2));
   }
   syncShellPlaylists();

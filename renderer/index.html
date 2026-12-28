@@ -501,12 +501,13 @@
         <label class="set-row check" id="awakeScreenRow" hidden><input type="checkbox" id="awakeScreen"> Keep the screen on too</label>
         <div class="set-note" id="awakeNote" hidden></div>
         <div class="set-note" data-info="label:has(#awakeMode)">A sleeping computer plays nothing — no schedule, no queue. Choose hours that cover your schedules and begin while the computer is still awake: the player can keep it from going to sleep, but can’t wake it up.</div>
-        <label class="set-row check"><input type="checkbox" id="fillOn"> When the queue ends, play on from a default folder (no silence)</label>
-        <div id="fillBox" hidden>
-          <div class="pl-folder"><i data-icon="folder"></i><div class="t"><div>Default folder</div><div class="sub" id="fillFolder"></div></div><button id="fillChoose">Choose…</button></div>
-          <label class="set-row">Its songs play <select id="fillOrder"><option value="random">At random</option><option value="name">By name (1, 2, 3…)</option></select></label>
-        </div>
-        <div class="set-note" data-info='label:has(#fillOn)'>When the last song of the queue is over, songs of this folder (and its subfolders) play one after another. No song plays twice until all of them have played. Add a song to the queue at any time: it plays after the song that is on. Stop, “Stop the music at a time”, the sleep timer and “Stop after each song” still stop the music. With Loop all the queue never ends, so this folder is not needed.</div>
+        <div class="pl-folder" id="fillBox"><i data-icon="folder"></i><div class="t"><div>Default folder</div><div class="sub" id="fillFolder"></div></div><button id="fillChoose">Choose…</button></div>
+        <label class="set-row">Its songs play <select id="fillOrder"><option value="random">At random</option><option value="name">By name (1, 2, 3…)</option></select></label>
+        <label class="set-row check"><input type="checkbox" id="fillOn"> When the queue ends, play on from the default folder (no silence)</label>
+        <div class="set-note" data-info='label:has(#fillOn)'>When the last song of the queue is over, songs of this folder (and its subfolders) play one after another. No song plays twice until all of them have played. Add a song to the queue at any time: it plays after the song that is on (below a song with a set time: after that one). Stop, “Stop the music at a time”, the sleep timer and “Stop after each song” still stop the music. With Loop all the queue never ends, so this folder is not needed.</div>
+        <label class="set-row check"><input type="checkbox" id="fillGaps"> Fill every silence before a set time with its music</label>
+        <div class="set-note" data-info='label:has(#fillGaps)'>When the queue has to wait for a song with a set time, songs of this folder play until then. A song that fits the time is chosen first; if none fits, any song plays and fades out just before the set time, so the next song starts on time. For one silence only: right-click it in the queue. Music can also be chosen there for a “Wait after this song”. A silence shorter than 15 seconds stays silent.</div>
+        <label class="set-row">This music starts and ends softly, over <select id="fillSoft"><option value="2">2 s</option><option value="3">3 s</option><option value="5">5 s</option><option value="8">8 s</option><option value="10">10 s</option><option value="15">15 s</option></select></label>
         <div class="set-note" data-info='sec:Running unattended'>If the window ever stops working, the player opens it again by itself and carries on with the music — that needs no setting.</div>
 
         <h4>Remote control (Stream Deck / phone)</h4>
@@ -1016,6 +1017,7 @@
 <script src="app.js"></script>
 <script src="meters.js"></script>
 <script src="crossfade.js"></script>
+<script src="gapfill.js"></script>
 <script src="recorders.js"></script>
 <script src="calendar.js"></script>
 <script src="printlog.js"></script>

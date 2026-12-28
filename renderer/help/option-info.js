@@ -52,6 +52,7 @@ window.OPTION_INFO = [
   ['label:has(#awakeScreen)', 'settings#Running unattended', ['Keep the screen on']],
   ['.pl-folder:has(#fillFolder) .t > div', 'settings#Running unattended', ['Default folder']],
   ['label:has(#fillOrder)', 'settings#Running unattended', ['Its songs play']],
+  ['label:has(#fillSoft)', 'settings#Running unattended', ['This music starts']],
   ['label:has(#remoteOn)', 'settings#Remote control', ['Turn on remote control']],
   ['label:has(#remoteLan)', 'settings#Remote control', ['Allow phones and tablets']],
   ['#remoteKeyView', 'settings#Remote control', ['Type my own key', 'New random key']],

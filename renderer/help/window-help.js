@@ -123,8 +123,10 @@ A change made while recording counts from the next recording.
 **Keep the computer awake** — No (default), Always, or Between two times of the day.
 **From** — the start and end time, 05:00 to 22:00 at first. A later start runs over midnight. The same two times mean all day.
 **Keep the screen on too** — off at first.
-**When the queue ends, play on from a default folder** — off at first. Its songs play one after another, so there is no silence.
-**Default folder** — the folder those songs come from, with its subfolders.
+**When the queue ends, play on from the default folder** — off at first. Its songs play one after another, so there is no silence.
+**Default folder** — the folder those songs come from, with its subfolders. It also fills silences in the queue.
+**Fill every silence before a set time** — off at first; until you choose, it follows the setting above it. Songs of the default folder play until a song with a set time starts. One that fits the time is chosen first. For one silence only: right-click its green row in the queue.
+**This music starts and ends softly** — how long it takes to come in and to fade out, 5 seconds at first. It has faded out when the next song starts. Only for the music in silences.
 **Its songs play** — at random (default) or by name. No song plays twice until all of them have played.
 This works only while the player is open. It can’t wake a sleeping computer.
 
@@ -327,8 +329,8 @@ Set, change or cancel the time.
 **Cancel the set time** — it plays in its turn again. Shown only when a time is set.
 **Cancel** — closes without changes.
 **Save** — keeps the time (Enter does the same).
-Until then the queue passes it over. It moves to where the queue will be at that time.
-To have silence before it, drag the songs below it in the queue: they play after it, and nothing plays until its time. **Fill with songs**, in the green row above it, ends that.
+It stays in its place in the queue: the songs above it play until then, the songs below it play after it.
+If the songs above it are over before its time, it is silent until then: a green row above it shows that. Right-click that row to fill the silence with music from a folder. **Fill with songs** in it: the songs below play until its time.
 At its time the playing song fades out and this plays, even if nothing is playing. Then the queue goes on after it. A schedule playing then goes first.
 The song playing now gets no time. Starting an entry yourself cancels its time.
 A time is kept when you close the player, if it is still to come. It is not saved in playlists.

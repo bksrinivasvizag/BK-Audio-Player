@@ -8,7 +8,7 @@
 // muted, they stand still.
 var lvl = { split: null, an: [], buf: null, timer: null, now: [0, 0], hold: [0, 0], holdAt: [0, 0], els: null };
 const LVL_MS = 66, LVL_LOW = -48;                 // fifteen times a second; the left end is −48 dB
-const lvlAwake = () => isShown('lvl') && !audio.paused && !document.hidden && !$('#app').classList.contains('win-hidden');
+const lvlAwake = () => isShown('lvl') && (!audio.paused || gfPlaying()) && !document.hidden && !$('#app').classList.contains('win-hidden');
 // (called when the sound's path is laid: app.js, routeAudio)
 function lvlTap() {
   if (!lvl.split || !actx) return;
@@ -54,7 +54,7 @@ document.addEventListener('visibilitychange', () => { lvlSync(); waveSync(); });
 var wave = { path: '', want: '', data: null };
 const waveOk = (t) => !!t && !t.missing && !isYt(t) && !isLive(t) && !isFolderEntry(t) && !isVideo(t);      // (a video: its whole file would have to be read)
 async function waveSync() {
-  const t = S.queue[S.current], p = isShown('wave') && waveOk(t) ? t.path : '';
+  const t = nowSong(), p = isShown('wave') && waveOk(t) ? t.path : '';
   if (p === wave.want) return;
   if (p && (document.hidden || $('#app').classList.contains('win-hidden'))) return;      // (nobody sees it: when the window is shown)
   wave.want = p; wave.data = null; wave.path = ''; waveDraw();

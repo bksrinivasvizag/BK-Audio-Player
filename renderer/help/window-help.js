@@ -326,7 +326,7 @@ Set, change or cancel the time.
 **Play it at** — the time. 10 minutes from now at first. A time already past today means tomorrow. An empty time gives a message.
 **End it at** — from End at a specific time…, for one song. The song finishes at this time. The player counts back its length: a 5-minute song that ends at 06:00 starts at 05:55. If it is too late for that today, it is tomorrow.
 **in 5 min, in 10 min, in 15 min, in 30 min, in 1 hour** — fill in the time for you. For an end time, those shorter than the song are grey.
-**Cancel the set time** — it plays in its turn again. Shown only when a time is set.
+**Cancel the set time** — it plays in its turn again (if it stands above the playing song, drag it down or choose Play next). Shown only when a time is set.
 **Cancel** — closes without changes.
 **Save** — keeps the time (Enter does the same).
 It stays in its place in the queue: the songs above it play until then, the songs below it play after it.

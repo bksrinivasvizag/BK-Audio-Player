@@ -182,14 +182,22 @@ function gfTrail() {
 // will music fill the time from now until its set time?
 const gfFills = (e) => !!e && !S.stopEach && !e.missing && e.playAt - Date.now() > GF_MIN * 1000 && !!gfBefore(e);
 function gfTrailGo(e) {
+  const since = endFirst();
   fillStop(); queueEnded = false;
   if (S.shuffle) shuffleDone = new Set(S.queue);      // (at random: the songs before it have had their turn)
   // (“Clear at end”: the list that has ended goes; what still waits for its set time, or was not found, stays)
   if (S.clearEnd) { S.queue = S.queue.filter(t => (t.playAt && !t.ff) || t.missing); S.current = -1; S.selected = -1; S.shuffleHistory = []; qSel.clear(); }
-  // (songs that have played stand below it — its time was set when they were on: its turn is after them)
-  const cur = S.queue[S.current], sel = S.queue[S.selected]; let last = S.queue.length - 1;
-  while (last >= 0 && !atBehind(S.queue[last])) last--;
-  if (!S.shuffle && S.queue.indexOf(e) < last) { S.queue.splice(last, 0, S.queue.splice(S.queue.indexOf(e), 1)[0]); S.current = cur ? S.queue.indexOf(cur) : -1; S.selected = sel ? S.queue.indexOf(sel) : -1; }
+  // (it goes where it would play without the music: right after the song that has ended — what is still in the queue
+  // follows it. When that song is not known, the songs above have had their turn: it is the last)
+  const cur = S.queue[S.current], sel = S.queue[S.selected], from = cur || (S.queue.includes(stood) ? stood : null);
+  if (!S.shuffle && from !== e) {
+    // (others set for the same moment go with it, in the order they stand)
+    const go = S.queue.filter(t => t === e || (t !== from && t.playAt && !t.ff && !t.missing && Math.abs(t.playAt - e.playAt) <= 1000));
+    S.queue = S.queue.filter(t => !go.includes(t));
+    let at = from ? S.queue.indexOf(from) + 1 : S.removePlayed ? 0 : S.queue.includes(since) ? S.queue.indexOf(since) : S.queue.length;
+    if (from && from.ff) while (at < S.queue.length && S.queue[at].ff && S.queue[at].ff.g === from.ff.g) at++;
+    S.queue.splice(at, 0, ...go); S.current = cur ? S.queue.indexOf(cur) : -1; S.selected = sel ? S.queue.indexOf(sel) : -1;
+  }
   gfWaits = e; atWaitFor(e);
 }
 // (nothing plays now, and nothing is to come but that one) → does it?
@@ -223,6 +231,7 @@ function gfPass(t) {
   const i = S.queue.indexOf(t); if (i < 0) return;
   t.atPass = true;
   if (gapWall === t && gapUntil > Date.now()) { clearGap(); atGoOn(i); }
+  else if (i === S.current && audio.paused && !schedRun && !(gapUntil > Date.now())) { const j = nextIndex(true, true); if (j > i) playIndex(j, { autoplay: false }); }      // (paused on it: Play starts the songs below it)
   renderQueue(); save(); tlTick(true);
   toast(`The songs below it play until ${atLabel(t.playAt)}, then “${t.name}” cuts in`);
 }

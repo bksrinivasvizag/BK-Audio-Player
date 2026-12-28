@@ -272,7 +272,7 @@ window.HELP_TOPICS = [
 <li>A song you add below it waits for it too; the message says so. <b>Play next</b> during the silence puts a song before it, and that song plays at once.</li>
 <li>If its time comes while songs above it have not played yet, it plays at its time, and they follow it.</li>
 <li>At its time the playing song fades out and it plays — also when nothing is playing then. Then the queue goes on after it. A schedule playing at that time goes first; it plays right after it.</li>
-<li>Its time shows beside it in the queue in yellow; <b>×</b> cancels it (it plays in its turn again). Starting it yourself (double-click) cancels the time too.</li>
+<li>Its time shows beside it in the queue in yellow; <b>×</b> cancels it (it plays in its turn again; if it stands above the playing song, drag it down or choose <b>Play next</b>). Starting it yourself (double-click) cancels the time too.</li>
 <li>The set time is kept when the player is closed and opened again; a time that passed while it was closed is dropped (you get a note).</li>
 </ul>
 <p><b>End at a specific time…</b> (right-click a song in the queue): choose when the song must <b>finish</b>. The player counts back its length and starts it that much earlier — a 5-minute song that ends at 06:00 starts at 05:55. The window shows the start before you save; in the queue the song shows <i>ends 06:00</i> in yellow.</p>

@@ -495,7 +495,10 @@ Songs on a NAS or USB drive are copied to this computer when you save.
 **Ends at** — the songs finish at this time. The player adds up their lengths and starts them earlier. A 5-minute song that ends at 07:00 starts at 06:55. The time in the list shows the start. Not for a YouTube live.
 **until** — optional, with Starts at: when the songs stop. A YouTube live needs it. A time before the start means the next day. The same time is refused.
 **Add this time** — adds the time. A time still in the box is not saved without it.
-**Every day, Today only, A date, Selected days** — when it plays.
+**Every day, Today only, Selected days** — when it plays.
+**Dates** — one date or several. Click the days in the small calendar; click a day again to take it out. The arrows show other months.
+**From – to** — a first day and a last day, and the days of the week that count between them.
+**Each day has its own time** — a line for each day: Monday 11:00, Thursday 10:30. The + adds a time on that day, the ✕ takes one out. Without the tick all days have the same times.
 **Sound card** — the player’s card stops the music for the schedule. Another card plays beside the music.
 **Volume** — only for another card. 0 to 100, default 80.
 **When its time comes** — start at the time (default): the playing song fades out. Or wait until the playing song ends, however long it is, or for 5 to 60 minutes at most. Player’s card only, and not with Ends at.
@@ -517,16 +520,21 @@ Set the name, the times and the days, then press Save.
 **Automatic, with date and time** — the usual file name (default).
 **My own name, with date and time** — your name starts the file name.
 **Starts with** — that name, up to 60 letters. Signs that a file name can’t have become spaces. Empty is refused.
+**Saves in** — the folder the file goes to. **Open** shows it. It is chosen in Settings › Recording.
 **Start** — the time it begins, 07:00 at first. The three numbers are hours, minutes and seconds (HH, MM, SS above the box); the seconds are 00 until you type others.
 **Stop after** — 1 to 1440 minutes, 60 at first. A wrong number gives a message.
 **Stop at** — a time of day. A time before the start means the next day. The same time is refused.
 **I stop it myself** — it records until you press Stop and save.
 **Add this time** — adds it. The same start time replaces the old one.
-**Every day, Today only, A date, Selected days** — the days.
+**Every day, Today only, Selected days** — the days it records.
+**Dates** — one date or several. Click the days in the small calendar; click a day again to take it out. The arrows show other months.
+**From – to** — a first day and a last day, and the days of the week that count between them.
+**Each day has its own time** — a line for each day: Monday 11:00, Thursday 10:30. The + adds a time on that day, the ✕ takes one out. Without the tick all days have the same times.
 **This recording schedule is on** — on at first.
 **Cancel** — throws your changes away.
 **Save** — keeps it. If no time was added yet, the one in the boxes is used. A missing date or day gives a message.
 It uses the input, format and folder in Settings › Recording. If a recording is already running, it goes on and gets a marker.
+If the sound goes away for a moment, the recording waits and goes on in the same file. If it stays away, what was recorded is saved, and it is tried again until the end of its time.
 ` },
 
 mini: { title: 'Mini player', text: `
@@ -568,14 +576,15 @@ Start and stop each one by hand, or let it record by itself at set times. The mu
 
 # The options
 **Record / Stop** — starts this recorder, or stops it and saves the file. Stop asks first.
-**The folder** — opens the folder of its recordings.
+**Saves in** — the folder of its recordings. The small folder button opens it.
 **The gear** — its settings: sound card, format, folder, times.
 **The bar** — how loud the sound is, while it records.
 **More recorders** — opens Settings › Recording, where Recorder 2 and Recorder 3 are turned on.
 **REC in the top bar** — a red number is recording. An orange number needs you: no sound comes in, or it could not start. In a very narrow window it shows only while one records.
 
 # Good to know
-When a sound card or a drive goes away, what was recorded is saved. A recording that belongs to a set time is tried again until its end.
+When the sound goes away (a cable, a USB sound card), the recording waits for it, up to a minute, and goes on in the same file. The gap is silence, so the length stays right. It never changes to another microphone by itself.
+If the sound stays away longer, or the drive is full or gone, what was recorded is saved. A recording that belongs to a set time is tried again until its end.
 If the player is closed during a set time and opened again, the rest of that time is recorded.
 With less than 500 MB free on the drive, the recording is stopped and saved.
 What the recorders did is in the Scheduler’s History too.
@@ -592,9 +601,12 @@ The settings of this recorder only. The other two, and the main Recorder, keep t
 **Format and Quality** — MP3 is small. WAV and FLAC lose nothing and are larger.
 **Mono** — one channel: enough for a talk.
 **New file** — cuts a long recording into parts, by the clock. Nothing is lost between two parts.
-**Saved in** — the folder of this recorder.
+**Saved in** — the folder of this recorder. **Open** shows it, **Choose…** changes it.
 **Record by itself at these times** — each row is one recording, from – to (hours, minutes, seconds). With “to” left empty it records until you press Stop.
-**Every day / Chosen days / One date** — the days the times count for.
+**Every day, Selected days** — the days the times count for.
+**Dates** — one date or several. Click the days in the small calendar; click a day again to take it out. The arrows show other months.
+**From – to** — a first day and a last day, and the days of the week that count between them.
+**Each day has its own time** — a line for each day: Monday 11:00, Thursday 10:30. The + adds a time on that day, the ✕ takes one out. Without the tick all days have the same times.
 **Warn when no sound comes in** — it goes on recording, but tells you.
 
 # Good to know
@@ -629,7 +641,9 @@ In the meters, red means too loud: turn the volume down.
 **A new file every hour** — Settings › Recording › New file.
 **No sound** — it can warn you: Settings › Recording › Warn when no sound comes in.
 **Full drive** — with less than 500 MB free, the recording is stopped and saved.
-Closing this window does not stop a recording. Closing the whole app asks first. If the input is unplugged, what was recorded is saved.
+Closing this window does not stop a recording. Closing the whole app asks first.
+When the sound goes away (a cable, a USB sound card), the recording waits for it, up to a minute, and goes on in the same file. The gap is silence, so the length stays right. It never changes to another microphone by itself.
+If the sound stays away longer, what was recorded is saved.
 ` },
 
 };

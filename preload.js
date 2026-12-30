@@ -51,7 +51,7 @@ contextBridge.exposeInMainWorld('api', {
     onData: (fn) => ipcRenderer.on('card:data', (_e, id, buf) => fn(id, buf)), onEnded: (fn) => ipcRenderer.on('card:ended', (_e, id, why) => fn(id, why)) },
   // Recorders 1, 2 and 3 (n: 0 to 2)
   rack: { info: () => ipcRenderer.invoke('rack:info'), start: (n, o) => ipcRenderer.invoke('rack:start', n, o), data: (n, buf) => ipcRenderer.send('rack:data', n, buf),
-    next: (n, name) => ipcRenderer.invoke('rack:next', n, name), stop: (n) => ipcRenderer.invoke('rack:stop', n), choose: (from) => ipcRenderer.invoke('rack:choose', from), open: (n) => ipcRenderer.invoke('rack:open', n),
+    next: (n, name) => ipcRenderer.invoke('rack:next', n, name), stop: (n) => ipcRenderer.invoke('rack:stop', n), choose: (from) => ipcRenderer.invoke('rack:choose', from), open: (n, dir) => ipcRenderer.invoke('rack:open', n, dir),
     onEnded: (fn) => ipcRenderer.on('rack:ended', (_e, n, info) => fn(n, info)) },
   playlists: {
     list: () => ipcRenderer.invoke('playlists:list'),

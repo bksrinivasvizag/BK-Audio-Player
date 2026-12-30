@@ -24,11 +24,10 @@ function calEvents(from, to) {
     const kind = isMainCard(it.card || 'main') ? 'sched' : 'side', skipped = new Set(it.skipped || []);
     for (const day of days) {
       const date = ymdOf(day);
-      if (!(it.repeat === 'daily' || (it.repeat === 'date' ? it.date === date : (it.days || []).includes(day.getDay())))) continue;
-      for (const t of it.times || []) {
-        const L = schedTimeLen(it, t), fin = (it.finish || []).includes(t), at = calAt(day, t);
+      for (const e of Days.on(it, day)) {
+        const { t, until, finish: fin } = e, L = schedTimeLen(it, e), at = calAt(day, t);
         const start = fin ? at - L.m * 60000 : at;
-        out.push({ kind, id: it.id, name: calSchedName(it), start, end: start + L.m * 60000, sure: L.sure, t, till: fin ? t : (it.ends || {})[t] || '', date, fin, skipped: skipped.has(`${date} ${t}`), off: it.enabled === false || !SCHED.on, it });
+        out.push({ kind, id: it.id, name: calSchedName(it), start, end: start + L.m * 60000, sure: L.sure, t, till: fin ? t : until || '', date, fin: !!fin, skipped: skipped.has(`${date} ${t}`), off: it.enabled === false || !SCHED.on, it });
       }
     }
   }
@@ -36,7 +35,7 @@ function calEvents(from, to) {
   for (const u of rack) if (u.cfg.use) recs.push({ it: rackItem(u), id: `rack${u.n}`, rack: u.n, name: rackName(u) });
   for (const r of recs) {
     if (!want(r.id, 'recs') || (!r.it.enabled && cal.show !== r.id)) continue;
-    for (const day of days) if (recSchedDay(r.it, day)) for (const e of r.it.times) {
+    for (const day of days) for (const e of Days.on(r.it, day)) {
       const o = recSchedOcc(r.it, e, day);
       out.push({ kind: 'rec', id: r.id, rack: r.rack, name: r.name, start: o.start, end: o.end || o.start + 3600000, sure: !!o.end, t: e.t, till: e.stop === 'time' ? e.until : '', date: ymdOf(day), off: r.off || !r.it.enabled, it: r.it });
     }
@@ -62,7 +61,7 @@ function calRender() {
   // which are shown
   const opt = (v, w) => `<option value="${esc(v)}">${esc(w)}</option>`;
   const names = items.map(it => [it.id, calSchedName(it) + (it.enabled === false ? ' (off)' : '')]);
-  const recs = [...recScheds.map(it => [it.id, (it.name || 'Scheduled recording') + (it.enabled ? '' : ' (off)')]), ...rack.filter(u => u.cfg.use && u.cfg.times.length).map(u => [`rack${u.n}`, rackName(u)])];
+  const recs = [...recScheds.map(it => [it.id, (it.name || 'Scheduled recording') + (it.enabled ? '' : ' (off)')]), ...rack.filter(u => u.cfg.use && Days.all(u.cfg).length).map(u => [`rack${u.n}`, rackName(u)])];
   $('#calShow').innerHTML = opt('all', 'Everything') + opt('songs', 'Songs only') + opt('recs', 'Recordings only')
     + (names.length ? `<optgroup label="Only this schedule">${names.map(x => opt(...x)).join('')}</optgroup>` : '') + (recs.length ? `<optgroup label="Only this recording">${recs.map(x => opt(...x)).join('')}</optgroup>` : '');
   $('#calShow').value = cal.show;
@@ -146,10 +145,10 @@ function calNew(date, t, rec) {
   closeModals(); openModal('#schedModal');
   if (rec) {
     editRecSched(null);
-    if (date) { rsItem.ui = date === today ? 'today' : 'date'; rsItem.date = date; $('#rsDate').value = date; if (t) rsItem.times = [{ t, stop: 'minutes', minutes: 60, until: '' }]; renderRecSchedEditor(); }
+    if (date) { rsPick.day(date); if (t) rsItem.times = [{ t, stop: 'minutes', minutes: 60, until: '' }]; renderRecSchedEditor(); }
   } else {
     editSchedule(null);
-    if (date) { seItem.ui = date === today ? 'today' : 'date'; seItem.date = date; $('#seDate').value = date; if (t) { seItem.times = [t]; $('#seTime').value = t; } renderEditor(); }
+    if (date) { sePick.day(date); if (t) { seItem.times = [t]; $('#seTime').value = t; } renderEditor(); }
   }
   calBack = true;
 }

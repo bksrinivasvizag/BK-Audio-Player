@@ -430,7 +430,7 @@ window.HELP_TOPICS = [
 
 // ---------------------------------------------------------------- Scheduler
 { id: 'scheduler', group: 'Scheduler', title: 'Scheduler: play songs at set times',
-  summary: 'Songs that play by themselves at a time — every day, today, on a date or on chosen days.',
+  summary: 'Songs that play by themselves at a time — every day, today, on dates you choose, from a day to a day, or on chosen days.',
   words: 'calendar week month overview scheduler schedule schedules timer alarm time clock automatic announcement bell traffic control daily weekly date routine programme program',
   see: ['schedule-make', 'schedule-play'],
   body: `
@@ -448,21 +448,24 @@ window.HELP_TOPICS = [
 
 { id: 'schedule-make', group: 'Scheduler', title: 'Make a schedule, step by step',
   summary: 'Name, songs, times, days, sound card and what happens afterwards.',
-  words: 'wait until song ends finish first cut in new schedule add create edit make times time days date songs every day today only selected days sound card after save until end time ends at finish by youtube live channel',
+  words: 'wait until song ends finish first cut in new schedule add create edit make times time days date songs every day today only dates several dates calendar from to period range selected days each day own time different time sound card after save until end time ends at finish by youtube live channel',
   see: ['scheduler', 'schedule-play'],
   body: `
-<img src="help/schedule-edit.webp" alt="Editing a schedule">
+<img src="help/schedule-edit.webp" alt="Editing a schedule: on four days, each with its own time">
 <ol>
 <li><b>Name</b> — for example “Traffic control”.</li>
 <li><b>Songs</b> — they play one after another. Add them by searching the library, choosing a saved playlist, <span class="ui">Add the playing song</span>, <span class="ui">Add files…</span>, <span class="ui">Add a YouTube live channel…</span> (your channels from Settings › YouTube), or a YouTube link (streamed) — a video, or a <b>channel’s live page</b> (<i>youtube.com/@name/live</i>, <i>…/channel/…/live</i>): it plays what the channel streams live at that time, and it need not be live when you add it. The arrows change the order; × takes a song out.</li>
 <li><b>Songs from a folder, in turn</b> — instead of choosing songs, click <span class="ui">Choose folder…</span>. Each time, a number of its songs play (<i>songs</i>, 1 to 20) — or <i>minutes</i> (1 to 600): as many whole songs as fit in that time, none cut off (by name it stops before a song that would go over, so 8 minutes is often 6 or 7; songs longer than the time are left out) — <i>At random</i> or <i>By name</i> (1, 2, 3…). No song plays again until every song in the folder (and its subfolders) has played — with 10 songs and 1 a day, a song comes back after 10 days. Songs you add to the folder join in. A time that is skipped, or missed because the computer was off, uses up no song; <b>▶</b> (try it) plays the next song without counting it. The editor shows the round (<i>23 of 100 played · next: …</i>); <span class="ui">Start the round again</span> lets every song play again.</li>
 <li><b>Times</b> — choose a time (hours, minutes and seconds; the seconds are 00 until you type others) and click <span class="ui">Add this time</span>. Add as many times a day as you like. <span class="ui">until</span> (optional) is when the scheduled songs stop — the time shows as <i>06:00 – 07:30</i>. An end at or before the start is the next day (23:00 – 01:00). A YouTube live needs an end for every time (a live stream never ends by itself); a time without one is outlined in amber.<br><b>Starts at / Ends at</b> — <i>Starts at</i> is the usual choice. With <i>Ends at</i> you choose when the songs must <b>finish</b>: the player adds up their lengths and starts them that much earlier (a 5-minute song that ends at 07:00 starts at 06:55). The time shows as <i>ends 07:00 · starts 06:55:00</i>. If music is playing, its fade-out ends just as the songs start. The playing speed and “Skip silence” are counted in. It can’t be used with a YouTube live, which has no length.</li>
-<li><b>Play on</b> — <i>Every day</i>, <i>Today only</i>, <i>A date</i>, or <i>Selected days</i> (then click the days).</li>
+<li><b>Play on</b> — <i>Every day</i>; <i>Today only</i>; <i>Dates</i>: one or several, clicked in a small calendar; <i>From – to</i>: a first and a last day, and the days of the week that count between them; or <i>Selected days</i> of the week.</li>
+<li><b>Each day has its own time</b> — tick it when the times differ: Monday 11:00, Thursday 10:30. Every day has a line, one below the other, with its time and its “until”. <span class="ui">+</span> adds another time on that day, <span class="ui">✕</span> takes one out. Take the tick off, and all days have the same times again.</li>
 <li><b>Sound card</b> — the player’s own card (the music fades out for it), or another card (it plays alongside the music, with its own volume).</li>
 <li><b>When its time comes</b> — usually the playing song fades out at the time. Choose to <i>wait</i> instead and the playing song ends first, then the scheduled songs start: however long that takes, or for 5, 10, 15, 30 or 60 minutes at most (then it cuts in). <b>Next</b> starts them at once. Only on the player’s card, and not with <i>Ends at</i>.</li>
 <li><b>After the scheduled songs</b> — go back to the interrupted song (from where it was), the next song in the queue, or stop.</li>
 <li>Click <span class="ui">Save</span>. The message tells you when it plays next.</li>
 </ol>
+<img src="help/schedule-dates.webp" alt="Dates, chosen in the small calendar">
+<span class="cap">Dates: click the days. The line below counts them.</span>
 <div class="tip">Each song shows where it plays from. Songs on a network drive (NAS) or a USB drive are copied to this computer when you save, so they play even when the NAS is off or the pendrive is out.</div>` },
 
 { id: 'schedule-play', group: 'Scheduler', title: 'What happens at a scheduled time',
@@ -793,7 +796,7 @@ window.HELP_TOPICS = [
 <li>While it records, the top bar shows a red time. The Recorder’s window can be closed; the recording goes on. Click the red time to open it again. While it is paused, the time and the <span class="ui">Resume</span> button flash yellow.</li>
 <li><span class="ui">Marker</span> (or the key M in the Recorder’s window, or the small marker button beside the red time) notes this moment of the recording: Marker 01, Marker 02 … A WAV or MP3 file keeps its markers inside, so Adobe Audition and other editors show them at their places; a FLAC file gets a list beside it (Audition: Markers panel › Import markers). Settings › Recording can keep that list for every recording.</li>
 <li><span class="ui">Stop at…</span> (before <span class="ui">Stop and save</span>) lets a running recording stop by itself: after a length of time from now (hours and minutes), or at a time of day (hours, minutes and seconds). The button then shows that time; click it again to change it, or <span class="ui">Turn it off</span> to go on recording. In its last 30 minutes the time left flashes beside the Recorder’s time and beside the red time in the top bar. At its time the recording is saved without asking.</li>
-<li>Recording by itself: Scheduler › <span class="ui">Add recording schedule</span>. Give it a name, choose the file’s name (automatic, or a name of your own — the date and the time follow either), one or more start times — each with its stop: after a number of minutes, at a time of the clock, or by hand — and the days (every day, today only, a date, selected days). At that time the Recorder starts, and the file is saved when its time is up. If the player is started after a time that stops by itself, it records what is left of it. If a recording is already running, it goes on and gets a marker.</li>
+<li>Recording by itself: Scheduler › <span class="ui">Add recording schedule</span>. Give it a name, choose the file’s name (automatic, or a name of your own — the date and the time follow either), one or more start times — each with its stop: after a number of minutes, at a time of the clock, or by hand — and the days (every day, today only, dates, from – to, selected days; each day can have its own time). At that time the Recorder starts, and the file is saved when its time is up. If the player is started after a time that stops by itself, it records what is left of it. If a recording is already running, it goes on and gets a marker.</li>
 <li><span class="ui">Stop and save</span> asks first, so a recording is not ended by a slip; it goes on recording until you answer. Settings › Recording turns the question off.</li>
 </ul>
 <p>Everything else is in Settings › <b>Recording</b>:</p>
@@ -801,10 +804,11 @@ window.HELP_TOPICS = [
 <li><span class="ui">Record from</span> — any sound input of the computer (a microphone, the line input, a USB mixer or sound card), or <i>What this player plays</i>: the music as it goes to the sound card. On Windows also <i>Everything this computer plays</i>, and what any one of its sound cards plays (a browser, a meeting, another player).</li>
 <li><span class="ui">Format</span> — MP3 (small; choose the quality, 64 to 320 kbps), WAV (nothing lost, about 690 MB an hour) or FLAC (nothing lost, about half of WAV). <span class="ui">Mono</span> is enough for a talk.</li>
 <li><span class="ui">File name starts with</span> — for example “Murli class”; the date and time are added: <i>Murli class 2026-12-09 06-30-00.mp3</i>.</li>
-<li>The folder the recordings are saved in (at first <i>Music › BK Audio Player recordings</i>).</li>
+<li>The folder the recordings are saved in (at first <i>Music › BK Audio Player recordings</i>). The Recorder, the recording schedules and the Recorders show it as <i>Saves in</i>; <span class="ui">Open</span> beside it opens the folder.</li>
 <li><span class="ui">New file</span> — a long recording in parts: every 15 or 30 minutes, every hour on the hour, every 2 or 4 hours. Nothing is lost between two files.</li>
 <li><span class="ui">Warn when no sound comes in</span> — it goes on recording, but tells you: a cable is out, or the mixer is off.</li>
-<li>The drive is watched: with less than 500 MB free the recording is stopped and saved, so the file is never broken.</li>
+<li><b>When the sound goes away</b> (a loose cable, a USB sound card that is gone for a moment): the recording waits for it, up to a minute, and goes on in the same file. The gap is silence, so the length stays right. If it stays away longer, what was recorded is saved, and a recording schedule tries again until the end of its time. It never changes to another microphone by itself.</li>
+<li>The drive is watched: with less than 500 MB free the recording is stopped and saved, so the file is never broken. A recording schedule tries again when there is more space.</li>
 </ul>
 <div class="tip">To record a speaker, plug the mixer’s recording output into the computer’s line input (or use a USB mixer) and choose that input. The player does not play the input back, so nothing can howl.</div>
 <div class="warn">If no input is listed, or the bars stay empty: Windows Settings › Privacy &amp; security › Microphone must allow desktop apps to use the microphone. If the computer goes to sleep the recording ends there — see “Running unattended”.</div>` },
@@ -818,8 +822,8 @@ window.HELP_TOPICS = [
 <li><span class="ui">REC</span> in the top bar (beside the round Recorder button) opens them. Its numbers show the state: red — it records; orange — something is wrong (the window says what).</li>
 <li>At first there is only Recorder 1. Settings › <b>Recording</b> turns <b>Recorder 2</b> and <b>Recorder 3</b> on. One that is turned off keeps its settings, but does not record.</li>
 <li><span class="ui">Record</span> and <span class="ui">Stop</span> start and end one by hand. The gear opens its settings: <b>name</b>, <b>record from</b> (its own microphone, line input, mixer, or a sound card), <b>volume</b>, <b>format</b> and quality, <b>folder</b>, a <b>new file</b> every so often, and the <b>no sound</b> warning.</li>
-<li><b>Times</b>: “from – to” on every day, today, a date or selected days. It then records by itself. Two times that meet (06:00–07:00 and 07:00–08:00) give two files with nothing lost between them.</li>
-<li>If the input is unplugged, or the drive is full or not there, what was recorded is saved, and it tries again until the end of its time. If the player is closed and opened again in the middle of a time, it records what is left of it.</li>
+<li><b>Times</b>: “from – to” on every day, on dates, from a first to a last day, or on selected days; each day can have its own time. It then records by itself. Two times that meet (06:00–07:00 and 07:00–08:00) give two files with nothing lost between them.</li>
+<li>If the sound goes away for a moment, the recording waits up to a minute and goes on in the same file. If it stays away, or the drive is full or not there, what was recorded is saved, and it tries again until the end of its time. If the player is closed and opened again in the middle of a time, it records what is left of it.</li>
 </ul>
 <div class="tip">What a sound card plays can be recorded on Windows only. A Mac gives no program the sound of another.</div>` },
 

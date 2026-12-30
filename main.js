@@ -1221,7 +1221,11 @@ ipcMain.handle('rack:choose', async (e, from) => {
   const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender) || win, { title: 'Folder for this recorder', defaultPath: String(from || '') || recDir(), properties: ['openDirectory', 'createDirectory'] });
   return !r.canceled && r.filePaths[0] ? r.filePaths[0] : '';
 });
-ipcMain.handle('rack:open', async (_e, n) => { const d = rackDir(n); await fsp.mkdir(d, { recursive: true }).catch(() => {}); return shell.openPath(d); });
+// (dir: chosen in its settings, not saved yet)
+ipcMain.handle('rack:open', async (_e, n, dir) => {
+  if (dir && fs.existsSync(dir) && fs.statSync(dir).isDirectory()) return shell.openPath(String(dir));
+  const d = rackDir(n); await fsp.mkdir(d, { recursive: true }).catch(() => {}); return shell.openPath(d);
+});
 // (what the recorders did is in the schedule log too: when it was not watched, that is where it is looked for)
 ipcMain.on('rec:log', (_e, line) => { try { schedLog && schedLog.write([String(line || '').slice(0, 300)]); } catch {} });
 // what one sound card plays (Windows; sound-card.js): the window asks for a card by its name and gets its sound piece by piece

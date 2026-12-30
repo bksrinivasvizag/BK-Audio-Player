@@ -8,28 +8,26 @@ const RACK_N = 3;
 const RACK_KBPS = [64, 96, 128, 192, 256, 320];
 var rackRuns = {};                               // 'rack0|2026-12-26|07:00' → { started | done }: what each time of a day has come to
 const rack = Array.from({ length: RACK_N }, (_x, n) => ({ n, cfg: rackClean(null, n), inp: null, inpSource: '', on: false, starting: false, busy: false, plan: null, file: '', frames: 0, rate: 48000,
-  peak: 0, peakAt: 0, heardAt: 0, quiet: false, splitAt: 0, freeAt: 0, problem: '', tryAt: 0, fails: 0, saved: null, shown: 0 }));
+  peak: 0, peakAt: 0, heardAt: 0, quiet: false, splitAt: 0, freeAt: 0, problem: '', tryAt: 0, fails: 0, saved: null, shown: 0,
+  at: 0, away: 0, awayNo: 0, inAt: 0, gap: false, who: null, keep: null }));     // (away …: the sound went away while it records, and it waits for it — recComeBack)
 function rackClean(x, n) {
   x = x && typeof x === 'object' ? x : {};
   const seen = new Set(), times = [];
-  for (const e of Array.isArray(x.times) ? x.times : []) {
-    const t = todOf(e && e.t), until = todOf(e && e.until);
-    if (!t || seen.has(t)) continue;
-    seen.add(t); times.push({ t, until: until !== t ? until : '' });
-  }
+  const time = (e) => { const t = todOf(e && e.t), until = todOf(e && e.until); return t ? { t, until: until !== t ? until : '' } : null; };
+  const { error: _no, ...days } = Days.clean(x), own = Days.cleanOwn(x.own, days, time);      // (the days, and own times for each of them: days.js)
+  if (!own.length) for (const e of (Array.isArray(x.times) ? x.times : []).map(time)) if (e && !seen.has(e.t)) { seen.add(e.t); times.push(e); }
   const one = (v, list, def) => (v !== undefined && list.includes(+v) ? +v : def);
   return { use: n === 0 || !!x.use,              // (Recorder 1 is always there; 2 and 3 are turned on in Settings › Recording)
     name: recSchedFileClean(x.name), source: String(x.source || REC_PLAYER), sourceName: String(x.sourceName || ''), format: ['mp3', 'wav', 'flac'].includes(x.format) ? x.format : 'mp3',
     kbps: one(x.kbps, RACK_KBPS, 192), mono: !!x.mono, gain: Number.isFinite(+x.gain) && x.gain !== undefined && x.gain !== null ? Math.max(0, Math.min(200, Math.round(+x.gain))) : 100,
     folder: String(x.folder || ''), split: one(x.split, REC_SPLITS, 0), silence: one(x.silence, REC_SILENCES, 60),
-    enabled: !!x.enabled, times: times.sort((a, b) => a.t.localeCompare(b.t)), repeat: ['daily', 'days', 'date'].includes(x.repeat) ? x.repeat : 'daily',
-    days: [...new Set((Array.isArray(x.days) ? x.days : []).map(Number).filter(d => d >= 0 && d <= 6))].sort(), date: /^\d{4}-\d\d-\d\d$/.test(x.date) ? x.date : '' };
+    enabled: !!x.enabled, times: times.sort((a, b) => a.t.localeCompare(b.t)), ...days, ...(own.length ? { own } : {}) };
 }
 const rackName = (u, c = u.cfg) => c.name || `Recorder ${u.n + 1}`;
 const rackSave = () => api.setConfig({ recRack: rack.map(u => u.cfg) });
 // its times in the shape of a recording schedule: when it is due, and when it is next, are worked out the same way
-const rackItem = (u, c = u.cfg) => ({ id: `rack${u.n}`, name: rackName(u, c), enabled: c.enabled, repeat: c.repeat, date: c.date, days: c.days,
-  times: c.times.map(e => ({ t: e.t, stop: e.until ? 'time' : 'manual', minutes: 60, until: e.until })) });
+const rackTime = (e) => ({ ...e, stop: e.until ? 'time' : 'manual', minutes: 60 });
+const rackItem = (u, c = u.cfg) => ({ ...c, id: `rack${u.n}`, name: rackName(u, c), times: c.times.map(rackTime), ...(c.own ? { own: c.own.map(rackTime) } : {}) });
 function rackRunSet(key, v) {
   rackRuns[key] = v;
   const keep = new Set([ymdOf(new Date()), ymdOf(new Date(Date.now() - 86400000))]);          // (older days are forgotten)
@@ -47,23 +45,27 @@ function rackSay(u, words, bad, logged) {
 
 // ---------------- one recorder: listen, record, a new file, stop ----------------
 // the source's id at this moment (Windows gives an input another id when it is plugged in elsewhere: found by its name)
-async function rackSourceId(c) {
+// keep: a planned recording that starts again after its input went away — “System default” may be another one now: only that one will do
+async function rackSourceId(c, keep) {
+  if (keep && c.source === 'default') { const id = await recAgainId(c.source, keep); if (!id) throw new Error(`“${keep.name}” is not connected`); return id; }
   if (c.source === REC_PLAYER || c.source === REC_COMPUTER || c.source === 'default' || c.source.startsWith(REC_CARD)) return c.source;
   const list = await recSources();
   if (list.some(o => o.id === c.source)) return c.source;
   const same = c.sourceName && list.find(o => o.name === c.sourceName);
   return same ? same.id : c.source;
 }
+function rackPiece(u, d) {
+  const now = performance.now(), p = Math.max(d.peak[0], d.peak[1]);
+  u.peak = p; u.peakAt = now; if (p > REC_QUIET) u.heardAt = now;
+  recPut(u, d.pcm, (pcm) => api.rack.data(u.n, pcm));
+}
+const rackFill = (u) => { if (u.away) recFill(u, (pcm) => api.rack.data(u.n, pcm)); };
 async function rackListen(u) {
   if (u.inp && !u.inp.closed && u.inpSource === u.cfg.source) return;
   await rackLetGo(u);
   const source = u.cfg.source;
-  const inp = await recInput(await rackSourceId(u.cfg), u.cfg.gain, (d) => {
-    const now = performance.now(), p = Math.max(d.peak[0], d.peak[1]);
-    u.peak = p; u.peakAt = now; if (p > REC_QUIET) u.heardAt = now;
-    if (u.on) { u.frames += d.pcm.byteLength / 4; api.rack.data(u.n, d.pcm); }
-  }, (lost) => { if (u.inp === lost) rackLost(u, 'the sound input went away'); });
-  Object.assign(u, { inp, inpSource: source, rate: inp.rate, peakAt: performance.now(), heardAt: performance.now() });
+  const inp = await recInput(await rackSourceId(u.cfg, u.keep), u.cfg.gain, (d) => rackPiece(u, d), (lost) => { if (u.inp === lost) rackLost(u); });
+  Object.assign(u, { inp, inpSource: source, rate: inp.rate, gap: false, peakAt: performance.now(), heardAt: performance.now() });
 }
 async function rackLetGo(u) { const i = u.inp; u.inp = null; u.inpSource = ''; u.peak = 0; if (i) await i.close(); }
 // → '' when it records, else why not
@@ -76,14 +78,15 @@ async function rackBegin(u, plan) {
     await rackListen(u);
     const r = await api.rack.start(u.n, { name: recFileName(new Date(), rackName(u)), format: u.cfg.format, kbps: u.cfg.kbps, mono: u.cfg.mono, rate: u.rate });
     if (!r || !r.ok) { await rackLetGo(u); return (r && r.error) || 'the file could not be opened'; }
-    Object.assign(u, { on: true, frames: 0, file: r.file, plan: plan || null, saved: null, problem: '', fails: 0, tryAt: 0, quiet: false, heardAt: performance.now(), peakAt: performance.now(), freeAt: performance.now(), splitAt: recNextFile(u.cfg.split) });
-    if (plan) rackRunSet(plan.key, { started: Date.now() });
+    Object.assign(u, { on: true, at: Date.now(), inAt: Date.now(), away: 0, gap: false, who: null, frames: 0, file: r.file, plan: plan || null, saved: null, problem: '', fails: 0, tryAt: 0, quiet: false, heardAt: performance.now(), peakAt: performance.now(), freeAt: performance.now(), splitAt: recNextFile(u.cfg.split) });
+    if (plan) rackRunSet(plan.key, { ...rackRuns[plan.key], started: Date.now() });
     return '';
   } catch (err) { await rackLetGo(u); return recWhy(err); }
   finally { u.starting = false; rackUi(); }
 }
 // the recording goes on in a new file; nothing is lost between the two
 async function rackNextFile(u) {
+  rackFill(u);                                   // (it waits for the sound: each file still has its own time)
   u.splitAt = recNextFile(u.cfg.split);
   const r = await api.rack.next(u.n, recFileName(new Date(), rackName(u))).catch(e => ({ error: String((e && e.message) || e) }));
   if (!u.on) return false;
@@ -93,28 +96,40 @@ async function rackNextFile(u) {
   rackUi();
   return true;
 }
-// stopped and saved. again: its time is not over — it starts again as soon as it can
+const rackOff = (u) => Object.assign(u, { on: false, plan: null, quiet: false, away: 0, awayNo: u.awayNo + 1, gap: false });
+// its time is not over: it starts again as soon as it can (one without an end: within an hour)
+function rackAgain(u, plan) {
+  u.tryAt = recAgainAt(u.at); u.keep = plan ? u.who : null;
+  if (plan) rackRunSet(plan.key, { ...rackRuns[plan.key], again: true, till: Date.now() + 3600000 });
+}
+// stopped and saved. again: its time is not over
 async function rackEnd(u, again) {
   if (!u.on) return null;
-  const plan = u.plan; u.on = false; u.plan = null; u.quiet = false;
-  if (plan && !again) rackRunSet(plan.key, { done: true });
+  const plan = u.plan; rackOff(u);
+  if (again) rackAgain(u, plan); else { u.keep = null; if (plan) rackRunSet(plan.key, { done: true }); }
   const r = await api.rack.stop(u.n).catch(e => ({ error: String((e && e.message) || e) }));
   await rackLetGo(u);
   if (r && r.ok) { u.saved = r; rackLog(u, `saved ${rackFileOf(r.file)} (${recClock(r.secs)}, ${recMb(r.size)})`); }
   rackUi();
   return r;
 }
-// the input or the drive went away: what was recorded is saved. A planned recording is tried again until its end
-async function rackLost(u, why) {
-  const plan = u.plan, was = u.on;
-  if (was) await rackEnd(u, true); else await rackLetGo(u);
-  if (!was) return;
-  u.tryAt = Date.now() + 5000;
-  rackSay(u, plan ? `${why} — what was recorded is saved, and it is tried again${plan.end ? ` until ${hmOf(plan.end)}` : ''}` : `${why} — what was recorded is saved`, true);
+// the input went away: it waits for it and goes on in the same file. Not back within a minute: what was recorded is
+// saved, and a planned recording is tried again until its end
+async function rackLost(u, why = 'the sound input went away') {
+  if (!u.on) return rackLetGo(u);
+  if (u.away) return;
+  const from = u.inAt;
+  Object.assign(u, { away: from, gap: true, quiet: false, peak: 0 });
+  rackSay(u, `${why} — the recording waits for it`, true);
+  const w = await recComeBack(u, { source: u.inpSource, gain: () => u.cfg.gain, onPiece: (d) => rackPiece(u, d), onLost: (lost) => { if (u.inp === lost) rackLost(u); } });
+  if (w === 'over') return;
+  if (w === 'back') return rackSay(u, `the sound is back after ${recAwayWords(Date.now() - from)} — the recording goes on in the same file`);
+  const plan = u.plan; await rackEnd(u, true);
+  rackSay(u, `the sound did not come back — what was recorded is saved${plan ? `, and it is tried again${plan.end ? ` until ${hmOf(plan.end)}` : ''}` : ''}`, true);
 }
 api.rack.onEnded((n, info) => {
   const u = rack[n]; if (!u || !u.on) return;
-  const plan = u.plan; u.on = false; u.plan = null; u.tryAt = Date.now() + 15000;
+  const plan = u.plan; rackOff(u); rackAgain(u, plan);
   rackLetGo(u);
   rackSay(u, `the recording stopped: ${(info && info.error) || 'the file could not be written'}${plan ? ' — it is tried again' : ''}`, true);
 });
@@ -143,7 +158,8 @@ async function rackTick(u, second) {
       }
       if (!second) return;
       const t = performance.now();
-      if (t - u.peakAt > 6000) { await rackLost(u, 'the sound input stopped answering'); return; }
+      if (u.away) u.heardAt = t;
+      else if (t - u.peakAt > 6000) { rackLost(u, 'the sound input stopped answering'); return; }           // (not waited for: its end is still kept)
       const quiet = u.cfg.silence > 0 && t - u.heardAt > u.cfg.silence * 1000;
       if (quiet !== u.quiet) {
         u.quiet = quiet; rackUi();
@@ -154,17 +170,18 @@ async function rackTick(u, second) {
       if (u.on && t - u.freeAt > 10000) {
         u.freeAt = t;
         const free = await api.rec.free(u.n).catch(() => null);
-        if (u.on && free !== null && free < REC_MIN_FREE) { await rackEnd(u, true); u.tryAt = now + 15000; rackSay(u, `stopped and saved: its drive is almost full (${recMb(free)} free)`, true); }
+        if (u.on && free !== null && free < REC_MIN_FREE) { await rackEnd(u, true); rackSay(u, `stopped and saved: its drive is almost full (${recMb(free)} free)`, true); }
       }
       return;
     }
     if (due) {
       if (u.tryAt && now < u.tryAt) return;
       const why = await rackBegin(u, due);
-      if (why) { u.fails++; u.tryAt = Date.now() + (u.fails > 4 ? 60000 : 15000); rackSay(u, `can’t record: ${why} — it is tried again${due.end ? ` until ${hmOf(due.end)}` : ''}`, true); }
+      if (why) { u.fails++; u.tryAt = Date.now() + (u.keep ? 5000 : u.fails > 4 ? 60000 : 15000); rackSay(u, `can’t record: ${why} — it is tried again${due.end ? ` until ${hmOf(due.end)}` : ''}`, true); }
       else if (u.on) rackSay(u, `records${due.end ? ` until ${hmOf(due.end)}` : ' — press Stop to end it'}${now - due.start > 90000 ? ` (its time began at ${due.e.t})` : ''}`);
       return;
     }
+    u.keep = null;
     if (!second) return;
     // a few seconds before its time the source is opened, so the recording begins on time; otherwise it is let go
     const nx = recSchedNext(item, now), at = nx && nx.today ? todAt(nx.time) : 0;
@@ -185,19 +202,20 @@ var rackSources = [], rackFolders = [];
 const rackSourceWords = (c) => { const o = rackSources.find(s => s.id === c.source); return o ? o.words || o.label : c.source === REC_PLAYER ? 'What this player plays' : c.source === REC_COMPUTER ? 'What the default sound card plays' : c.source.startsWith(REC_CARD) ? `What “${c.source.slice(REC_CARD.length)}” plays` : c.sourceName || 'System default'; };
 // → [words, is it something to look at]
 function rackState(u) {
+  if (u.on && u.away) return ['The sound went away: the recording waits for it', true];
   if (u.on) return u.quiet ? ['Records, but no sound comes in', true] : [u.plan && u.plan.end ? `Records until ${hmOf(u.plan.end)}` : 'Records until you press Stop', false];
   if (u.starting) return ['Starting…', false];
   if (u.problem) return [u.problem[0].toUpperCase() + u.problem.slice(1), true];
   const saved = u.saved ? `Saved: ${rackFileOf(u.saved.file)} · ` : '', c = u.cfg;
-  if (!c.times.length) return [saved ? saved.slice(0, -3) : 'Ready', false];
+  if (!Days.all(c).length) return [saved ? saved.slice(0, -3) : 'Ready', false];
   if (!c.enabled) return [saved + 'Its times are off', false];
-  const nx = recSchedNext(rackItem(u)), e = nx && c.times.find(x => x.t === nx.time);
+  const nx = recSchedNext(rackItem(u)), e = nx && Days.entry(c, nx.time, nx.date);
   return [saved + (nx ? `${nx.today ? 'Next ' + nx.time : 'Next: ' + whenText(nx)}${e && e.until ? `–${e.until}` : ''}` : 'Its date is over'), false];
 }
 function rackUi() {
   const b = $('#rackBtn'); if (!b) return;
   const st = rack.map(rackState), used = rack.filter(u => u.cfg.use);
-  b.querySelectorAll('b').forEach((el, n) => { el.hidden = !rack[n].cfg.use; el.className = rack[n].on ? (rack[n].quiet ? 'on bad' : 'on') : st[n][1] ? 'bad' : ''; });
+  b.querySelectorAll('b').forEach((el, n) => { el.hidden = !rack[n].cfg.use; el.className = rack[n].on ? (rack[n].quiet || rack[n].away ? 'on bad' : 'on') : st[n][1] ? 'bad' : ''; });
   b.classList.toggle('any', used.some(u => u.on || st[u.n][1]));
   b.title = `${used.length > 1 ? `Recorders ${used.map(u => u.n + 1).join(', ')} — each with its` : 'Recorder 1 — with its'} own sound card, format, folder and times\n` + used.map(u => `${u.n + 1} · ${rackName(u)}: ${st[u.n][0]}`).join('\n');
   if ($('#rackModal').hidden || $('#rackListView').hidden) return;
@@ -209,6 +227,7 @@ function rackUi() {
     const s = set('.rack-state', st[n][0]); s.classList.toggle('bad', st[n][1]); s.title = st[n][0];
     set('.rack-clock', recClock(u.on ? u.frames / u.rate : 0));
     set('.rack-fmt', `${rackSourceWords(u.cfg)} · ${rackFmt(u.cfg)}${u.cfg.split ? ` · ${recSplitWords(u.cfg.split)}` : ''}`);
+    set('.rack-in', rackFolders[n] ? `Saves in ${rackFolders[n]}` : '');
     row.querySelector('.rack-fmt').title = `${rackSourceWords(u.cfg)}\n${rackFmt(u.cfg)}\n${rackFolders[n] || ''}`;
     const go = row.querySelector('[data-act="rec"]'), want = u.on ? 'stop' : 'go';
     if (go.dataset.w !== want) { go.dataset.w = want; go.className = u.on ? '' : 'rack-go'; go.innerHTML = u.on ? svg('stop') + '<span>Stop</span>' : svg('rec') + '<span>Record</span>'; go.title = u.on ? 'Stop this recorder and save its file' : 'Start this recorder now'; }
@@ -221,7 +240,7 @@ function rackListShow() {
   $('#rackMore').hidden = rack.every(u => u.cfg.use);
   $('#rackList').innerHTML = rack.filter(u => u.cfg.use).map(u => `<div class="rack-row" data-n="${u.n}">
       <span class="rack-no">${u.n + 1}</span>
-      <div class="t"><div class="rack-name"></div><div class="sub rack-state"></div><div class="sub rack-fmt"></div></div>
+      <div class="t"><div class="rack-name"></div><div class="sub rack-state"></div><div class="sub rack-fmt"></div><div class="sub rack-in"></div></div>
       <span class="rack-clock"></span>
       <button data-act="rec"></button>
       <button class="icon-btn small" data-act="open" title="Open the folder of its recordings">${icon('folderOpen')}</button>
@@ -240,7 +259,7 @@ $('#rackList').addEventListener('click', async (e) => {
   if (b.dataset.act === 'open') return api.rack.open(u.n);
   if (b.dataset.act === 'set') { const go = () => { openRack(); rackEdit(u.n); }; if (lockOk(go)) rackEdit(u.n); return; }
   if (!u.on) {
-    u.problem = '';
+    u.problem = ''; u.keep = null;
     const why = await rackBegin(u, null);
     if (why) rackSay(u, `can’t record: ${why}`, true); else if (u.on) rackSay(u, `records — ${rackFileOf(u.file)}`);
     return;
@@ -289,10 +308,10 @@ function rackEdit(n) {
   $('#rackListView').hidden = true; $('#rackEditView').hidden = false; $('#rackTitle').textContent = `Recorder ${n + 1}`;
   const c = rk.c;
   $('#rkName').value = c.name; $('#rkName').placeholder = `Recorder ${n + 1}`; $('#rkFormat').value = c.format; $('#rkKbps').value = String(c.kbps); $('#rkMono').checked = c.mono; $('#rkGain').value = String(c.gain);
-  $('#rkSplit').value = String(c.split); $('#rkSilence').value = String(c.silence); $('#rkOn').checked = c.enabled; $('#rkDate').value = c.date;
+  $('#rkSplit').value = String(c.split); $('#rkSilence').value = String(c.silence); $('#rkOn').checked = c.enabled;
   $('#rkProblem').hidden = true;
   $('#rkSource').innerHTML = recOptions(rackSources, c.source, c.sourceName); $('#rkSource').value = c.source;
-  rackFillSources();
+  rackFillSources(); rkPick.open(c);
   api.rack.info().then(l => { rackFolders = l.map(x => x.folder); if (rk && rk.n === n && !rk.folder) { rk.folder = rackFolders[n]; rackEditShow(); } }).catch(() => {});
   rackEditShow(); rackTestOn();
   openModal('#rackModal');
@@ -302,9 +321,6 @@ function rackEditShow() {
   const c = rk.c, u = rack[rk.n];
   $('#rkTimes').innerHTML = c.times.map((e, i) => `<div class="rk-time" data-i="${i}"><label>from <span class="t-box"><span class="t-hms" aria-hidden="true"><i>HH</i><i>MM</i><i>SS</i></span><input type="time" step="1" data-k="t" value="${esc(e.t)}" title="Hours : minutes : seconds"></span></label><label>to <span class="t-box"><span class="t-hms" aria-hidden="true"><i>HH</i><i>MM</i><i>SS</i></span><input type="time" step="1" data-k="until" value="${esc(e.until)}" title="Hours : minutes. Empty: it records until you press Stop"></span></label><span class="sub">${esc(rackSpanWords(e))}</span><button class="icon-btn small" data-act="del" title="Take this time out">${icon('x')}</button></div>`).join('');
   rackEditNotes();
-  $('#rkRepeat').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.r === c.repeat));
-  $('#rkDays').hidden = c.repeat !== 'days'; $('#rkDays').querySelectorAll('button').forEach(b => b.classList.toggle('on', c.days.includes(+b.dataset.d)));
-  $('#rkDateRow').hidden = c.repeat !== 'date';
   $('#rkWhen').hidden = !c.enabled;
   $('#rkFolder').textContent = c.folder || rk.folder || rackFolders[rk.n] || '';
   $('#rkRunning').hidden = !u.on;
@@ -325,18 +341,12 @@ function rackEditNotes() {
 // what is wrong with its times, or ''
 function rackWrong(c) {
   if (!c.enabled) return '';
-  if (!c.times.length) return 'Add the time it starts, or take the tick off “Record by itself”.';
-  if (c.repeat === 'days' && !c.days.length) return 'Choose at least one day.';
-  if (c.repeat === 'date' && !c.date) return 'Choose the date.';
-  if (c.repeat === 'date' && c.date < ymdOf(new Date())) return 'That date is over.';
+  if (!Days.all(c).length) return 'Add the time it starts, or take the tick off “Record by itself”.';
   const spans = [], it = { id: 'x', ...rackItem(rack[rk.n], c) };
-  for (let i = 0; i < 9; i++) {
-    const d = c.repeat === 'date' ? new Date(c.date + 'T12:00:00') : new Date(Date.now() + i * 86400000);
-    if (recSchedDay(it, d)) for (const e of it.times) spans.push(recSchedOcc(it, e, d));
-    if (c.repeat === 'date') break;
-  }
+  const end = Days.last(c) ? null : Days.add(new Date(), 9);          // (its real days: all that are to come — of one that goes on, nine)
+  for (const d of Days.next(it, new Date())) { if (end && d >= end) break; for (const e of Days.on(it, d)) spans.push({ ...recSchedOcc(it, e, d), day: Days.hasOwn(c) ? Days.name(Days.kind(c) === 'dates' ? ymdOf(d) : String(d.getDay())) + ' ' : '' }); }
   spans.sort((a, b) => a.start - b.start);
-  for (let i = 1; i < spans.length; i++) if (spans[i - 1].end > spans[i].start) return `${spans[i - 1].e.t}–${spans[i - 1].e.until} runs into ${spans[i].e.t}. One recorder makes one recording at a time: use another recorder for one of them.`;
+  for (let i = 1; i < spans.length; i++) if (spans[i - 1].end > spans[i].start) return `${spans[i - 1].day}${spans[i - 1].e.t}–${spans[i - 1].e.until} runs into ${spans[i].day}${spans[i].e.t}. One recorder makes one recording at a time: use another recorder for one of them.`;
   return '';
 }
 $('#rkName').addEventListener('input', rackEditNotes);
@@ -347,8 +357,9 @@ $('#rkGain').addEventListener('dblclick', (e) => { e.target.value = '100'; rk.c.
 $('#rkFormat').addEventListener('change', (e) => { rk.c.format = e.target.value; rackEditNotes(); });
 $('#rkKbps').addEventListener('change', (e) => { rk.c.kbps = +e.target.value; rackEditNotes(); });
 $('#rkMono').addEventListener('change', (e) => { rk.c.mono = e.target.checked; rackEditNotes(); });
+$('#rkOpen').onclick = () => api.rack.open(rk.n, rk.c.folder);
 $('#rkChoose').onclick = async () => { const f = await api.rack.choose(rk.c.folder || rk.folder).catch(() => ''); if (f && rk) { rk.c.folder = f; rackEditShow(); } };
-$('#rkOn').addEventListener('change', (e) => { rk.c.enabled = e.target.checked; if (rk.c.enabled && !rk.c.times.length) rackAddTime(); rackEditShow(); });
+$('#rkOn').addEventListener('change', (e) => { rk.c.enabled = e.target.checked; if (rk.c.enabled && !rk.c.times.length && !rkPick.own()) rackAddTime(); rackEditShow(); });
 $('#rkTimes').addEventListener('input', (e) => {
   const row = e.target.closest('.rk-time'), k = e.target.dataset.k; if (!row || !k) return;
   const t = rk.c.times[+row.dataset.i]; t[k] = todOf(e.target.value); row.querySelector('.sub').textContent = rackSpanWords(t); $('#rkProblem').hidden = true;
@@ -360,31 +371,29 @@ function rackAddTime() {
   rk.c.times.push({ t: from, until: `${String((+from.slice(0, 2) + 1) % 24).padStart(2, '0')}${from.slice(2)}` });
 }
 $('#rkAdd').onclick = () => { rackAddTime(); rackEditShow(); };
-$('#rkRepeat').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-r]'); if (!b) return;
-  rk.c.repeat = b.dataset.r;
-  if (rk.c.repeat === 'days' && !rk.c.days.length) rk.c.days = [1, 2, 3, 4, 5];
-  if (rk.c.repeat === 'date' && !rk.c.date) $('#rkDate').value = rk.c.date = ymdOf(new Date());
-  rackEditShow();
-});
-$('#rkDays').addEventListener('click', (e) => { const b = e.target.closest('[data-d]'); if (!b) return; const d = +b.dataset.d; rk.c.days = rk.c.days.includes(d) ? rk.c.days.filter(x => x !== d) : [...rk.c.days, d]; rackEditShow(); });
-$('#rkDate').addEventListener('change', (e) => { rk.c.date = e.target.value; });
+const rkPick = dayPicker('rk', { today: false, week: [1, 2, 3, 4, 5], untilTip: 'It stops at this time and is saved (empty: it records until you press Stop)',
+  usual: () => (rk ? rk.c.times : []).filter(e => e.t).map(e => ({ t: e.t, until: e.until || '' })), setUsual: (l) => { if (rk) rk.c.times = l; }, empty: () => '07:00', typed: () => { $('#rkProblem').hidden = true; },
+  changed: (own) => { $('#rkTimesPart').hidden = own; $('#rkOwnNote').hidden = !own; $('#rkProblem').hidden = true; if (rk) rackEditShow(); } });
 $('#rkSplit').addEventListener('change', (e) => { rk.c.split = +e.target.value; });
 $('#rkSilence').addEventListener('change', (e) => { rk.c.silence = +e.target.value; });
 $('#rkCancel').onclick = () => { rk = null; rackListShow(); };
 $('#rkSave').onclick = () => {
   if (!rk) return;
   const u = rack[rk.n], say = (w) => { $('#rkProblem').textContent = w; $('#rkProblem').hidden = !w; if (w) $('#rkProblem').scrollIntoView({ block: 'nearest' }); return !!w; };
-  if (rk.c.enabled && rk.c.times.some(e => !HM.test(e.t))) return say('Type the time it starts in every row, or take the row out.');
-  if (rk.c.enabled && new Set(rk.c.times.map(e => e.t)).size < rk.c.times.length) return say('Two rows start at the same time.');
-  const c = rackClean({ ...rk.c, name: $('#rkName').value }, rk.n);
+  const { error, times: all, ...days } = rkPick.pack(), own = !!days.own;
+  if (all) rk.c.times = all;
+  if (rk.c.enabled && error) return say(error + '.');
+  if (rk.c.enabled && !own && rk.c.times.some(e => !HM.test(e.t))) return say('Type the time it starts in every row, or take the row out.');
+  if (rk.c.enabled && !own && new Set(rk.c.times.map(e => e.t)).size < rk.c.times.length) return say('Two rows start at the same time.');
+  const { repeat: _r, date: _d, days: _w, dates: _l, from: _f, to: _t, own: _o, ...rest } = rk.c;
+  const c = rackClean({ ...rest, ...(error ? { repeat: _r, date: _d, days: _w, dates: _l, from: _f, to: _t, own: _o } : days), name: $('#rkName').value }, rk.n);      // (days not finished while its times are off: as they were)
   if (say(rackWrong(c))) return;
   u.cfg = c; u.tryAt = 0; u.fails = 0; if (!u.on) u.problem = '';
   if (u.on) {
     if (u.inp && u.inpSource === c.source) u.inp.setGain(c.gain);
     u.splitAt = recNextFile(c.split);
     // (the time it is recording for now may have been given another end)
-    if (u.plan) { const [, day, t] = u.plan.key.split('|'), e = rackItem(u).times.find(x => x.t === t); if (e) u.plan.end = recSchedOcc({ id: `rack${u.n}` }, e, new Date(day + 'T12:00:00')).end; }
+    if (u.plan) { const [, day, t] = u.plan.key.split('|'), e = Days.entry(rackItem(u), t, day); if (e) u.plan.end = recSchedOcc({ id: `rack${u.n}` }, e, new Date(day + 'T12:00:00')).end; }
   }
   rackSave(); rk = null;
   toast(`${rackName(u)}: saved${u.on ? ' — source, format and folder count from its next recording' : ''}`);

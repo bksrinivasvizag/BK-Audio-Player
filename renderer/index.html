@@ -414,7 +414,7 @@
         <div class="set-row">YouTube tool (yt-dlp): <span id="ytToolInfo" class="yt-tool"></span> <button id="ytUpdateBtn" class="link-btn">Update now</button></div>
 
         <h4>Scheduler</h4>
-        <div class="set-note" data-info='sec:Scheduler'>Songs that play at set times — every day, today only, on a date or on selected days. The yellow clock above the queue opens the Scheduler too. Schedules play while BK Audio Player is open.</div>
+        <div class="set-note" data-info='sec:Scheduler'>Songs that play at set times — every day, today only, on dates you choose, from a day to a day, or on selected days. The yellow clock above the queue opens the Scheduler too. Schedules play while BK Audio Player is open.</div>
         <label class="set-row check"><input type="checkbox" id="setSchedOn"> Scheduler on — schedules play at their times</label>
         <label class="set-row check"><input type="checkbox" id="schedWarnSet"> Warn me when a schedule I save overlaps another one</label>
         <div class="set-row sched-sum" id="setSchedSum"></div>
@@ -865,6 +865,7 @@
           <div id="recSchedBox" hidden>
             <h4 class="rs-h">Recording <span class="sub">— the Recorder starts and stops by itself at these times</span></h4>
             <div class="sched-list" id="recSchedList"></div>
+            <div class="saves-in" id="recSchedIn"><span>Saves in</span><span class="path"></span><button type="button" title="Open this folder">Open</button></div>
           </div>
           <div class="sched-foot">
             <button id="schedAddBtn" class="primary"><i data-icon="plus"></i><span>Add schedule</span></button>
@@ -895,7 +896,10 @@
           <span class="seg se-seg" id="rsFile"><button type="button" data-f="auto" title="The usual name of a recording (Settings › Recording), with the date and the time">Automatic, with date and time</button><button type="button" data-f="name" title="A name you type here, with the date and the time">My own name, with date and time</button></span>
           <label class="set-row" id="rsFileNameRow" hidden>Starts with <input id="rsFileName" type="text" maxlength="60" placeholder="For example: Murli class" autocomplete="off" spellcheck="false"></label>
           <div class="set-note" id="rsFileNote"></div>
+          <div class="saves-in" id="rsIn"><span>Saves in</span><span class="path"></span><button type="button" title="Open this folder">Open</button></div>
           <h4 id="rsTimesH">Times</h4>
+          <div class="sub dp-usual" id="rsOwnNote" hidden>Each day has its own time: see the days under “Record on”.</div>
+          <div id="rsTimesPart">
           <div class="se-times" id="rsTimes"></div>
           <div class="set-row inline se-time-row rs-time-row">
             <label class="se-until">Start <span class="t-box"><span class="t-hms" aria-hidden="true"><i>HH</i><i>MM</i><i>SS</i></span><input id="rsTime" type="time" value="07:00" step="1" title="Hours : minutes : seconds"></span></label>
@@ -904,11 +908,10 @@
             <label class="se-until" id="rsUntilBox" hidden><span class="t-box"><span class="t-hms" aria-hidden="true"><i>HH</i><i>MM</i><i>SS</i></span><input id="rsUntil" type="time" step="1" title="The time the recording stops and is saved"></span></label>
             <button id="rsTimeAdd">Add this time</button>
           </div>
+          </div>
           <div class="set-note" id="rsTimeNote" data-info="#rsTimesH">Each time has its own stop: after a number of minutes, at a time of the clock, or not by itself. Add as many times as you need.</div>
           <h4>Record on</h4>
-          <span class="seg se-seg" id="rsRepeat"><button type="button" data-r="daily">Every day</button><button type="button" data-r="today">Today only</button><button type="button" data-r="date">A date</button><button type="button" data-r="days">Selected days</button></span>
-          <div class="set-row" id="rsDateRow" hidden><input id="rsDate" type="date"></div>
-          <div class="se-days" id="rsDays" hidden><button type="button" data-d="1">Mon</button><button type="button" data-d="2">Tue</button><button type="button" data-d="3">Wed</button><button type="button" data-d="4">Thu</button><button type="button" data-d="5">Fri</button><button type="button" data-d="6">Sat</button><button type="button" data-d="0">Sun</button></div>
+          <div id="rsPick"></div>
           <label class="set-row check"><input type="checkbox" id="rsEnabled" checked> This recording schedule is on</label>
           <div class="set-note" data-info='label:has(#rsEnabled)'>If a recording is already running when its time comes, that recording goes on: a marker with this schedule’s name is placed in it, and it is not stopped by the schedule. The player must be running; “Scheduler on” (at the top) turns recording schedules off too.</div>
           <div class="set-note warn" id="rsProblem" hidden></div>
@@ -944,13 +947,14 @@
           <div class="set-note se-copy-note" data-info='.se-add-btns'>Songs on a network drive (NAS) or a USB drive are copied to this computer when you save, so they play even when the NAS is off or the pendrive is out.</div>
           </div>
           <h4>Times</h4>
+          <div class="sub dp-usual" id="seOwnNote" hidden>Each day has its own time: see the days under “Play on”.</div>
+          <div id="seTimesPart">
           <div class="se-times" id="seTimes"></div>
           <div class="set-row inline se-time-row"><span class="seg se-seg" id="seTimeKind"><button data-k="start" title="The songs start at this time">Starts at</button><button data-k="end" title="The songs finish at this time — the start is worked out from their length">Ends at</button></span><span class="t-box"><span class="t-hms" aria-hidden="true"><i>HH</i><i>MM</i><i>SS</i></span><input id="seTime" type="time" value="07:00" step="1" title="Hours : minutes : seconds"></span><label class="se-until" id="seUntilBox">until <span class="t-box"><span class="t-hms" aria-hidden="true"><i>HH</i><i>MM</i><i>SS</i></span><input id="seUntil" type="time" step="1" title="Optional: the scheduled songs stop at this time — needed for a YouTube live"></span></label><button id="seTimeAdd">Add this time</button></div>
           <div class="set-note se-until-note" id="seTimeNote" data-info='.set-row:has(> #seTimeAdd)'></div>
+          </div>
           <h4>Play on</h4>
-          <span class="seg se-seg" id="seRepeat"><button data-r="daily">Every day</button><button data-r="today">Today only</button><button data-r="date">A date</button><button data-r="days">Selected days</button></span>
-          <div class="set-row" id="seDateRow" hidden><input id="seDate" type="date"></div>
-          <div class="se-days" id="seDays" hidden><button data-d="1">Mon</button><button data-d="2">Tue</button><button data-d="3">Wed</button><button data-d="4">Thu</button><button data-d="5">Fri</button><button data-d="6">Sat</button><button data-d="0">Sun</button></div>
+          <div id="sePick"></div>
           <h4>Sound card</h4>
           <label class="set-row"><select id="seCard"></select></label>
           <div class="set-note" id="seCardNote" data-info="label:has(#seCard)"></div>
@@ -989,16 +993,15 @@
             <label class="rk-f" id="rkKbpsRow">Quality <select id="rkKbps"><option value="64">64 kbps</option><option value="96">96 kbps</option><option value="128">128 kbps</option><option value="192">192 kbps</option><option value="256">256 kbps</option><option value="320">320 kbps</option></select></label>
             <label class="set-row check rk-f"><input type="checkbox" id="rkMono"> Mono</label></div>
           <label class="set-row">New file <select id="rkSplit"><option value="0">One file for the whole recording</option><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60">Every hour, on the hour</option><option value="120">Every 2 hours</option><option value="240">Every 4 hours</option></select></label>
-          <div class="pl-folder"><i data-icon="folder"></i><div class="t"><div>Saved in</div><div class="sub" id="rkFolder"></div></div><button id="rkChoose">Choose…</button></div>
+          <div class="pl-folder"><i data-icon="folder"></i><div class="t"><div>Saved in</div><div class="sub" id="rkFolder"></div></div><button id="rkOpen" title="Open this folder">Open</button><button id="rkChoose">Choose…</button></div>
           <div class="set-note" id="rkFile"></div>
           <h4>Times</h4>
           <label class="set-row check"><input type="checkbox" id="rkOn"> Record by itself at these times</label>
           <div id="rkWhen" hidden>
-            <div class="rk-times" id="rkTimes"></div>
-            <button id="rkAdd"><i data-icon="plus"></i> Add a time</button>
-            <div class="rk-days"><span class="seg se-seg" id="rkRepeat"><button type="button" data-r="daily">Every day</button><button type="button" data-r="days">Chosen days</button><button type="button" data-r="date">One date</button></span></div>
-            <div class="se-days" id="rkDays" hidden><button type="button" data-d="1">Mon</button><button type="button" data-d="2">Tue</button><button type="button" data-d="3">Wed</button><button type="button" data-d="4">Thu</button><button type="button" data-d="5">Fri</button><button type="button" data-d="6">Sat</button><button type="button" data-d="0">Sun</button></div>
-            <div class="set-row" id="rkDateRow" hidden><input id="rkDate" type="date"></div>
+            <div class="sub dp-usual" id="rkOwnNote" hidden>Each day has its own time: see the days below.</div>
+            <div id="rkTimesPart"><div class="rk-times" id="rkTimes"></div>
+            <button id="rkAdd"><i data-icon="plus"></i> Add a time</button></div>
+            <div class="rk-days" id="rkPick"></div>
           </div>
           <label class="set-row rk-warn">Warn when no sound comes in <select id="rkSilence"><option value="0">Never</option><option value="30">After 30 seconds</option><option value="60">After a minute</option><option value="120">After 2 minutes</option><option value="300">After 5 minutes</option></select></label>
           <div class="set-note warn" id="rkProblem" hidden></div>
@@ -1014,7 +1017,9 @@
 <script src="help/help.js"></script>
 <script src="help/window-help.js"></script>
 <script src="help/option-info.js"></script>
+<script src="days.js"></script>
 <script src="app.js"></script>
+<script src="days-ui.js"></script>
 <script src="meters.js"></script>
 <script src="crossfade.js"></script>
 <script src="gapfill.js"></script>

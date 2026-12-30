@@ -11,7 +11,8 @@
 // (looked at on save and every 10 minutes). Copies no schedule uses any more are removed (only copies made here;
 // other files in that folder are kept).
 //
-// Times are 'HH:MM', or 'HH:MM:SS' when they have seconds (07:00:30).
+// Times are 'HH:MM', or 'HH:MM:SS' when they have seconds (07:00:30). The days, and the times each day has, are in
+// renderer/days.js (the windows use the same rules): several dates, “From – to”, and own times for each day (own).
 // End times ("until", e.g. a YouTube live 07:00 – 08:30): ends[start] = 'HH:MM'. At it the scheduled songs stop
 // (then what "after" says); the app opened between the start and the end still plays it (late). An end at or
 // before its start is the next day (23:00 – 01:00). A song may be a YouTube channel's live page (…/live): it plays
@@ -42,6 +43,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const { execFile } = require('child_process');
+const Days = require('./renderer/days.js');
 
 const GRACE_MS = 2 * 60000;
 const ON_WAY = 'It is about to play: skip the whole time, or press Next while it plays';
@@ -59,8 +61,8 @@ const tidyTime = (t) => (/^\d\d:\d\d:00$/.test(t) ? t.slice(0, 5) : t);      // 
 const onDay = (day, t) => { const [h, m, s = 0] = t.split(':').map(Number); return new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m, s); };
 const clock = (d) => (d.getSeconds() ? hms(d) : hm(d));      // (its seconds only when it has some)
 const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const firstTime = (it) => [...(it.times || [])].sort()[0] || '99:99';
+const firstTime = (it) => Days.first(it) || '99:99';
+const timesOn = (it, day) => Days.on(it, day).map(e => e.t);      // its times on a day (none: not on that day)
 const byTime = (a, b) => firstTime(a).localeCompare(firstTime(b)) || String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true });
 function isInside(child, parent) {
   if (!child || !parent) return false;
@@ -224,10 +226,10 @@ class Scheduler {
   }
   items() { return this.cfg.get('schedules', []); }
   // the end of the time t (a start) on day — or null: no end time (the songs play to their end)
-  endOf(it, t, day) {
-    const e = it.ends && it.ends[t];
-    if (!e || !TIME_RE.test(e)) return null;
-    const start = onDay(day, t), end = onDay(day, e);
+  endOf(it, t, day) { return this.endAt(Days.entry(it, t, day), day); }
+  endAt(e, day) {
+    if (!e || e.finish || !e.until || !TIME_RE.test(e.until)) return null;
+    const start = onDay(day, e.t), end = onDay(day, e.until);
     if (end <= start) end.setDate(end.getDate() + 1);
     return end;
   }
@@ -235,8 +237,8 @@ class Scheduler {
   lateLimit(it, t, at) { const end = this.endOf(it, t, at); return end ? Math.max(Math.min(GRACE_MS, end - at - 1000), end - at - 30000) : GRACE_MS; }
   on() { return this.cfg.get('schedulerOn', true) !== false; }
   // ---- “ends at”: how long the songs are, so the start can be worked out ----
-  isFinish(it, t) { return Array.isArray(it.finish) && it.finish.includes(t); }
-  hasFinish(it) { return Array.isArray(it.finish) && it.finish.length > 0; }
+  isFinish(it, t, day) { const e = Days.entry(it, t, day); return !!e && !!e.finish; }
+  hasFinish(it) { return Days.all(it).some(e => e.finish); }
   // where a song of a list plays from: its copy (a copy that is gone: from where it came from)
   playPath(s) { return s.from && !this.exists(s.path) ? s.from : s.path; }
   // the songs whose lengths decide the start: k as songSkips knows them, file as they are played
@@ -272,7 +274,7 @@ class Scheduler {
   // the time t of a day: tm (that time), at (when its songs start — earlier than tm with “ends at”)
   startOf(it, t, day) {
     const tm = onDay(day, t);
-    if (!this.isFinish(it, t)) return { tm, at: tm, finish: false };
+    if (!this.isFinish(it, t, day)) return { tm, at: tm, finish: false };
     const r = this.runLength(it, (it.songSkips || {})[`${ymd(tm)} ${t}`] || []);
     return { tm, at: new Date(tm.getTime() - Math.min(r.secs, MAX_RUN) * 1000), finish: true, secs: r.secs, pending: r.pending };
   }
@@ -364,7 +366,7 @@ class Scheduler {
     const now = this.now(); let next = Infinity;
     for (const d of [0, 1]) {
       const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
-      for (const it of this.items()) if (it.enabled) for (const t of it.times || []) { const ms = onDay(day, t) - now; if (ms > 0 && ms < next) next = ms; }
+      for (const it of this.items()) if (it.enabled) for (const t of timesOn(it, day)) { const ms = onDay(day, t) - now; if (ms > 0 && ms < next) next = ms; }
     }
     if (next <= this.tickMs + 500) this.exact = setTimeout(() => this.tick(), next + 2);
   }
@@ -380,7 +382,7 @@ class Scheduler {
     for (const [k, sent] of this.early) {
       if (sent.at <= +this.now()) { this.early.delete(k); continue; }
       const it = this.items().find(x => x.id === sent.id);
-      if (it && this.on() && it.enabled && (it.times || []).includes(sent.time) && this.dayMatches(it, new Date(`${sent.key.slice(0, 10)}T12:00:00`)) && !(it.skips || []).includes(sent.key)) continue;
+      if (it && this.on() && it.enabled && timesOn(it, sent.key.slice(0, 10)).includes(sent.time) && !(it.skips || []).includes(sent.key)) continue;
       this.early.delete(k);
       sent.cancelled = true;      // (a folder still being read: it is not sent)
       if (!it) continue;
@@ -409,8 +411,7 @@ class Scheduler {
       const skips = it.skips || [], songSkips = it.songSkips || {};
       for (let d = -1; d < 2; d++) {         // yesterday's still playing (past midnight), today, and tomorrow just after midnight
         const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
-        if (!this.dayMatches(it, day)) continue;
-        for (const t of it.times || []) {
+        for (const t of timesOn(it, day)) {
           const when = this.startOf(it, t, day), key = `${ymd(when.tm)} ${t}`;
           const end = when.finish ? null : this.endOf(it, t, day);
           // sent early for “fade out … s before”: still coming until its time (sent: true), so it can be skipped
@@ -452,12 +453,6 @@ class Scheduler {
   }
   save(list) { this.cfg.set({ schedules: list }); this.changed(); }
 
-  dayMatches(it, d) {
-    if (it.repeat === 'daily') return true;
-    if (it.repeat === 'date') return it.date === ymd(d);
-    if (it.repeat === 'days') return Array.isArray(it.days) && it.days.includes(d.getDay());
-    return false;
-  }
   // every few seconds: is a time due now?
   tick() {
     this.takeBack();
@@ -483,8 +478,7 @@ class Scheduler {
       // just after midnight, sent early for “fade out … s before”
       for (const d of [0, -1, 1]) {
         const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
-        if (!this.dayMatches(it, day)) continue;
-        for (const t of it.times || []) {
+        for (const t of timesOn(it, day)) {
           const when = this.startOf(it, t, day);
           if (when.pending) continue;          // (“ends at”: a length still being read — the next tick)
           const due = when.at;
@@ -742,7 +736,7 @@ class Scheduler {
     if (!it) return { ok: false, error: 'That schedule was not found' };
     const [y, mo, d] = date.split('-').map(Number);
     const day = new Date(y, mo - 1, d);
-    const keys = wholeDay ? (this.dayMatches(it, day) ? it.times || [] : []).map(t => `${date} ${t}`) : [`${date} ${time}`];
+    const keys = wholeDay ? timesOn(it, day).map(t => `${date} ${t}`) : [`${date} ${time}`];
     if (!keys.includes(`${date} ${time}`)) keys.push(`${date} ${time}`);
     const keep = this.keepSkips(it.skips);
     const skips = [...new Set([...keep, ...keys])];
@@ -821,32 +815,31 @@ class Scheduler {
     const list = this.items().map(x => (x.id === id ? { ...x, fired: [...(x.fired || []), key].slice(-20) } : x));
     this.cfg.set({ schedules: list }); this.cfg.saveNow();      // written at once: never twice after a restart
   }
-  // the next time a schedule plays (within 8 days): { at (the start), t (the chosen time), finish, pending } or null
+  // the next time a schedule plays, however far away its next day is: { at (the start), t (the chosen time), finish,
+  // pending } or null
   nextPlay(it, from = this.now()) {
-    if (!it.enabled || !(it.times || []).length) return null;
-    let best = null, after = 0;
-    // from yesterday: a time whose end is after midnight may still start; one day past the first found: with
+    if (!it.enabled) return null;
+    let best = null, until = null;
+    // from yesterday: a time whose end is after midnight may still start; and one day past the first found: with
     // “ends at” a time just after midnight starts before it
-    for (let d = -1; d < 9 && after < 2; d++) {
-      const day = new Date(from.getFullYear(), from.getMonth(), from.getDate() + d);
-      if (this.dayMatches(it, day)) {
-        for (const t of it.times) {
-          const w = this.startOf(it, t, day), key = `${ymd(w.tm)} ${t}`;
-          if ((it.skips || []).includes(key)) continue;
-          const fired = (it.fired || []).includes(key);
-          if (w.at > from) { if (fired && w.finish && !this.early.has(`${it.id} ${key}`)) continue; }     // (played: shorter songs now don't bring it back)
-          else if (fired || from - w.at >= this.lateLimit(it, t, w.tm)) continue;
-          if (!best || w.at < best.at) best = { ...w, t };
-        }
+    for (const day of Days.next(it, new Date(from.getFullYear(), from.getMonth(), from.getDate() - 1))) {
+      if (until && day > until) break;
+      for (const t of timesOn(it, day)) {
+        const w = this.startOf(it, t, day), key = `${ymd(w.tm)} ${t}`;
+        if ((it.skips || []).includes(key)) continue;
+        const fired = (it.fired || []).includes(key);
+        if (w.at > from) { if (fired && w.finish && !this.early.has(`${it.id} ${key}`)) continue; }     // (played: shorter songs now don't bring it back)
+        else if (fired || from - w.at >= this.lateLimit(it, t, w.tm)) continue;
+        if (!best || w.at < best.at) best = { ...w, t };
       }
-      if (best) after++;
+      if (best && !until) until = Days.add(day, 1);
     }
     return best;
   }
   describe(it) {
-    const when = it.repeat === 'daily' ? 'every day' : it.repeat === 'date' ? (it.date === ymd(this.now()) ? 'today only' : `on ${it.date}`)
-      : (it.days || []).length === 7 ? 'every day' : (it.days || []).slice().sort().map(d => DAY_NAMES[d]).join(' ');
-    return `${(it.times || []).slice().sort().map(t => (this.isFinish(it, t) ? `ends ${t}` : it.ends && it.ends[t] ? `${t}–${it.ends[t]}` : t)).join(' · ')} — ${when}`;
+    const today = this.now(), one = (e) => (e.finish ? `ends ${e.t}` : e.until ? `${e.t}–${e.until}` : e.t);
+    if (Days.hasOwn(it)) return Days.ownWords(it, today, one);
+    return `${Days.all(it).slice().sort((a, b) => a.t.localeCompare(b.t)).map(one).join(' · ')} — ${Days.daysWords(it, today)}`;
   }
   list() {
     const now = this.now();
@@ -856,7 +849,7 @@ class Scheduler {
       items: this.items().map(it => {
         const n = this.nextPlay(it, now);
         const run = this.hasFinish(it) ? this.runLength(it) : null;
-        const done = it.repeat === 'date' && it.date < ymd(now);
+        const done = Days.over(it, now);          // (its last day has passed)
         const songs = (it.songs || []).map(s => ({ ...s, where: this.songWhere(s) }));
         const rotation = isFolderItem(it) ? { played: (it.rot?.played || []).length, total: it.rot?.total || 0, round: it.rot?.round || 1,
           next: (it.rot?.next || []).map(songName), folderName: path.basename(it.folder), long: it.rot?.long || 0, unmeasured: it.rot?.unmeasured || 0,
@@ -1034,12 +1027,13 @@ class Scheduler {
         limit: x.limit === 'time' ? 'time' : 'count', minutes: Math.max(1, Math.min(MINUTES_MAX, Math.round(+x.minutes) || 5)) };
       songs.length = 0;
     } else if (!songs.length) return { error: 'Add at least one song' };
-    const times = [...new Set((Array.isArray(x.times) ? x.times : []).map(String).filter(t => TIME_RE.test(t)).map(tidyTime))].sort();
-    if (!times.length) return { error: 'Add at least one time' };
-    const repeat = ['daily', 'date', 'days'].includes(x.repeat) ? x.repeat : 'daily';
-    let date = '', days = [];
-    if (repeat === 'date') { date = String(x.date || ''); if (!DATE_RE.test(date)) return { error: 'Choose the date' }; }
-    if (repeat === 'days') { days = [...new Set((Array.isArray(x.days) ? x.days : []).map(Number).filter(d => d >= 0 && d <= 6))].sort(); if (!days.length) return { error: 'Choose at least one day' }; }
+    // the days; and “each day has its own time”: own (its times are there, times is empty)
+    const { error, ...days } = Days.clean(x);
+    if (error) return { error };
+    const one = (e) => { const t = tidyTime(String(e.t || '')), u = tidyTime(String(e.until || '')); return !TIME_RE.test(t) ? null : { t, ...(e.finish ? { finish: true } : TIME_RE.test(u) && u !== t ? { until: u } : {}) }; };
+    const own = Days.cleanOwn(x.own, days, one);
+    const times = own.length ? [] : [...new Set((Array.isArray(x.times) ? x.times : []).map(String).filter(t => TIME_RE.test(t)).map(tidyTime))].sort();
+    if (!times.length && !own.length) return { error: 'Add at least one time' };
     const card = String(x.card || 'main').slice(0, 300);
     const after = ['resume', 'next', 'stop'].includes(x.after) ? x.after : 'resume';
     const volume = Math.max(0, Math.min(100, Math.round(+x.volume >= 0 ? +x.volume : 80)));
@@ -1048,7 +1042,8 @@ class Scheduler {
     const fadeBefore = soft ? 0 : Math.max(0, Math.min(300, Math.round(+x.fadeBefore) || 0));
     // “ends at”: these times are when the songs finish
     const finish = [...new Set((Array.isArray(x.finish) ? x.finish : []).map(String).map(tidyTime))].filter(t => times.includes(t)).sort();
-    if (finish.length && songs.some(s => YT_LIVE_PAGE.test(s.path))) return { error: 'A YouTube live has no length, so it can’t use “Ends at” — use “Starts at” with “until”' };
+    const live = songs.some(s => YT_LIVE_PAGE.test(s.path));
+    if ((finish.length || own.some(e => e.finish)) && live) return { error: 'A YouTube live has no length, so it can’t use “Ends at” — use “Starts at” with “until”' };
     // end times, one for a start time (optional): never the same as its start; ends of times that are gone are dropped
     const ends = {};
     for (const [t, e] of Object.entries(x.ends && typeof x.ends === 'object' ? x.ends : {}).map(p => p.map(v => tidyTime(String(v || ''))))) {
@@ -1058,15 +1053,15 @@ class Scheduler {
       ends[t] = e;
     }
     // a channel's live page plays as long as it is live: it needs an end time
-    if (songs.some(s => YT_LIVE_PAGE.test(s.path)) && times.some(t => !ends[t])) return { error: 'A YouTube live needs an end time for every start time (“until”)' };
-    return { item: { name, ...fold, songs, times, ...(Object.keys(ends).length ? { ends } : {}), ...(finish.length ? { finish } : {}), repeat, date, days, card, after, volume, ...(fadeBefore ? { fadeBefore } : {}), ...(soft ? { soft } : {}), enabled: x.enabled !== false } };
+    if (live && (times.some(t => !ends[t]) || own.some(e => !e.until))) return { error: 'A YouTube live needs an end time for every start time (“until”)' };
+    return { item: { name, ...fold, songs, times, ...(Object.keys(ends).length ? { ends } : {}), ...(finish.length ? { finish } : {}), ...(own.length ? { own } : {}), ...days, card, after, volume, ...(fadeBefore ? { fadeBefore } : {}), ...(soft ? { soft } : {}), enabled: x.enabled !== false } };
   }
   async upsert(x) {
     await refreshDrives();
     const c = this.check(x || {});
     if (c.error) return { ok: false, error: c.error };
     // “ends at” with chosen songs: every length must be known, or there is no start to work out
-    if (c.item.finish && !isFolderItem(c.item)) {
+    if (this.hasFinish(c.item) && !isFolderItem(c.item)) {
       for (const f of this.timedSongs(c.item)) await this.measureFile(f.file);
       const r = this.runLength(c.item);
       if (r.unknown.length) return { ok: false, error: `“Ends at” needs every song’s length — it can’t be read for “${r.unknown[0]}”${r.unknown.length > 1 ? ` and ${r.unknown.length - 1} more` : ''}` };
@@ -1087,7 +1082,7 @@ class Scheduler {
     if (i >= 0) list[i] = item; else list.push(item);
     this.save(list);
     const n = this.nextPlay(item);
-    const day = n ? (ymd(n.at) === ymd(this.now()) ? 'today' : ymd(n.at)) : '';
+    const day = n ? (ymd(n.at) === ymd(this.now()) ? 'today' : Days.dayWords(ymd(n.at), this.now())) : '';
     const next = !n ? '' : !n.finish ? ` — next: ${day} ${clock(n.at)}`
       : isFolderItem(item) ? ` — it will end at ${n.t}; the start is worked out from the songs chosen`
         : ` — next: ${day} ${hms(n.at)}, to end at ${n.t}`;
@@ -1118,17 +1113,16 @@ class Scheduler {
     // with an end lasts
     const now = this.now();
     let endAt = 0;
-    for (const t of it.times || []) {
-      for (const d of [0, -1]) {
-        const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
-        const at = onDay(day, t), end = this.endOf(it, t, day);
-        if (end && at <= now && now < end) endAt = end.getTime();
+    for (const d of [0, -1]) {
+      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
+      for (const e of Days.hasOwn(it) ? Days.on(it, day) : Days.all(it)) {
+        const end = this.endAt(e, day);
+        if (end && onDay(day, e.t) <= now && now < end) endAt = end.getTime();
       }
     }
-    if (!endAt && it.ends) {
-      const t = (it.times || []).find(x => it.ends[x]);
-      const end = t && this.endOf(it, t, now);
-      if (end) endAt = now.getTime() + (end - onDay(now, t));
+    if (!endAt) {
+      const e = Days.all(it).find(x => this.endAt(x, now));
+      if (e) endAt = now.getTime() + (this.endAt(e, now) - onDay(now, e.t));
     }
     this.fire(it, hm(now), endAt, false);          // (a folder's next songs: not counted)
     return { ok: true };

@@ -7185,7 +7185,7 @@ function schedDrop(run, out) {
 async function schedDropGone() {
   if (!schedHeld.size && !alongWaiting.length) return;
   const r = await api.sched.list().catch(() => null); if (!r || !r.ok) return;
-  const gone = (id, key) => { const it = r.items.find(x => x.id === id); return !it || (!!key && (!r.on || !it.enabled || !(it.times || []).includes(key.slice(11)))); };
+  const gone = (id, key) => { const it = r.items.find(x => x.id === id); return !it || (!!key && (!r.on || !it.enabled || !Days.entry(it, key.slice(11), key.slice(0, 10)))); };
   for (const h of schedHeld) if (gone(h.id, h.key)) schedCancelHeld(h);
   for (let i = alongWaiting.length - 1; i >= 0; i--) if (gone(alongWaiting[i].item.id, alongWaiting[i].item.meta?.key || '')) alongWaiting.splice(i, 1);
   schedShowNow();
@@ -8001,6 +8001,7 @@ function whenText(n) {
   if (n.today) return 'next ' + n.time;
   const d = new Date(n.date + 'T00:00:00'), t = new Date(); t.setDate(t.getDate() + 1);
   const tomorrow = d.getFullYear() === t.getFullYear() && d.getMonth() === t.getMonth() && d.getDate() === t.getDate();
+  if (+d >= +Days.add(new Date(), 7)) return `${Days.datesWords([n.date], new Date())}, ${n.time}`;      // (a week away or more: the date, not only the day)
   return (tomorrow ? 'tomorrow ' : DAYS[d.getDay()] + ' ') + n.time;
 }
 // a folder in rotation, in words: "1 song at random", "2 songs by name"
@@ -8016,7 +8017,7 @@ function renderSchedules() {
   $('#schedList').classList.toggle('all-off', !SCHED.on);
   const el = $('#schedList');
   if (!SCHED.items.length) {
-    el.innerHTML = '<div class="empty">No schedules yet.<br>Press <b>Add schedule</b> to play songs at set times — every day, today only, on a date or on selected days.</div>';
+    el.innerHTML = '<div class="empty">No schedules yet.<br>Press <b>Add schedule</b> to play songs at set times — every day, today only, on dates you choose, from a day to a day, or on selected days.</div>';
     return;
   }
   el.innerHTML = SCHED.items.map(it => {
@@ -8029,7 +8030,7 @@ function renderSchedules() {
       <button class="icon-btn small sched-exp" data-act="expand" title="${open ? 'Hide' : 'Show'} what it does">${icon('chev')}</button>
       <input type="checkbox" class="sched-en" data-act="enable" title="This schedule on / off" ${it.enabled ? 'checked' : ''}>
       <div class="t"><div>${esc(it.name || (rot && rot.folderName) || (it.songs[0] && it.songs[0].name) || 'Schedule')}${preTag(it.fadeBefore, it.card)}</div>
-        <div class="sub">${esc(it.summary)} · ${esc(schedCardLabel(it.card))} · ${what}${waitN ? ` · <span class="se-where wait">${waitN} waiting to be copied to this computer</span>` : ''}</div></div>
+        <div class="sub" title="${esc(it.summary)}">${esc(it.summary)} · ${esc(schedCardLabel(it.card))} · ${what}${waitN ? ` · <span class="se-where wait">${waitN} waiting to be copied to this computer</span>` : ''}</div></div>
       <span class="sub sched-next">${esc(next)}</span>
       <button class="icon-btn small" data-act="run" title="Play it now (to try it)">${icon('playSmall')}</button>
       <button class="icon-btn small" data-act="edit" title="Edit">${icon('edit')}</button>
@@ -8042,11 +8043,12 @@ const schedOpen = new Set();
 let schedLogLines = null;           // the schedule log (read when a description or History is opened)
 function schedDescHtml(it) {
   const rot = it.source === 'folder' ? it.rotation : null;
-  const times = (it.times || []).slice().sort().map(t => ((it.finish || []).includes(t) ? `ending at ${t}${it.runSecs > 0 ? ` (starts ${finishStart(t, it.runSecs)} — the songs are ${mmss(it.runSecs)} long)` : ''}` : `at ${it.ends && it.ends[t] ? `${t}–${it.ends[t]}` : t}`));
-  const days = (it.days || []).slice().sort().map(d => DAYS[d]);
-  const when = it.repeat === 'daily' || days.length === 7 ? 'every day' : it.repeat === 'date' ? `only on ${it.date}` : `every ${days.join(', ')}`;
+  const one = (e) => (e.finish ? `ending at ${e.t}${it.runSecs > 0 ? ` (starts ${finishStart(e.t, it.runSecs)} — the songs are ${mmss(it.runSecs)} long)` : ''}` : `${Days.hasOwn(it) ? '' : 'at '}${e.until ? `${e.t}–${e.until}` : e.t}`);
+  const kind = Days.kind(it), days = Days.daysWords(it, new Date());
+  const when = Days.hasOwn(it) ? `each day at its own time — ${esc(Days.ownWords(it, new Date(), one, 12))}`
+    : `${Days.all(it).slice().sort((x, y) => x.t.localeCompare(y.t)).map(one).join(', ') || '(no time)'}${kind === 'period' ? ',' : ''} ${esc(kind === 'days' && days !== 'every day' ? `every ${days}` : kind === 'dates' && days !== 'today only' ? `only ${days}` : days)}`;
   const p = [];
-  p.push(`<b>When:</b> ${times.join(', ') || '(no time)'} ${when}.${Object.keys(it.ends || {}).length ? ' With an end time, its songs stop at the end time (and it still starts late, up to its end, if the player was closed).' : ''}`);
+  p.push(`<b>When:</b> ${when}.${Days.all(it).some(e => e.until) ? ' With an end time, its songs stop at the end time (and it still starts late, up to its end, if the player was closed).' : ''}`);
   if (rot) {
     const how = it.limit === 'time' ? `as many whole songs as fit in ${it.minutes || 5} min (none is cut off${rot.long ? `; ${rot.long} song${rot.long === 1 ? ' is' : 's are'} longer than that and left out` : ''})` : `${it.perRun || 1} song${(it.perRun || 1) === 1 ? '' : 's'}`;
     p.push(`<b>Songs:</b> each time ${how}, ${it.order === 'name' ? 'by name (1, 2, 3… going on from where it stopped)' : 'at random'}, from the folder “${esc(rot.folderName)}” <span class="sub">(${esc(it.folder)})</span>${rot.where === 'remote' ? ' — a network / USB folder: the next songs are copied to this computer first' : ''}.`);
@@ -8060,7 +8062,7 @@ function schedDescHtml(it) {
   const after = { resume: 'back to the song that was playing, where it was', next: 'the next song in the queue', stop: 'the music stops' }[it.after || 'resume'];
   p.push(main ? `<b>How:</b> on the player’s sound card — ${it.soft ? `the song playing then ends first${it.soft > 0 ? ` (after ${it.soft} min it cuts in)` : ''}` : 'the music fades out'}${it.fadeBefore ? ` from ${it.fadeBefore} s before the time (so the songs start exactly at the time)` : ''}, the songs play, then ${after}.`
     : `<b>How:</b> on ${esc(schedCardLabel(it.card))}, alongside the music (the music keeps playing), volume ${it.volume ?? 80}%.`);
-  p.push(`<b>Now:</b> ${it.done ? 'done — its date has passed' : !it.enabled ? 'off — it doesn’t play until it is turned on' : !SCHED.on ? 'the Scheduler is off' : `on — ${esc(whenText(it.next))}`}.`);
+  p.push(`<b>Now:</b> ${it.done ? `done — its ${Days.dates(it).length > 1 || Days.kind(it) === 'period' ? 'last day' : 'date'} has passed` : !it.enabled ? 'off — it doesn’t play until it is turned on' : !SCHED.on ? 'the Scheduler is off' : `on — ${esc(whenText(it.next))}`}.`);
   // its last times, from the log
   const name = it.name || (rot && rot.folderName) || '';
   if (schedLogLines && name) {
@@ -8281,7 +8283,7 @@ const seRule = (it) => JSON.stringify([it.folder || '', it.perRun, it.order, it.
 // when songs of `secs` seconds start, to end at t
 const finishStart = (t, secs) => clockFmt(todAt(t) - secs * 1000, true);
 function seLengthAsk() {
-  const it = seItem; if (!it || !it.finish.length) return;
+  const it = seItem; if (!it || !(sePick.own() ? sePick.entries().some(e => e.finish) : it.finish.length)) return;
   const fold = it.source === 'folder';
   const sig = JSON.stringify([it.source, it.card || 'main', fold ? seRule(it) : it.songs.map(s => s.path)]);
   if (sig === seLen.sig) return;
@@ -8294,17 +8296,22 @@ function seLengthAsk() {
       renderSeTimes();
     });
 }
+// when the songs of a time they END at will start, in words
+function seStartWords(t) {
+  const bad = seItem.source !== 'folder' && seItem.songs.some(s => liveLinkOf(s.path)) ? 'a YouTube live has no length' : seLen.unknown && seLen.unknown.length ? `the length of “${seLen.unknown[0]}” can’t be read` : '';
+  return { bad, start: bad || (!t ? '' : seLen.busy ? 'reading the length…' : seLen.secs > 0 ? `starts ${finishStart(t, seLen.secs)}` : seLen.later ? 'the start is worked out when you save' : 'add songs to see the start') };
+}
 // each time with its end (“until”, optional); a YouTube live needs one: a time without it is outlined in amber.
 // An end time shows when its songs start
 function renderSeTimes() {
   const it = seItem; if (!it) return;
   seLengthAsk();
   const ends = it.ends || {}, hasLive = it.source !== 'folder' && it.songs.some(s => liveLinkOf(s.path));
+  if (sePick.own()) sePick.hints();
   const x = (t) => `<button data-t="${esc(t)}" title="Take this time out">${icon('x')}</button>`;
   const chip = (t) => {
     if (!it.finish.includes(t)) return `<span class="se-chip${hasLive && !ends[t] ? ' warn' : ''}" title="${ends[t] ? `From ${esc(t)} until ${esc(ends[t])}` : hasLive ? 'A YouTube live needs an end time: take this time out and add it again with “until”' : ''}">${esc(t)}${ends[t] ? ` – ${esc(ends[t])}` : ''}${x(t)}</span>`;
-    const bad = hasLive ? 'a YouTube live has no length' : seLen.unknown && seLen.unknown.length ? `the length of “${seLen.unknown[0]}” can’t be read` : '';
-    const start = bad || (seLen.busy ? 'reading the length…' : seLen.secs > 0 ? `starts ${finishStart(t, seLen.secs)}` : seLen.later ? 'the start is worked out when you save' : 'add songs to see the start');
+    const { bad, start } = seStartWords(t);
     return `<span class="se-chip${bad ? ' warn' : ''}" title="The songs finish at ${esc(t)}${!bad && seLen.secs > 0 ? ` — together they are ${mmss(seLen.secs)} long` : ''}">ends ${esc(t)} <small>· ${esc(start)}</small>${x(t)}</span>`;
   };
   $('#seTimes').innerHTML = it.times.length ? it.times.map(chip).join('') : '<span class="sub">No time yet — choose one below and press “Add this time”.</span>';
@@ -8322,14 +8329,12 @@ function editSchedule(it) {
   seItem.savedRule = it ? seRule(seItem) : '';
   seKind = 'start'; seLen = { sig: '' };
   $('#seUntil').value = ''; todWhole($('#seTime'));
-  seItem.ui = seItem.repeat === 'date' && SCHED && seItem.date === SCHED.today ? 'today' : seItem.repeat;
-  if (!seItem.date && SCHED) seItem.date = SCHED.today;
   $('#schedTitle').textContent = it ? 'Edit schedule' : 'New schedule';
   $('#schedListView').hidden = true; $('#schedEditView').hidden = false;
   $('#seName').value = seItem.name || '';
   $('#seEnabled').checked = seItem.enabled !== false;
   $('#seSearch').value = ''; $('#seResults').hidden = true; $('#seYt').value = '';
-  $('#seDate').value = seItem.date || '';
+  sePick.open(seItem);
   $('#seVol').value = seItem.volume ?? 80; $('#seVolNum').textContent = String(seItem.volume ?? 80);
   fillSchedPlaylists(); fillSchedLiveChannels(); fillSchedCards(); renderEditor();
   const d = $('#schedModal .dialog'); if (!d.dataset.moved) openModal('#schedModal');   // taller now: centred again
@@ -8382,10 +8387,6 @@ function renderEditor() {
   $('#seTimeNote').textContent = byEnd
     ? '“Ends at”: the songs finish at this time. The player adds up their lengths and starts them that much earlier — a 5-minute song that ends at 07:00 starts at 06:55. If music is playing, it fades out just before the start.'
     : '“Starts at”: the songs start at this time. “until” is optional: the scheduled songs stop at that time, then what you choose below. A YouTube live needs it (a live stream never ends by itself); until then it reconnects by itself if it drops.';
-  $('#seRepeat').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.r === it.ui));
-  $('#seDateRow').hidden = it.ui !== 'date';
-  $('#seDays').hidden = it.ui !== 'days';
-  $('#seDays').querySelectorAll('button').forEach(b => b.classList.toggle('on', it.days.includes(+b.dataset.d)));
   const main = isMainCard(it.card);
   $('#seVolRow').hidden = main;
   $('#seAfterBox').hidden = !main;
@@ -8591,19 +8592,6 @@ $('#seTimes').addEventListener('click', (e) => {
   seItem.finish = seItem.finish.filter(t => t !== b.dataset.t);
   renderEditor();
 });
-$('#seRepeat').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-r]'); if (!b) return;
-  seItem.ui = b.dataset.r;
-  if (seItem.ui === 'days' && !seItem.days.length) seItem.days = [0, 1, 2, 3, 4, 5, 6];
-  renderEditor();
-});
-$('#seDays').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-d]'); if (!b) return;
-  const d = +b.dataset.d;
-  seItem.days = seItem.days.includes(d) ? seItem.days.filter(x => x !== d) : [...seItem.days, d];
-  renderEditor();
-});
-$('#seDate').addEventListener('change', (e) => { seItem.date = e.target.value; });
 $('#seCard').addEventListener('change', (e) => { seItem.card = e.target.value; renderEditor(); });
 $('#seVol').addEventListener('input', (e) => { seItem.volume = +e.target.value; $('#seVolNum').textContent = e.target.value; });
 // “fade the playing song out … s before the time” (off: the music fades out at the time)
@@ -8616,13 +8604,16 @@ $('#seAfter').addEventListener('click', (e) => { const b = e.target.closest('[da
 $('#seCancel').onclick = () => showSchedList();
 $('#seSave').onclick = async () => {
   const it = seItem; if (!it) return;
+  // the days; with “each day has its own time” its times are there (or the same ones for all days)
+  const { error, times: all, ...days } = sePick.pack();
+  if (error) { toast(error); return; }
+  if (all) Object.assign(it, Days.split(all));
   const item = {
-    id: it.id, name: $('#seName').value.trim(), songs: it.songs.map(s => ({ path: s.path, name: s.name, ...(s.from ? { from: s.from } : {}) })), times: it.times,
+    id: it.id, name: $('#seName').value.trim(), songs: it.songs.map(s => ({ path: s.path, name: s.name, ...(s.from ? { from: s.from } : {}) })), times: days.own ? [] : it.times,
     source: it.source, folder: it.folder || '', perRun: it.perRun || 1, order: it.order, limit: it.limit, minutes: it.minutes || 5,
     ends: Object.fromEntries(Object.entries(it.ends || {}).filter(([t]) => it.times.includes(t) && !it.finish.includes(t))),
-    finish: it.finish.filter(t => it.times.includes(t)), ...(it.finish.length && seLen.secs > 0 ? { runSecs: seLen.secs } : {}),      // (runSecs: for the overlap warning)
-    repeat: it.ui === 'today' ? 'date' : it.ui, date: it.ui === 'today' ? (SCHED ? SCHED.today : '') : $('#seDate').value,
-    days: it.days, card: it.card || 'main', after: it.after || 'resume', volume: it.volume ?? 80, enabled: $('#seEnabled').checked,
+    finish: it.finish.filter(t => it.times.includes(t)), ...(seLen.secs > 0 ? { runSecs: seLen.secs } : {}),      // (runSecs: for the overlap warning)
+    ...days, card: it.card || 'main', after: it.after || 'resume', volume: it.volume ?? 80, enabled: $('#seEnabled').checked,
     fadeBefore: isMainCard(it.card) && $('#sePreOn').checked ? sePreSecs() : 0, soft: isMainCard(it.card) ? +$('#seSoft').value || 0 : 0,
   };
   if (schedWarn && item.enabled) {
@@ -8898,42 +8889,45 @@ $('#schedWarnSet').addEventListener('change', (e) => { schedWarn = e.target.chec
 // the times of `item` that run into another schedule's (or its own), as lines of words
 // how long a time of a schedule lasts: { m: minutes, sure } — until its end time, else the length of its songs (4 minutes
 // for one not measured yet)
-function schedTimeLen(it, t) {
-  const mins = (x) => todSecs(x) / 60;
-  const e = it.ends && it.ends[t];
-  if (e) { let d = mins(e) - mins(t); if (d <= 0) d += 1440; return { m: d, sure: true }; }
-  if ((it.finish || []).includes(t) && it.runSecs > 0) return { m: it.runSecs / 60, sure: true };
+// (e: { t, until, finish } — as days.js gives the times of a day)
+function schedTimeLen(it, e) {
+  if (e.until) { let d = todSecs(e.until) - todSecs(e.t); if (d <= 0) d += 86400; return { m: d / 60, sure: true }; }
+  if (e.finish && it.runSecs > 0) return { m: it.runSecs / 60, sure: true };
   if (it.source === 'folder' && it.folder) return it.limit === 'time' ? { m: it.minutes || 5, sure: true } : { m: (it.perRun || 1) * 4, sure: false };
   let secs = 0, sure = true;
   for (const s of it.songs || []) { const d = durations.get(s.path); if (d > 0) secs += d; else { secs += 240; sure = false; } }
   return { m: Math.max(1, secs / 60), sure };
 }
+// (the real days are compared, each with the times it has: also a time that runs past midnight into the next day's)
 function schedOverlaps(item, others = (SCHED && SCHED.items) || []) {
-  const mins = (t) => todSecs(t) / 60;
-  const hm = (m) => { m = ((Math.round(m) % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
-  const lenOf = schedTimeLen;
-  const days = (it) => it.repeat === 'daily' ? [0, 1, 2, 3, 4, 5, 6] : it.repeat === 'days' ? (it.days || []) : it.repeat === 'date' && /^\d{4}-\d\d-\d\d$/.test(it.date || '') ? [new Date(it.date + 'T12:00:00').getDay()] : [];
-  const sameDay = (a, b) => a.repeat === 'date' && b.repeat === 'date' ? a.date === b.date : days(a).some(d => days(b).includes(d));
-  const span = (it, t) => {
-    const l = lenOf(it, t);
-    if ((it.finish || []).includes(t)) return { a: mins(t) - l.m, b: mins(t), txt: `${l.sure ? '' : 'about '}${hm(mins(t) - l.m)}–${t}` };      // (“ends at”)
-    return { a: mins(t), b: mins(t) + l.m, txt: `${t}–${(it.ends && it.ends[t]) || `${l.sure ? '' : 'about '}${hm(mins(t) + l.m)}`}` };
+  const today = new Date(), spans = new Map();
+  const on = (it, day) => {                    // the times of a day: { a, b (ms), txt }
+    const k = `${it === item ? '' : it.id} ${Days.ymd(day)}`;
+    if (!spans.has(k)) spans.set(k, Days.on(it, day).map(e => {
+      const l = schedTimeLen(it, e), at = todAt(e.t, day), ms = l.m * 60000, w = (x) => `${l.sure ? '' : 'about '}${hmOf(Math.round(x / 60000) * 60000)}`;
+      return e.finish ? { a: at - ms, b: at, txt: `${w(at - ms)}–${e.t}` } : { a: at, b: at + ms, txt: `${e.t}–${e.until || w(at + ms)}` };
+    }));
+    return spans.get(k);
   };
-  const out = [], title = (it) => it.name || (it.rotation && it.rotation.folderName) || (it.songs && it.songs[0] && it.songs[0].name) || 'a schedule';
+  const dated = (it) => ['dates', 'period'].includes(Days.kind(it));
+  // the days to look at: those of the one with a last day; of two that go on, a week
+  const daysOf = (it) => { const l = [], end = Days.add(today, 7); for (const d of Days.next(it, today)) { if (!dated(it) && d >= end) break; l.push(d); } return l; };
+  const out = new Map(), title = (it) => it.name || (it.rotation && it.rotation.folderName) || (it.songs && it.songs[0] && it.songs[0].name) || 'a schedule';
+  const say = (words, day, only) => { if (!out.has(words)) out.set(words, only ? ` — ${dated(only) ? `on ${Days.dayWords(Days.ymd(day), today)}` : `on ${Days.DAY[day.getDay()]}`}` : ''); };
+  const meet = (x, y) => x.a < y.b && y.a < x.b;
   for (const o of others) {
-    if (!o || o.id === item.id || o.enabled === false || o.done) continue;
-    if ((o.card || 'main') !== (item.card || 'main') || !sameDay(item, o)) continue;
-    for (const t of item.times || []) for (const u of o.times || []) {
-      const x = span(item, t), y = span(o, u);
-      if (x.a < y.b && y.a < x.b) out.push(`${x.txt} runs into “${title(o)}” (${y.txt})`);
+    if (!o || o.id === item.id || o.enabled === false || o.done || (o.card || 'main') !== (item.card || 'main')) continue;
+    const byItem = dated(item) || !dated(o), only = [item, o].find(dated) || [item, o].find(Days.hasOwn) || null;
+    for (const day of daysOf(byItem ? item : o)) for (const n of [0, -1, 1]) for (const p of on(byItem ? item : o, day)) for (const q of on(byItem ? o : item, Days.add(day, n))) {
+      const [x, y] = byItem ? [p, q] : [q, p];
+      if (meet(x, y)) say(`${x.txt} runs into “${title(o)}” (${y.txt})`, day, only);
     }
   }
-  const own = [...(item.times || [])].sort();
-  for (let i = 0; i < own.length; i++) for (let j = i + 1; j < own.length; j++) {
-    const x = span(item, own[i]), y = span(item, own[j]);
-    if (x.a < y.b && y.a < x.b) out.push(`${x.txt} runs into its own time ${y.txt}`);
+  for (const day of daysOf(item)) {
+    const l = on(item, day);
+    l.forEach((x, i) => { for (const y of [...l.slice(i + 1), ...on(item, Days.add(day, 1))]) if (meet(x, y)) say(`${x.txt} runs into its own time ${y.txt}`, day, dated(item) || Days.hasOwn(item) ? item : null); });
   }
-  return out;
+  return [...out].map(([w, d]) => w + d);
 }
 
 // ---------------- keep the computer awake ----------------
@@ -9046,7 +9040,7 @@ const REC_COMPUTER_OK = api.platform === 'win32';
 const REC_SPLITS = [0, 15, 30, 60, 120, 240], REC_SILENCES = [0, 30, 60, 120, 300];
 const REC_MIN_FREE = 500 * 1048576;              // a recording stops, and is saved, before the drive is full
 var recCfg = { source: 'default', sourceName: '', format: 'mp3', kbps: 192, mono: false, gain: 100, prefix: '', confirmStop: true, markList: false, split: 0, silence: 60 };   // gain: the recording volume, 0–200 % · split: a new file every … minutes · silence: warn after … seconds without sound
-var rec = { on: false, paused: false, starting: false, ctx: null, stream: null, src: null, node: null, mute: null, tap: null, source: '', file: '', frames: 0, rate: 48000, peak: [0, 0], peakAt: 0, at: 0, stopAt: 0, listeners: new Set() };
+var rec = { on: false, paused: false, starting: false, ctx: null, stream: null, src: null, node: null, mute: null, tap: null, source: '', file: '', frames: 0, rate: 48000, peak: [0, 0], peakAt: 0, at: 0, stopAt: 0, away: 0, awayNo: 0, inAt: 0, gap: false, stuck: 0, listeners: new Set() };
 const recEmit = () => { for (const f of rec.listeners) { try { f(); } catch {} } };
 const recSecs = () => rec.frames / (rec.rate || 48000);
 const recSaveCfg = () => api.setConfig({ rec: recCfg });
@@ -9111,19 +9105,16 @@ function recListen(sourceId = recCfg.source) {
 async function recOpenInput(sourceId) {
   if (rec.on || (rec.starting && rec.ctx && rec.source === sourceId)) return;
   await recClose();
-  const inp = await recInput(sourceId, recCfg.gain, (d) => {
-    rec.peak = d.peak; rec.peakAt = performance.now();
-    if (Math.max(d.peak[0], d.peak[1]) > REC_QUIET) rec.heardAt = rec.peakAt;
-    if (rec.on && !rec.paused) { rec.frames += d.pcm.byteLength / 4; api.rec.data(d.pcm); }
-  }, (lost) => { if (rec.inp === lost) recLost(); });
-  Object.assign(rec, { inp, ctx: inp.ctx, source: sourceId, rate: inp.rate, heardAt: performance.now() });
+  const inp = await recInput(sourceId, recCfg.gain, recPiece, (lost) => { if (rec.inp === lost) recLost(); });
+  Object.assign(rec, { inp, ctx: inp.ctx, source: sourceId, rate: inp.rate, heardAt: performance.now(), peakAt: performance.now(), gap: false });
   recEmit();
 }
 // a sound source is opened and listened to (the Recorder, and Recorders 1–3 — each opens its own):
 //   onPiece({ pcm, peak: [left, right] }) about twelve times a second · onLost(input): it was unplugged
-// → { ctx, rate, setGain(0–200), close() }
+//   again: { rate } — it is opened again for a file that goes on: at that rate, and only when sound really comes in
+// → { ctx, rate, who: (promise) which input it is, setGain(0–200), close() }
 const REC_QUIET = 0.001;                         // (−60 dB: below it, nothing is heard)
-async function recInput(sourceId, gain, onPiece, onLost) {
+async function recInput(sourceId, gain, onPiece, onLost, again = null) {
   if (String(sourceId).startsWith(REC_CARD)) return recCard(sourceId.slice(REC_CARD.length), gain, onPiece, onLost);
   let stream, tap = null;
   if (sourceId === REC_PLAYER) {
@@ -9143,8 +9134,10 @@ async function recInput(sourceId, gain, onPiece, onLost) {
       ...(sourceId && sourceId !== 'default' ? { deviceId: { exact: sourceId } } : {}),
       echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } } });   // (the sound as it is: nothing "improved")
   }
-  const ctx = new AudioContext({ latencyHint: 'playback' });
+  const ctx = new AudioContext({ latencyHint: 'playback', ...(again ? { sampleRate: again.rate } : {}) });
   try {
+    const own = sourceId !== REC_PLAYER && sourceId !== REC_COMPUTER;            // (a sound input of the computer)
+    if (again && own && !(await recHears(stream.getAudioTracks()[0]))) throw new Error('no sound comes in yet');
     await ctx.audioWorklet.addModule('rec-worklet.js');
     const src = ctx.createMediaStreamSource(stream);
     const node = new AudioWorkletNode(ctx, 'bk-rec', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
@@ -9153,7 +9146,7 @@ async function recInput(sourceId, gain, onPiece, onLost) {
     src.connect(vol); vol.connect(node); node.connect(mute); mute.connect(ctx.destination);
     node.port.onmessage = (e) => onPiece(e.data);
     if (ctx.state !== 'running') await ctx.resume().catch(() => {});
-    const inp = { ctx, rate: ctx.sampleRate, closed: false,
+    const inp = { ctx, rate: ctx.sampleRate, closed: false, who: own ? recWho(sourceId, stream.getAudioTracks()[0]) : Promise.resolve(null),
       setGain: (v) => vol.gain.setTargetAtTime(v / 100, ctx.currentTime, 0.02),
       close: async () => {
         if (inp.closed) return; inp.closed = true;
@@ -9178,7 +9171,7 @@ async function recCard(name, gain, onPiece, onLost) {
   const r = await api.card.open(name);
   if (!r || !r.ok) throw new Error((r && r.error) || 'The sound card can’t be listened to');
   let g = gain / 100;
-  const inp = { ctx: null, rate: r.rate, closed: false, setGain: (v) => { g = v / 100; }, close: async () => { if (inp.closed) return; inp.closed = true; recCards.delete(r.id); api.card.close(r.id); } };
+  const inp = { ctx: null, rate: r.rate, closed: false, who: Promise.resolve(null), setGain: (v) => { g = v / 100; }, close: async () => { if (inp.closed) return; inp.closed = true; recCards.delete(r.id); api.card.close(r.id); } };
   inp.ctx = inp;
   recCards.set(r.id, { data: (buf) => {
     const s = new Int16Array(buf.slice().buffer), peak = [0, 0];
@@ -9192,10 +9185,111 @@ async function recCard(name, gain, onPiece, onLost) {
   }, lost: () => { if (!inp.closed) { inp.closed = true; onLost(inp); } } });
   return inp;
 }
-async function recLost() {
-  const was = rec.on;
-  if (was) { const r = await recStop(); toast(r && r.ok ? `The sound input went away — the recording was saved (${fmtTime(Math.round(r.secs))})` : 'The sound input went away — the recording stopped'); }
+// ---- the sound goes away while it records (a cable, a USB card that is gone for a moment): the recording waits for it
+// and goes on in the same file; the time between is silence, so the file keeps to the clock. The same for the Recorder
+// and Recorders 1–3. r: rec or one of the rack — { on, paused, rate, frames, inp, away: since when it waits (0: it does
+// not), awayNo, inAt: when the last sound came, gap: silence is still to be written } ----
+const REC_WAIT = 60000;                          // it waits for a minute; then the file is saved (a planned recording is tried again)
+const recSleep = (ms) => new Promise(r => setTimeout(r, ms));
+// sound really comes in: a card that is just coming up can be opened and give nothing
+async function recHears(track, ms = 3000) {
+  if (typeof MediaStreamTrackProcessor !== 'function' || !track) return true;
+  const t = track.clone(); let rd = null;
+  try {
+    rd = new MediaStreamTrackProcessor({ track: t }).readable.getReader();
+    const r = await Promise.race([rd.read(), recSleep(ms)]);
+    if (r && r.value) r.value.close();
+    return !!(r && r.value);
+  } catch { return true; } finally { if (rd) rd.cancel().catch(() => {}); t.stop(); }
+}
+const recInputs = async () => (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+// which input it is: { id, name } — “System default” stands for the one that is the default at this moment
+async function recWho(sourceId, track) {
+  const name = (track && track.label) || '';
+  try {
+    if (sourceId !== 'default' && sourceId !== 'communications') return { id: sourceId, name };
+    const l = await recInputs(), d = l.find(x => x.deviceId === sourceId);
+    const real = d && l.find(x => x.deviceId !== 'default' && x.deviceId !== 'communications' && x.groupId === d.groupId && x.label && d.label.endsWith(x.label));
+    return real ? { id: real.deviceId, name: real.label } : { id: sourceId, name: (d && d.label) || name };
+  } catch { return { id: sourceId, name }; }
+}
+// the id of the same input now, '' while it is not there — never another one, also when it is the default meanwhile.
+// had: the inputs that were there when it went away (Windows may give it another id when it comes back)
+async function recAgainId(source, who, had = null) {
+  if (source === REC_PLAYER || source === REC_COMPUTER || source.startsWith(REC_CARD) || !who) return source;
+  const l = await recInputs(), o = l.find(d => d.deviceId === who.id);
+  if (o) return who.id !== 'default' && who.id !== 'communications' || o.label === who.name ? who.id : '';
+  const same = l.find(d => d.label && d.label === who.name && d.deviceId !== 'default' && d.deviceId !== 'communications' && !(had && had.has(d.deviceId)));
+  return same ? same.deviceId : '';
+}
+// the time since the last sound goes into the file as silence
+function recFill(r, send, until = Date.now()) {
+  let n = Math.round((until - r.inAt) / 1000 * r.rate);
+  r.inAt = Math.max(r.inAt, until);
+  if (n <= 0 || !r.on || r.paused) return;
+  r.frames += n;
+  for (; n > 0; n -= r.rate) send(new ArrayBuffer(Math.min(n, r.rate) * 4));
+}
+// a piece of sound for the file (the first one after a gap: the silence goes before it)
+function recPut(r, pcm, send) {
+  const now = Date.now(), n = pcm.byteLength / 4;
+  if (r.gap) { r.gap = false; recFill(r, send, now - n / r.rate * 1000); }
+  r.inAt = now;
+  if (r.on && !r.paused) { r.frames += n; send(pcm); }
+}
+// it is opened again as soon as it is there → 'back', 'late' (not within a minute) or 'over' (stopped meanwhile)
+// o: { source, gain: () => 0–200, onPiece, onLost }
+async function recComeBack(r, o) {
+  const no = ++r.awayNo, was = r.inp, who = was ? await was.who.catch(() => null) : null, over = () => r.awayNo !== no || !r.on;
+  if (over()) return 'over';
+  const card = o.source.startsWith(REC_CARD), had = new Set((await recInputs().catch(() => [])).map(d => d.deviceId));
+  r.who = who; r.inp = null;
+  if (was) was.close();
+  for (;;) {
+    if (over()) return 'over';
+    if (!r.paused && Date.now() - r.away >= REC_WAIT) return 'late';
+    let inp = null, open = false, gone = false;
+    try {
+      const id = await recAgainId(o.source, who, had);
+      if (id) {
+        const p = recInput(id, o.gain(), (d) => { if (open) o.onPiece(d); }, (lost) => { gone = true; if (open) o.onLost(lost); }, { rate: r.rate });
+        inp = await Promise.race([p, recSleep(card ? 25000 : 8000)]);
+        if (!inp) p.then(late => late.close()).catch(() => {});                 // (it does not answer: tried anew)
+      }
+    } catch {}
+    if (inp && (over() || gone || inp.rate !== r.rate)) { await inp.close(); inp = null; if (over()) return 'over'; }
+    if (inp) { open = true; r.inp = inp; r.away = 0; r.peakAt = r.heardAt = performance.now(); return 'back'; }
+    await recSleep(card ? 1500 : 300);
+  }
+}
+// when a planned recording that ended too early starts again (a short file: a minute later, so no row of tiny files is made)
+const recAgainAt = (began, now = Date.now()) => now + (now - began >= 60000 ? 5000 : 60000);
+const recAwayWords = (ms) => { const s = Math.max(1, Math.round(ms / 1000)); return s === 1 ? 'a second' : `${s} seconds`; };
+const recLog = (words) => api.rec.log(`●  Recorder: ${words}`);
+const recPiece = (d) => {
+  rec.peak = d.peak; rec.peakAt = performance.now();
+  if (Math.max(d.peak[0], d.peak[1]) > REC_QUIET) rec.heardAt = rec.peakAt;
+  recPut(rec, d.pcm, api.rec.data);
+};
+async function recLost(why = 'the sound input went away') {
+  if (!rec.on) return recClose();
+  if (rec.away) return;
+  const source = rec.source, from = rec.inAt;
+  Object.assign(rec, { away: rec.paused ? Date.now() : from, gap: true, ctx: null, quiet: false, peak: [0, 0] });
+  toast(`Recorder: ${why} — the recording waits for it`, 9000); recLog(`⚠ ${why} — the recording waits for it`); recEmit();
+  const w = await recComeBack(rec, { source, gain: () => recCfg.gain, onPiece: recPiece, onLost: (lost) => { if (rec.inp === lost) recLost(); } });
+  if (w === 'over') return;
+  if (w === 'back') {
+    rec.ctx = rec.inp.ctx;
+    const words = `the sound is back after ${recAwayWords(Date.now() - from)} — the recording goes on in the same file`;
+    toast(`Recorder: ${words}`, 5000); recLog(words); recEmit();
+    return;
+  }
+  const plan = rec.sched, r = await recStop(true), again = plan ? ` — it is tried again${plan.endAt ? ` until ${hmOf(plan.endAt)}` : ''}` : '';
   await recClose();
+  if (r && r.ok) recLastSaved = r;
+  recProblem = r && r.ok ? `The sound did not come back: what was recorded is saved (${fmtTime(Math.round(r.secs))})${again}` : `The sound did not come back, and the recording could not be saved: ${(r && r.error) || 'unknown problem'}${again}`;
+  toast(`Recorder: ${recProblem}`, 12000); recLog('⚠ ' + recProblem[0].toLowerCase() + recProblem.slice(1)); recUi();
 }
 // the recording volume: 100 % is the sound as it comes in, up to 200 % for a quiet input
 function recSetGain(v, keep = true) {
@@ -9209,28 +9303,36 @@ function recFileName(at = new Date(), start = recCfg.prefix) {
   return `${String(start || '').trim() || 'Recording'} ${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())} ${p(at.getHours())}-${p(at.getMinutes())}-${p(at.getSeconds())}`;
 }
 // name: the file's name (empty: “Recording 2026-12-09 19-50-12”, or the start chosen in Settings)
-async function recStart(name = recFileName()) {
+// a planned recording that starts again — need: the space it wants on the drive · who: the input it had (“System default” may be another one now)
+async function recStart(name = recFileName(), { need = REC_MIN_FREE, who = null } = {}) {
   if (rec.on || rec.starting) return { error: 'A recording is already running' };
   rec.starting = true;
   try {
     await recOpening;      // (the input still being opened: that one is used)
     const free = await api.rec.free().catch(() => null);
-    if (free !== null && free < REC_MIN_FREE) return { error: `Only ${recMb(free)} is free on the drive of the recordings folder — choose another folder in Settings › Recording` };
-    if (!rec.ctx || rec.source !== recCfg.source) await recListen(recCfg.source);
+    if (free !== null && free < need) return { error: `Only ${recMb(free)} is free on the drive of the recordings folder — choose another folder in Settings › Recording` };
+    const source = who && recCfg.source === 'default' ? await recAgainId('default', who) : recCfg.source;
+    if (!source) return { error: `“${who.name}” is not connected` };
+    if (!rec.ctx || rec.source !== source) await recListen(source);
     const r = await api.rec.start({ name, format: recCfg.format, kbps: recCfg.kbps, mono: recCfg.mono, rate: rec.rate, markList: recCfg.markList });
     if (!r || !r.ok) return { error: (r && r.error) || 'The recording could not start' };
-    Object.assign(rec, { on: true, paused: false, frames: 0, file: r.file, at: Date.now(), marks: 0, lastMark: null, sched: null, stopAt: 0, splitAt: recNextFile(recCfg.split), parts: 1, heardAt: performance.now(), quiet: false });
+    Object.assign(rec, { on: true, paused: false, frames: 0, file: r.file, at: Date.now(), marks: 0, lastMark: null, sched: null, stopAt: 0, splitAt: recNextFile(recCfg.split), parts: 1, heardAt: performance.now(), peakAt: performance.now(), inAt: Date.now(), quiet: false, away: 0, gap: false, stuck: 0, who: null });
     recFreeAt = 0;
     recEmit();
     return r;
   } catch (err) { return { error: recWhy(err) }; }
   finally { rec.starting = false; }
 }
-function recPause(on = !rec.paused) { if (!rec.on) return; rec.paused = !!on; recEmit(); }
+function recPause(on = !rec.paused) {
+  if (!rec.on || !!on === rec.paused) return;
+  if (rec.away) { if (on) recFill(rec, api.rec.data); else rec.away = rec.inAt = Date.now(); }       // (while it waits for the sound: the pause itself is not in the file)
+  rec.paused = !!on; recEmit();
+}
 // a marker at this moment of the recording ("Marker 01", "Marker 02" …, as Adobe Audition names them): it is kept in
 // the file itself (WAV, MP3) or in a list beside it, and shows at its place when the recording is opened in an editor
 async function recMark(name) {
   if (!rec.on) return null;
+  if (rec.away) recFill(rec, api.rec.data);      // (it waits for the sound: the marker stands at its time)
   const r = await api.rec.mark(name).catch(e => ({ error: String((e && e.message) || e) }));
   if (!r || !r.ok) { toast(`Recorder: ${(r && r.error) || 'the marker could not be placed'}`); return r; }
   rec.marks = r.count; rec.lastMark = r;
@@ -9240,18 +9342,21 @@ async function recMark(name) {
   return r;
 }
 // the file is finished: { ok, file, size, secs } — the source stays open (its meters go on) until recClose
-async function recStop() {
+// again: it ended too early — a planned recording is not done with it, it starts again as soon as it can
+async function recStop(again = false) {
   if (!rec.on) return { error: 'Nothing is being recorded' };
-  rec.on = false; rec.paused = false; rec.stopAt = 0; recSchedOver();
+  recSchedOver(again); recOff();
   const r = await api.rec.stop().catch(e => ({ error: String((e && e.message) || e) }));
   recEmit();
   return r;
 }
+const recOff = () => Object.assign(rec, { on: false, paused: false, stopAt: 0, away: 0, awayNo: rec.awayNo + 1, gap: false });
 // the file could not be written any more (the disk is full, the drive went away)
 api.onRecEnded((info) => {
   if (!rec.on) return;
-  rec.on = false; rec.paused = false; rec.stopAt = 0; recSchedOver(); recEmit();
-  toast(`The recording stopped: ${(info && info.error) || 'the file could not be written'}`);
+  const plan = rec.sched; recSchedOver(true); recOff();
+  recProblem = `The recording stopped: ${(info && info.error) || 'the file could not be written'}${plan ? ' — it is tried again' : ''}`;
+  toast(recProblem, 9000); recLog('⚠ ' + recProblem[0].toLowerCase() + recProblem.slice(1)); recEmit();
 });
 // ---- while it records: a new file every … minutes, a warning when no sound comes in, and the drive's free space ----
 // the next time of the clock a new file begins: every hour is on the hour (0: never). A file is never shorter than a minute
@@ -9264,6 +9369,7 @@ function recNextFile(minutes, now = Date.now()) {
 }
 // the next file of the same recording; nothing is lost between the two (recorder.js)
 async function recNext() {
+  if (rec.away) recFill(rec, api.rec.data);      // (it waits for the sound: each file still has its own time)
   rec.splitAt = recNextFile(recCfg.split);
   const name = rec.sched && rec.sched.file ? recFileName(new Date(), rec.sched.file) : recFileName();
   const r = await api.rec.next(name).catch(e => ({ error: String((e && e.message) || e) }));
@@ -9278,7 +9384,9 @@ setInterval(async () => {
   recCareBusy = true;
   try {
     const now = performance.now();
-    if (rec.paused) rec.heardAt = now;
+    if (rec.paused || rec.away) rec.heardAt = now;
+    rec.stuck = !rec.away && now - rec.peakAt > 6000 ? rec.stuck + 1 : 0;
+    if (rec.stuck > 2) { rec.stuck = 0; recLost('the sound input stopped answering'); }     // (not at once: after the computer slept it may only be late)
     const quiet = recCfg.silence > 0 && now - rec.heardAt > recCfg.silence * 1000;
     if (quiet !== rec.quiet) {
       rec.quiet = quiet; recEmit();
@@ -9289,9 +9397,10 @@ setInterval(async () => {
       recFreeAt = now;
       const free = await api.rec.free().catch(() => null);
       if (rec.on && free !== null && free < REC_MIN_FREE) {
-        await recFinish();
-        recProblem = `The recording was stopped and saved: only ${recMb(free)} is free on that drive`;
-        toast(recProblem, 12000); recUi();
+        const plan = rec.sched;
+        await recFinish(true);
+        recProblem = `The recording was stopped and saved: only ${recMb(free)} is free on that drive${plan ? ' — it is tried again when there is more' : ''}`;
+        toast(recProblem, 12000); recLog('⚠ ' + recProblem[0].toLowerCase() + recProblem.slice(1)); recUi();
       }
     }
   } catch {} finally { recCareBusy = false; }
@@ -9343,6 +9452,7 @@ async function openRecorder() {
       <div class="rec-marks" id="recMarks" hidden></div>
       <div class="rec-vol"><span>Recording volume</span><input type="range" id="recGain" class="range" min="0" max="200" step="1" value="100" aria-label="Recording volume"><b id="recGainNum">100%</b></div>
       <div class="rec-sum"><div class="t" id="recSum"></div><button id="recSet" title="What is recorded from, the format and the folder: Settings › Recording">${svg('gear')}<span>Settings</span></button></div>
+      <div class="saves-in" id="recIn"><span>Saves in</span><span class="path"></span><button title="Open this folder">Open</button></div>
       <div class="rec-last" id="recLast" hidden></div>
       </div>
       <div class="rec-ask" id="recAsk" hidden><div class="rec-ask-box" role="alertdialog" aria-label="Stop the recording?">
@@ -9386,6 +9496,7 @@ async function openRecorder() {
   recEl('recGain').addEventListener('input', (e) => { recSetGain(e.target.value, false); recUi(); });
   recEl('recGain').addEventListener('change', (e) => recSetGain(e.target.value));
   recEl('recGain').addEventListener('dblclick', () => { recSetGain(100); recEl('recGain').value = '100'; recUi(); });      // (double-click: back to 100 %)
+  recEl('recIn').querySelector('button').onclick = () => api.rec.open();
   recEl('recSet').onclick = () => { api.showMain(); openSettings('Recording'); };
   recEl('recLast').addEventListener('click', (e) => { if (e.target.closest('[data-show]') && recLastSaved) api.reveal(recLastSaved.file); });
   win.addEventListener('keydown', (e) => {
@@ -9501,36 +9612,42 @@ setInterval(async () => {
     if (recLastSaved && !rec.on) toast(`The recording stopped at its set time — saved: ${recLastSaved.file.split(/[\\/]/).pop()} (${fmtTime(Math.round(recLastSaved.secs))})`);
   } finally { recStopBusy = false; }
 }, 500);
-async function recFinish() {
+async function recFinish(again = false) {
   if (!rec.on) return;
-  const r = await recStop();
+  const waited = !!rec.away, r = await recStop(again);
   if (r && r.ok) { recLastSaved = r; toast(`Recording saved: ${r.file.split(/[\\/]/).pop()} (${fmtTime(Math.round(r.secs))}, ${recMb(r.size)}${recMarkWords(r) ? ', ' + recMarkWords(r) : ''})`); }
   else { recProblem = (r && r.error) || 'The recording could not be saved'; toast(`Recorder: ${recProblem}`); }
-  if (!recWin || recWin.closed) recClose();
+  if (!recWin || recWin.closed) recClose(); else if (waited) { const p = recProblem; recOpenSource().then(() => { if (p) { recProblem = p; recUi(); } }); }
   recUi();
 }
 // "3 markers" — and where they are, when the file itself can't hold them
 const recMarkWords = (r) => !r || !r.markers ? '' : `${r.markers} marker${r.markers === 1 ? '' : 's'}${r.markersIn === 'list' ? ' in a list beside it' : ''}`;
+// “Saves in”: the folder of the recordings — in the Recorder, over the recording schedules and in the window of one
+function recInShow() {
+  for (const el of [recEl('recIn'), $('#recSchedIn'), $('#rsIn')]) { const p = el && el.querySelector('.path'); if (p && p.textContent !== recFolderNow) p.textContent = recFolderNow; }
+}
+async function recInAsk() { const i = await api.rec.info().catch(() => null); if (i) { recFolderNow = i.folder; recInShow(); } }
+for (const id of ['#recSchedIn', '#rsIn']) $(id).querySelector('button').onclick = () => api.rec.open();
 // what the window and the top bar's button show
 function recUi() {
   const mk = $('#recMarkBtn');
   if (mk) { mk.hidden = !rec.on; mk.title = `Place a marker at this moment of the recording${rec.marks ? ` — ${rec.marks} so far, the last at ${recClock(rec.lastMark.secs)}` : ''}`; }
   const b = $('#recBtn'), t = $('#recBtnTime');
   if (b) {
-    b.classList.toggle('rec-on', rec.on); b.classList.toggle('rec-paused', rec.on && rec.paused); b.classList.toggle('rec-quiet', rec.on && !!rec.quiet);
+    b.classList.toggle('rec-on', rec.on); b.classList.toggle('rec-paused', rec.on && rec.paused); b.classList.toggle('rec-quiet', rec.on && (!!rec.quiet || !!rec.away));
     t.hidden = !rec.on; if (rec.on) t.textContent = recClock(recSecs());
     const lf = $('#recBtnLeft'), sAt = recStopTime(), soon = !!sAt && sAt - Date.now() <= REC_STOP_SOON;
     if (lf) { lf.hidden = !soon; if (soon) lf.textContent = '■ ' + recStopLeft(sAt); }
     const wide = `${rec.on}|${soon}`;                 // (the button grew or shrank: the song's name in the middle makes room)
     if (recUi.wide !== wide) { recUi.wide = wide; requestAnimationFrame(layoutTopBar); setTimeout(layoutTopBar, 120); }
-    b.title = rec.on ? `Recording${rec.paused ? ' (paused)' : ''} — ${rec.file.split(/[\\/]/).pop()}${sAt ? ` — stops by itself at ${hmOf(sAt)}` : ''} — click for the Recorder` : 'Recorder — record from a microphone, a line input or a mixer (or what the player plays)';
+    b.title = rec.on ? `Recording${rec.paused ? ' (paused)' : rec.away ? ' (the sound went away: it waits for it)' : ''} — ${rec.file.split(/[\\/]/).pop()}${sAt ? ` — stops by itself at ${hmOf(sAt)}` : ''} — click for the Recorder` : 'Recorder — record from a microphone, a line input or a mixer (or what the player plays)';
   }
   if (!recEl('recTime')) return;
   recEl('recTime').textContent = recClock(rec.on ? recSecs() : 0);
   recEl('recDot').className = 'rec-dot' + (rec.on ? (rec.paused ? ' paused' : ' on') : '');
   const st = recEl('recStatus');
-  st.classList.toggle('warn', rec.on ? !!rec.quiet : !!recProblem);
-  st.textContent = rec.on && rec.quiet ? `It records, but no sound comes in — ${rec.file.split(/[\\/]/).pop()}` : rec.on ? `${rec.paused ? 'Paused' : 'Recording'} — ${rec.file.split(/[\\/]/).pop()} · about ${recMb(recSizeNow())}${recStopTime() ? ` · stops by itself at ${hmOf(recStopTime())}` : ''}`
+  st.classList.toggle('warn', rec.on ? !!rec.quiet || !!rec.away : !!recProblem);
+  st.textContent = rec.on && rec.away ? `The sound went away: the recording waits for it${rec.paused ? ' (paused)' : ''} — ${rec.file.split(/[\\/]/).pop()}` : rec.on && rec.quiet ? `It records, but no sound comes in — ${rec.file.split(/[\\/]/).pop()}` : rec.on ? `${rec.paused ? 'Paused' : 'Recording'} — ${rec.file.split(/[\\/]/).pop()} · about ${recMb(recSizeNow())}${recStopTime() ? ` · stops by itself at ${hmOf(recStopTime())}` : ''}`
     : recProblem ? recProblem : rec.ctx ? 'Ready — the meters show the sound coming in' : 'Opening the sound input…';
   recEl('recGo').disabled = rec.on || rec.starting; recEl('recPauseBtn').disabled = !rec.on; recEl('recStopBtn').disabled = !rec.on; recEl('recMarkW').disabled = !rec.on;
   {
@@ -9549,7 +9666,8 @@ function recUi() {
   setTimeout(recFit, 0);
   recEl('recGainNum').textContent = recCfg.gain + '%';
   recEl('recGain').style.setProperty('--p', (recCfg.gain / 2) + '%');
-  recEl('recSum').innerHTML = `<div>From: <b>${esc(recSourceWords())}</b></div><div>${esc(recFmtWords())}${recCfg.split ? ` · ${esc(recSplitWords(recCfg.split))}` : ''} · ${esc(recFolderNow)}</div>`;
+  recEl('recSum').innerHTML = `<div>From: <b>${esc(recSourceWords())}</b></div><div>${esc(recFmtWords())}${recCfg.split ? ` · ${esc(recSplitWords(recCfg.split))}` : ''}</div>`;
+  recInShow();
   const last = recEl('recLast');
   last.hidden = !recLastSaved || rec.on;
   if (recLastSaved && !rec.on) last.innerHTML = `<span>Saved: <b>${esc(recLastSaved.file.split(/[\\/]/).pop())}</b> · ${fmtTime(Math.round(recLastSaved.secs))} · ${recMb(recLastSaved.size)}${recMarkWords(recLastSaved) ? ' · ' + recMarkWords(recLastSaved) : ''}</span><button data-show>Show in folder</button>`;
@@ -9576,33 +9694,30 @@ $('#recBtn').onclick = openRecorder;
 // ---------- Recording schedules: the Recorder starts by itself at set times, and stops after a number of minutes or
 // at a time of the clock (they are listed in the Scheduler's window, under the schedules that play) ----------
 // one: { id, name, file: 'auto' | 'name', fileName, times: [{ t: 'HH:MM' or 'HH:MM:SS', stop: 'minutes' | 'time' | 'manual', minutes, until: as t }],
-//        repeat: 'daily' | 'date' | 'days', date: 'YYYY-MM-DD', days: [0 = Sunday … 6], enabled }
+//        the days, and own (each day has its own time): as in days.js, enabled }
 var recScheds = [], recSchedRuns = {}, rsItem = null, recSchedBusy = false, recSchedMaster = { on: true, at: 0 };
 const HM = TOD;
 const hmOf = (ms) => todOf(atHms(new Date(ms)));      // ('HH:MM', with its seconds when it has some)
 const ymdOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function recSchedClean(x) {
   if (!x || typeof x !== 'object') return null;
-  const seen = new Set(), times = [];
-  for (const e0 of Array.isArray(x.times) ? x.times : []) {
+  const seen = new Set(), one = (e0) => {
     const e = e0 && { ...e0, t: todOf(e0.t), until: todOf(e0.until) };
-    if (!e || !e.t || seen.has(e.t)) continue;
+    if (!e || !e.t) return null;
     const stop = e.stop === 'time' && e.until && e.until !== e.t ? 'time' : e.stop === 'manual' ? 'manual' : e.stop === 'minutes' || e.stop === undefined ? 'minutes' : 'manual';
-    seen.add(e.t);
-    times.push({ t: e.t, stop, minutes: Math.max(1, Math.min(1440, Math.round(+e.minutes) || 60)), until: stop === 'time' ? e.until : '' });
-  }
-  times.sort((a, b) => a.t.localeCompare(b.t));
+    return { t: e.t, stop, minutes: Math.max(1, Math.min(1440, Math.round(+e.minutes) || 60)), until: stop === 'time' ? e.until : '' };
+  };
+  const { error: _no, ...days } = Days.clean(x), own = Days.cleanOwn(x.own, days, one);
+  const times = own.length ? [] : (Array.isArray(x.times) ? x.times : []).map(one).filter(e => e && !seen.has(e.t) && seen.add(e.t)).sort((p, q) => p.t.localeCompare(q.t));
   const fileName = recSchedFileClean(x.fileName);
   return { id: String(x.id || `rs${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`), name: String(x.name || '').replace(/\s+/g, ' ').trim().slice(0, 60), times,
     file: x.file === 'name' && fileName ? 'name' : 'auto', fileName,       // (the file's name: the usual one, or a start of its own — the date and the time follow either)
-    repeat: ['daily', 'date', 'days'].includes(x.repeat) ? x.repeat : 'daily', date: /^\d{4}-\d\d-\d\d$/.test(x.date) ? x.date : '',
-    days: [...new Set((Array.isArray(x.days) ? x.days : []).map(Number).filter(d => d >= 0 && d <= 6))].sort(), enabled: x.enabled !== false };
+    ...days, ...(own.length ? { own } : {}), enabled: x.enabled !== false };
 }
 // a start of a file's name, without what a file name can't hold
 const recSchedFileClean = (s) => String(s || '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').replace(/[. ]+$/, '').trim().slice(0, 60);
 // the name of the file a schedule's recording gets: "Recording 2026-12-10 07-00-00" (automatic) or "Murli class 2026-12-10 07-00-00"
 const recSchedFile = (it, at = new Date()) => it.file === 'name' && it.fileName ? recFileName(at, it.fileName) : recFileName(at);
-const recSchedDay = (it, d) => it.repeat === 'daily' ? true : it.repeat === 'date' ? ymdOf(d) === it.date : it.days.includes(d.getDay());
 // a time of a schedule on a day: when it starts, when it ends by itself (0: it doesn't), and its name for "done"
 function recSchedOcc(it, e, day) {
   const start = todAt(e.t, day);
@@ -9619,11 +9734,11 @@ function recSchedDue(list = recScheds, now = Date.now(), runs = recSchedRuns) {
     if (!it.enabled) continue;
     for (const back of [0, 1]) {                         // (today's times, and yesterday's that run past midnight)
       const day = new Date(now); day.setDate(day.getDate() - back);
-      if (!recSchedDay(it, day)) continue;
-      for (const e of it.times) {
-        const o = recSchedOcc(it, e, day);
-        if (now < o.start || now >= (o.end || o.start + 120000)) continue;
-        if (runs[o.key] && runs[o.key].done) continue;
+      for (const e of Days.on(it, day)) {
+        const o = recSchedOcc(it, e, day), run = runs[o.key] || {};
+        if (run.again && run.end !== undefined) o.end = run.end;       // (it ended too early and starts again: until the end chosen by hand)
+        if (now < o.start || now >= (o.end || run.till || o.start + 120000)) continue;
+        if (run.done) continue;
         out.push(o);
       }
     }
@@ -9632,18 +9747,13 @@ function recSchedDue(list = recScheds, now = Date.now(), runs = recSchedRuns) {
 }
 // its next start: { time, date, today } (as the other schedules show theirs), or null
 function recSchedNext(it, now = Date.now()) {
-  if (!it.enabled || !it.times.length) return null;
-  for (let i = 0; i < 370; i++) {
-    const day = new Date(now); day.setDate(day.getDate() + i);
-    if (it.repeat === 'date' && it.date < ymdOf(day)) return null;
-    if (!recSchedDay(it, day)) continue;
-    for (const e of it.times) { const o = recSchedOcc(it, e, day); if (o.start > now) return { time: e.t, date: ymdOf(day), today: i === 0 }; }
-  }
+  if (!it.enabled) return null;
+  for (const day of Days.next(it, new Date(now))) for (const e of Days.on(it, day)) if (recSchedOcc(it, e, day).start > now) return { time: e.t, date: ymdOf(day), today: ymdOf(day) === ymdOf(new Date(now)) };
   return null;
 }
 const recSchedStopWords = (e) => e.stop === 'minutes' ? `for ${e.minutes} min` : e.stop === 'time' ? `until ${e.until}` : 'until it is stopped';
-const recSchedDaysWords = (it) => it.repeat === 'daily' ? 'every day' : it.repeat === 'date' ? (it.date === ymdOf(new Date()) ? 'today only' : `on ${it.date || '—'}`)
-  : it.days.length === 7 ? 'every day' : it.days.length ? [1, 2, 3, 4, 5, 6, 0].filter(d => it.days.includes(d)).map(d => DAYS[d]).join(', ') : 'no day chosen';
+// when it records, in words: "07:00 for 60 min · every day", or every day with its own times
+const recSchedWhen = (it) => { const one = (e) => `${e.t} ${recSchedStopWords(e)}`; return Days.hasOwn(it) ? Days.ownWords(it, new Date(), one) : `${it.times.map(one).join(' · ') || 'no time yet'} · ${Days.daysWords(it, new Date())}`; };
 function recSchedSave() { api.setConfig({ recSchedules: recScheds }); }
 function recSchedRunSet(key, v) {
   recSchedRuns[key] = v;
@@ -9651,8 +9761,14 @@ function recSchedRunSet(key, v) {
   for (const k of Object.keys(recSchedRuns)) if (!keep.has(k.split('|')[1])) delete recSchedRuns[k];
   api.setConfig({ recSchedRuns });
 }
-// the recording a schedule started has ended (by its time, by hand, or because the file could not be written)
-function recSchedOver() { if (rec.sched) { recSchedRunSet(rec.sched.key, { done: true }); rec.sched = null; } }
+// the recording a schedule started has ended: by its time or by hand (done) — or too early (again: the sound input or the
+// drive went away): then it is not done, and starts again until its end (one without an end: within an hour)
+function recSchedOver(again) {
+  const p = rec.sched; if (!p) return;
+  const now = Date.now(), end = recStopTime();
+  recSchedRunSet(p.key, !again || (end && now >= end) ? { done: true } : { again: true, ...(end !== p.end ? { end } : {}), till: now + 3600000, tryAt: recAgainAt(rec.at, now), ...(rec.who ? { who: rec.who } : {}) });
+  rec.sched = null; rec.who = null;
+}
 async function recSchedIsOn() {
   if (Date.now() - recSchedMaster.at > 10000) { const c = await api.getConfig().catch(() => null); recSchedMaster = { on: !c || c.schedulerOn !== false, at: Date.now() }; }
   return recSchedMaster.on;
@@ -9679,14 +9795,15 @@ async function recSchedTick() {
       return;
     }
     if (run.tryAt && now < run.tryAt) return;
-    const r = await recStart(recSchedFile(o.it));
-    if (!r || !r.ok) {                                   // (the input is missing, the folder can't be reached…): once a minute, until its time is over
-      if (!run.tryAt) toast(`Recording schedule “${name}” could not start: ${(r && r.error) || 'the recording could not start'}`);
-      recSchedRunSet(o.key, { tryAt: now + 60000 });
+    const r = await recStart(recSchedFile(o.it), run.again ? { need: REC_MIN_FREE + 200 * 1048576, who: run.who } : {});      // (a little more than where it stops: it does not start and stop in turn)
+    if (!r || !r.ok) {                                   // (the input is missing, the folder can't be reached…): tried again until its time is over
+      if (!run.tryAt) { const w = `Recording schedule “${name}” could not start: ${(r && r.error) || 'the recording could not start'}`; toast(w); recLog(`⚠ ${w} — it is tried again`); }
+      recSchedRunSet(o.key, { ...run, tryAt: now + (run.again ? 5000 : 60000) });
       return;
     }
-    rec.sched = { id: o.it.id, name, key: o.key, endAt: o.end, file: o.it.file === 'name' ? o.it.fileName : '' };
-    recSchedRunSet(o.key, { started: now });
+    rec.sched = { id: o.it.id, name, key: o.key, endAt: o.end, end: o.end, file: o.it.file === 'name' ? o.it.fileName : '' };
+    recSchedRunSet(o.key, { ...run, tryAt: 0, started: now });
+    if (run.again) recLog(`schedule “${name}”: it records again — ${r.file.split(/[\\/]/).pop()}`);
     recLastSaved = null; recProblem = '';
     toast(`Scheduled recording “${name}” started${now - o.start > 90000 ? ` (its time began at ${o.e.t})` : ''} — ${o.end ? `it stops by itself at ${hmOf(o.end)}` : 'press Stop and save to end it'}`);
     recUi();
@@ -9699,14 +9816,14 @@ function renderRecScheds() {
   const box = $('#recSchedBox'), el = $('#recSchedList');
   if (!box || !el) return;
   box.hidden = !recScheds.length;
+  if (recScheds.length) recInAsk();
   el.classList.toggle('all-off', !!SCHED && !SCHED.on);
   el.innerHTML = recScheds.map(it => {
     const next = !it.enabled ? 'off' : rec.sched && rec.sched.id === it.id ? 'recording' : whenText(recSchedNext(it)) === '—' ? 'done' : whenText(recSchedNext(it));
-    const times = it.times.map(e => `${e.t} ${recSchedStopWords(e)}`).join(' · ') || 'no time yet';
     return `<div class="row sched-row rs-row ${it.enabled && next !== 'done' ? '' : 'off'}" data-id="${esc(it.id)}" title="Edit this recording schedule">
       <span class="rs-ic">${icon('rec')}</span>
       <input type="checkbox" class="sched-en" data-act="enable" title="This recording schedule on / off" ${it.enabled ? 'checked' : ''}>
-      <div class="t"><div>${esc(it.name || 'Scheduled recording')}</div><div class="sub" title="The file: ${esc(recSchedFile(it))}.${esc(recCfg.format)}">Records ${esc(times)} · ${esc(recSchedDaysWords(it))}${it.file === 'name' ? ` · file “${esc(it.fileName)} + date and time”` : ''}</div></div>
+      <div class="t"><div>${esc(it.name || 'Scheduled recording')}</div><div class="sub" title="Records ${esc(recSchedWhen(it))}\nThe file: ${esc(recSchedFile(it))}.${esc(recCfg.format)}">Records ${esc(recSchedWhen(it))}${it.file === 'name' ? ` · file “${esc(it.fileName)} + date and time”` : ''}</div></div>
       <span class="sub sched-next">${esc(next)}</span>
       <button class="icon-btn small" data-act="edit" title="Edit">${icon('edit')}</button>
       <button class="icon-btn small" data-act="delete" title="Delete">${icon('trash')}</button>
@@ -9728,17 +9845,16 @@ $('#recSchedAddBtn').onclick = () => editRecSched(null);
 // ---- one recording schedule ----
 function editRecSched(it) {
   calBack = false;
-  const today = ymdOf(new Date());
   rsItem = it ? JSON.parse(JSON.stringify(it)) : { id: '', name: '', file: 'auto', fileName: '', times: [], repeat: 'daily', date: '', days: [], enabled: true };
-  rsItem.ui = rsItem.repeat === 'date' && rsItem.date === today ? 'today' : rsItem.repeat;
   rsItem.stop = 'minutes';
   $('#schedListView').hidden = true; $('#schedEditView').hidden = true; $('#schedLogView').hidden = true; $('#recSchedEditView').hidden = false;
   $('#schedTitle').textContent = it ? 'Edit recording schedule' : 'New recording schedule';
-  $('#rsName').value = rsItem.name; $('#rsEnabled').checked = rsItem.enabled; $('#rsDate').value = rsItem.date || '';
+  $('#rsName').value = rsItem.name; $('#rsEnabled').checked = rsItem.enabled;
   $('#rsFileName').value = rsItem.fileName || '';
   todWhole($('#rsTime'), $('#rsUntil'));
   $('#rsProblem').hidden = true;
-  renderRecSchedEditor();
+  rsPick.open({ ...rsItem, own: (rsItem.own || []).map(e => ({ ...e, ...rsLine(e) })) });
+  renderRecSchedEditor(); recInAsk();
   $('#rsName').focus();
 }
 function renderRecSchedEditor() {
@@ -9747,17 +9863,19 @@ function renderRecSchedEditor() {
     : '<span class="sub">No time yet — choose the start and the stop below and press “Add this time”.</span>';
   $('#rsFile').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.f === it.file));
   $('#rsFileNameRow').hidden = it.file !== 'name';
-  const t0 = it.times[0] ? it.times[0].t : todOf($('#rsTime').value), at = new Date(t0 ? todAt(t0) : Date.now());          // (the example: the first time's own start)
+  const t0 = rsPick.own() ? (rsPick.entries()[0] || {}).t : it.times[0] ? it.times[0].t : todOf($('#rsTime').value), at = new Date(t0 ? todAt(t0) : Date.now());          // (the example: the first time's own start)
   const own = recSchedFileClean($('#rsFileName').value);
   $('#rsFileNote').textContent = it.file === 'name' && !own ? 'Type the start of the name: the date and the time follow it.'
     : `For example: “${recFileName(at, it.file === 'name' ? own : recCfg.prefix)}.${recCfg.format}”${it.file === 'auto' ? ' — the usual name of a recording; its start can be changed in Settings › Recording.' : ''}`;
   $('#rsStop').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.s === it.stop));
   $('#rsMinBox').hidden = it.stop !== 'minutes'; $('#rsUntilBox').hidden = it.stop !== 'time';
-  $('#rsRepeat').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.r === it.ui));
-  $('#rsDateRow').hidden = it.ui !== 'date';
-  $('#rsDays').hidden = it.ui !== 'days';
-  $('#rsDays').querySelectorAll('button').forEach(b => b.classList.toggle('on', it.days.includes(+b.dataset.d)));
 }
+// a time of its own: { t, until } — “Stop after” a number of minutes is a time of the clock there (min: it was, and is given back)
+function rsLine(e) {
+  const n = e.stop === 'minutes' ? e.minutes : 0;
+  return { t: e.t, until: e.stop === 'time' ? e.until : n ? dpLater(e.t, Math.min(n, 1439) * 60) : '', ...(n && n < 1440 ? { min: n } : {}) };
+}
+const rsBack = (e) => e.min && e.until === dpLater(e.t, e.min * 60) ? { t: e.t, stop: 'minutes', minutes: e.min, until: '' } : { t: e.t, stop: e.until ? 'time' : 'manual', minutes: 60, until: e.until || '' };
 const rsProblem = (msg) => { const p = $('#rsProblem'); p.textContent = msg || ''; p.hidden = !msg; return !msg; };
 $('#rsStop').addEventListener('click', (e) => { const b = e.target.closest('[data-s]'); if (!b || !rsItem) return; rsItem.stop = b.dataset.s; renderRecSchedEditor(); });
 $('#rsFile').addEventListener('click', (e) => {
@@ -9787,31 +9905,19 @@ $('#rsTimeAdd').onclick = () => {
   renderRecSchedEditor();
 };
 $('#rsTimes').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (!b || !rsItem) return; rsItem.times = rsItem.times.filter(x => x.t !== b.dataset.t); renderRecSchedEditor(); });
-$('#rsRepeat').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-r]'); if (!b || !rsItem) return;
-  rsItem.ui = b.dataset.r;
-  if (rsItem.ui === 'days' && !rsItem.days.length) rsItem.days = [0, 1, 2, 3, 4, 5, 6];
-  renderRecSchedEditor();
-});
-$('#rsDays').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-d]'); if (!b || !rsItem) return;
-  const d = +b.dataset.d;
-  rsItem.days = rsItem.days.includes(d) ? rsItem.days.filter(x => x !== d) : [...rsItem.days, d];
-  renderRecSchedEditor();
-});
 $('#rsCancel').onclick = () => showSchedList();
 $('#rsSave').onclick = () => {
   const it = rsItem; if (!it) return;
-  if (!it.times.length) {                                // (a time chosen but not added yet: it is taken)
+  const { error, times: all, own, ...days } = rsPick.pack();
+  if (all) it.times = all.map(rsBack);
+  if (!it.times.length && !own && !error) {              // (a time chosen but not added yet: it is taken)
     const e = rsTimeEntry();
     if (e.error) return rsProblem(e.error);
     it.times = [e];
   }
-  const ui = it.ui, date = ui === 'today' ? ymdOf(new Date()) : $('#rsDate').value;
   if (it.file === 'name' && !recSchedFileClean($('#rsFileName').value)) { $('#rsFileName').focus(); return rsProblem('File name: type the name the file starts with (or choose “Automatic”).'); }
-  if (ui === 'date' && !/^\d{4}-\d\d-\d\d$/.test(date)) return rsProblem('Choose the date.');
-  if (ui === 'days' && !it.days.length) return rsProblem('Choose at least one day.');
-  const clean = recSchedClean({ id: it.id, name: $('#rsName').value, file: it.file, fileName: $('#rsFileName').value, times: it.times, repeat: ui === 'today' ? 'date' : ui, date: ui === 'today' || ui === 'date' ? date : '', days: it.days, enabled: $('#rsEnabled').checked });
+  if (error) return rsProblem(error + '.');
+  const clean = recSchedClean({ id: it.id, name: $('#rsName').value, file: it.file, fileName: $('#rsFileName').value, times: it.times, ...days, ...(own ? { own: own.map(e => ({ ...e, ...rsBack(e) })) } : {}), enabled: $('#rsEnabled').checked });
   const i = recScheds.findIndex(x => x.id === clean.id);
   if (i >= 0) recScheds[i] = clean; else recScheds.push(clean);
   recSchedSave();
@@ -9834,7 +9940,7 @@ function recSetShow() {
   $('#recSourceSetNote').textContent = recCfg.source === REC_COMPUTER || recCfg.source.startsWith(REC_CARD) ? 'Every sound that goes to this sound card, from any program: this player, a browser, a call. What goes to another card is not in it. (Windows only: a Mac does not let a program record this.)'
     : recCfg.source === REC_PLAYER ? 'The music as it goes to the sound card — with the volume, fades and announcements as they are. Songs played beside it on a second sound card, and pre-listening, are not in it.'
     : 'A microphone, a line input, a USB mixer — every sound input this computer has. The sound is recorded as it comes in; only the recording volume changes it.';
-  $('#recFolderSet').textContent = recFolderNow;
+  $('#recFolderSet').textContent = recFolderNow; recInShow();
 }
 // the inputs, and the folder (also for the Recorder's own summary line)
 async function recSetFill() {

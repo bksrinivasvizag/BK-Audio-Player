@@ -72,7 +72,7 @@ window.OPTION_INFO = [
   ['label:has(#seName)', 'schedEdit', ['Name']],
   ['h:#seSource', 'schedEdit', ['Songs I choose', 'Songs from a folder']],
   ['.set-row:has(> #seYt)', 'schedEdit', ['Add — ']],
-  ['h:#seRepeat', 'schedEdit', ['Every day, Today only']],
+  ['h:#sePick', 'schedEdit', ['Every day, Today only', 'Dates', 'From – to', 'Each day has']],
   ['label:has(#seVol)', 'schedEdit', ['Volume']],
   ['label:has(#sePreOn)', 'schedEdit', ['Before its time']],
   ['h:#seAfter', 'schedEdit', ['After the scheduled songs']],
@@ -80,7 +80,7 @@ window.OPTION_INFO = [
   // ---- a recording schedule ----
   ['h:#rsFile', 'recSchedEdit', ['Automatic, with', 'My own name']],
   ['label:has(#rsFileName)', 'recSchedEdit', ['Starts with']],
-  ['h:#rsRepeat', 'recSchedEdit', ['Every day, Today only']],
+  ['h:#rsPick', 'recSchedEdit', ['Every day, Today only', 'Dates', 'From – to', 'Each day has']],
   // ---- one of the recorders 1, 2, 3 ----
   ['label:has(#rkName)', 'rackEdit', ['Name']],
   ['h:#rkSource', 'rackEdit', ['Record from', 'The bar', 'Volume']],
@@ -88,7 +88,7 @@ window.OPTION_INFO = [
   ['label:has(#rkMono)', 'rackEdit', ['Mono']],
   ['label:has(#rkSplit)', 'rackEdit', ['New file']],
   ['label:has(#rkOn)', 'rackEdit', ['Record by itself']],
-  ['h:#rkOn', 'rackEdit', ['Every day / Chosen days']],
+  ['h:#rkOn', 'rackEdit', ['Every day, Selected', 'Dates', 'From – to', 'Each day has']],
   ['label:has(#rkSilence)', 'rackEdit', ['Warn when']],
   // ---- timing, stopping, playlists ----
   ['h:#tmCutM', 'timing', ['The first', 'Play for']],

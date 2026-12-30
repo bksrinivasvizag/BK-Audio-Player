@@ -1,12 +1,12 @@
 # BK Audio Player (Windows + macOS)
 
-## Download BK Audio Player 1.5.29
+## Download BK Audio Player 1.5.30
 
 | Computer | Download |
 |---|---|
-| **Windows** (installer, updates itself) | [BK-Audio-Player-Setup-1.5.29.exe](https://github.com/bksrinivasvizag/BK-Audio-Player-Releases/releases/download/v1.5.29/BK-Audio-Player-Setup-1.5.29.exe) |
-| **Windows** (portable, no install) | [BK-Audio-Player-Portable-1.5.29.exe](https://github.com/bksrinivasvizag/BK-Audio-Player-Releases/releases/download/v1.5.29/BK-Audio-Player-Portable-1.5.29.exe) |
-| **Mac with Apple chip** (M1 and newer) | [BK-Audio-Player-1.5.29-arm64.dmg](https://github.com/bksrinivasvizag/BK-Audio-Player-Releases/releases/download/v1.5.29/BK-Audio-Player-1.5.29-arm64.dmg) |
+| **Windows** (installer, updates itself) | [BK-Audio-Player-Setup-1.5.30.exe](https://github.com/bksrinivasvizag/BK-Audio-Player-Releases/releases/download/v1.5.30/BK-Audio-Player-Setup-1.5.30.exe) |
+| **Windows** (portable, no install) | [BK-Audio-Player-Portable-1.5.30.exe](https://github.com/bksrinivasvizag/BK-Audio-Player-Releases/releases/download/v1.5.30/BK-Audio-Player-Portable-1.5.30.exe) |
+| **Mac with Apple chip** (M1 and newer) | [BK-Audio-Player-1.5.30-arm64.dmg](https://github.com/bksrinivasvizag/BK-Audio-Player-Releases/releases/download/v1.5.30/BK-Audio-Player-1.5.30-arm64.dmg) |
 
 The newest version is always on the [Releases page](https://github.com/bksrinivasvizag/BK-Audio-Player-Releases/releases/latest). This repository holds the source code, under the MIT license.
 

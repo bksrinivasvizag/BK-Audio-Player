@@ -121,7 +121,7 @@ A change made while recording counts from the next recording.
 
 # Running unattended
 **Keep the computer awake** — No (default), Always, or Between two times of the day.
-**From** — the start and end time, 05:00 to 22:00 at first. A later start runs over midnight. The same two times mean all day.
+**From** — the start and end time in hours, minutes and seconds, 05:00 to 22:00 at first. A later start runs over midnight. The same two times mean all day.
 **Keep the screen on too** — off at first.
 **When the queue ends, play on from the default folder** — off at first. Its songs play one after another, so there is no silence.
 **Default folder** — the folder those songs come from, with its subfolders. It also fills silences in the queue.
@@ -269,10 +269,10 @@ Double-click a tag beside the song to change it. To remove it, right-click and c
 **The first** — minutes and seconds of the song. At least 5 seconds, up to 10 hours. A shorter song plays to its end.
 **Play for** — for a folder: For a length of time (10 minutes at first), or Until a time of day.
 **Continue the queue** — the next song follows (default).
-**Stop** — the music stops. Press Play for the next song.
+**Stop** — the music stops. Press Play for the next song. (For the stop alone: right-click › Stop after this song.)
 **Wait, then continue** — silence, then the next song.
 **For a length of time** — the wait, 4 minutes at first. At least 1 second.
-**Until a time of day** — the wait ends at that time. If the song ends later, there is no wait.
+**Until a time of day** — the wait ends at that time. If the song ends later, there is no wait. The three numbers are hours, minutes and seconds (HH, MM, SS above the box); the seconds are 00 until you type others.
 **Until the next song’s set time** — needs a song in the queue with a set time.
 **Cancel** — closes without changes.
 **Save** — keeps it (Enter does the same).
@@ -290,7 +290,7 @@ Add a time, change one, take one out, or turn them all off.
 **Change this time** — the pencil, or click the row. Click again to go back.
 **Take this time out** — the × on a row.
 **Add a new time instead** — keeps the one you opened and adds another.
-**Stop at** — the time. The next full hour at first.
+**Stop at** — the time, in hours, minutes and seconds. The next full hour at first.
 **Silent at the time** — the fade ends at that time (default).
 **The fade-out starts at the time** — the music plays until then, then fades.
 **Fade out over** — 1 to 300 seconds, default 10. Empty or 0 means 10.
@@ -323,7 +323,7 @@ Gives a song or a folder in the queue a time of day to play, or a song a time to
 Set, change or cancel the time.
 
 # The options
-**Play it at** — the time. 10 minutes from now at first. A time already past today means tomorrow. An empty time gives a message.
+**Play it at** — the time. HH, MM and SS above the box show which number is the hours, the minutes and the seconds. 10 minutes from now at first. A time already past today means tomorrow. An empty time gives a message.
 **End it at** — from End at a specific time…, for one song. The song finishes at this time. The player counts back its length: a 5-minute song that ends at 06:00 starts at 05:55. If it is too late for that today, it is tomorrow.
 **in 5 min, in 10 min, in 15 min, in 30 min, in 1 hour** — fill in the time for you. For an end time, those shorter than the song are grey.
 **Cancel the set time** — it plays in its turn again (if it stands above the playing song, drag it down or choose Play next). Shown only when a time is set.
@@ -491,7 +491,7 @@ Choose the songs and times, then press Save.
 **Add files…** — choose song files.
 **Add** — adds the YouTube link you pasted: a video, a playlist or a channel’s live page.
 Songs on a NAS or USB drive are copied to this computer when you save.
-**Starts at** (default) — the songs start at this time.
+**Starts at** (default) — the songs start at this time. The three numbers are hours, minutes and seconds (HH, MM, SS above the box); the seconds are 00 until you type others.
 **Ends at** — the songs finish at this time. The player adds up their lengths and starts them earlier. A 5-minute song that ends at 07:00 starts at 06:55. The time in the list shows the start. Not for a YouTube live.
 **until** — optional, with Starts at: when the songs stop. A YouTube live needs it. A time before the start means the next day. The same time is refused.
 **Add this time** — adds the time. A time still in the box is not saved without it.
@@ -517,7 +517,7 @@ Set the name, the times and the days, then press Save.
 **Automatic, with date and time** — the usual file name (default).
 **My own name, with date and time** — your name starts the file name.
 **Starts with** — that name, up to 60 letters. Signs that a file name can’t have become spaces. Empty is refused.
-**Start** — the time it begins, 07:00 at first.
+**Start** — the time it begins, 07:00 at first. The three numbers are hours, minutes and seconds (HH, MM, SS above the box); the seconds are 00 until you type others.
 **Stop after** — 1 to 1440 minutes, 60 at first. A wrong number gives a message.
 **Stop at** — a time of day. A time before the start means the next day. The same time is refused.
 **I stop it myself** — it records until you press Stop and save.
@@ -593,7 +593,7 @@ The settings of this recorder only. The other two, and the main Recorder, keep t
 **Mono** — one channel: enough for a talk.
 **New file** — cuts a long recording into parts, by the clock. Nothing is lost between two parts.
 **Saved in** — the folder of this recorder.
-**Record by itself at these times** — each row is one recording, from – to. With “to” left empty it records until you press Stop.
+**Record by itself at these times** — each row is one recording, from – to (hours, minutes, seconds). With “to” left empty it records until you press Stop.
 **Every day / Chosen days / One date** — the days the times count for.
 **Warn when no sound comes in** — it goes on recording, but tells you.
 
@@ -619,7 +619,7 @@ Record, pause, mark places, and save. You can also let it stop by itself.
 **Settings** — the input, format and folder.
 **Show in folder** — shows the saved file.
 **After a length of time** — hours (0 to 23) and minutes (0 to 59). 1 hour at first.
-**At a time of day** — a time already past means tomorrow.
+**At a time of day** — hours, minutes and seconds. A time already past means tomorrow.
 **Set** — starts that timer. It is grey until there is a time.
 **Turn it off** — removes the timer. Cancel closes without changes.
 At the set time it saves without asking.

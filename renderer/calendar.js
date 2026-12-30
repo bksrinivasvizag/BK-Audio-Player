@@ -11,7 +11,8 @@ const calOpen = () => !$('#calModal').hidden;
 const calDay = (d, n = 0) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const calMonday = (d) => calDay(d, -((d.getDay() + 6) % 7));
 const calHm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-const calAt = (day, t) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), +t.slice(0, 2), +t.slice(3, 5)).getTime();
+const calAt = (day, t) => todAt(t, day);
+const calFrom = (e) => e.fin ? calHm(e.start) : e.t;      // (as it was typed, with its seconds — “ends at”: the start that is worked out)
 const calSchedName = (it) => it.name || (it.rotation && it.rotation.folderName) || (it.songs && it.songs[0] && it.songs[0].name) || 'Schedule';
 
 // everything that starts on the days from … to (both included): { kind, id, name, start, end, sure, t, date, skipped }
@@ -27,7 +28,7 @@ function calEvents(from, to) {
       for (const t of it.times || []) {
         const L = schedTimeLen(it, t), fin = (it.finish || []).includes(t), at = calAt(day, t);
         const start = fin ? at - L.m * 60000 : at;
-        out.push({ kind, id: it.id, name: calSchedName(it), start, end: start + L.m * 60000, sure: L.sure, t, date, fin, skipped: skipped.has(`${date} ${t}`), off: it.enabled === false || !SCHED.on, it });
+        out.push({ kind, id: it.id, name: calSchedName(it), start, end: start + L.m * 60000, sure: L.sure, t, till: fin ? t : (it.ends || {})[t] || '', date, fin, skipped: skipped.has(`${date} ${t}`), off: it.enabled === false || !SCHED.on, it });
       }
     }
   }
@@ -37,17 +38,17 @@ function calEvents(from, to) {
     if (!want(r.id, 'recs') || (!r.it.enabled && cal.show !== r.id)) continue;
     for (const day of days) if (recSchedDay(r.it, day)) for (const e of r.it.times) {
       const o = recSchedOcc(r.it, e, day);
-      out.push({ kind: 'rec', id: r.id, rack: r.rack, name: r.name, start: o.start, end: o.end || o.start + 3600000, sure: !!o.end, t: e.t, date: ymdOf(day), off: r.off || !r.it.enabled, it: r.it });
+      out.push({ kind: 'rec', id: r.id, rack: r.rack, name: r.name, start: o.start, end: o.end || o.start + 3600000, sure: !!o.end, t: e.t, till: e.stop === 'time' ? e.until : '', date: ymdOf(day), off: r.off || !r.it.enabled, it: r.it });
     }
   }
   if (cal.show === 'all' || cal.show === 'songs') for (const t of S.queue) if (t.playAt && !t.ff && t.playAt >= +from && t.playAt < +calDay(to, 1)) {
     const secs = durations.get(t.path) || 240;
-    out.push({ kind: 'timed', id: '', name: t.name, start: t.playAt, end: t.playAt + secs * 1000, sure: durations.has(t.path), t: calHm(t.playAt), date: ymdOf(new Date(t.playAt)), track: t });
+    out.push({ kind: 'timed', id: '', name: t.name, start: t.playAt, end: t.playAt + secs * 1000, sure: durations.has(t.path), t: todOf(atHms(new Date(t.playAt))), date: ymdOf(new Date(t.playAt)), track: t });
   }
   return out.sort((a, b) => a.start - b.start || a.end - b.end);
 }
 function calTip(e) {
-  const span = `${hmShow(calHm(e.start))} – ${e.sure ? '' : 'about '}${hmShow(calHm(e.end))}`;
+  const span = `${hmShow(calFrom(e))} – ${e.sure ? '' : 'about '}${hmShow(e.till || calHm(e.end))}`;
   return `${e.name}\n${span}${e.fin ? ' (it ends at its time)' : ''}\n${CAL_KINDS[e.kind]}${e.rack !== undefined ? ` — recorder ${e.rack + 1}` : ''}${e.skipped ? '\nSkipped: it does not start this time' : ''}${e.off ? '\nIt is off: it does not start' : ''}${e.track ? '' : '\nDouble-click to change it'}`;
 }
 const calCls = (e, now) => `cal-ev k-${e.kind}${e.end < now ? ' over' : ''}${e.skipped ? ' skipped' : ''}${e.off ? ' off' : ''}`;
@@ -90,7 +91,7 @@ function calRender() {
       close();
       cols += `<div class="cal-col${date === today ? ' today' : ''}" data-date="${date}">` + day.map(x => {
         const h = Math.max(15, y(x.b - x.a) - 1), w = 100 / x.n;
-        return `<div class="${calCls(x.e, now)}${h < 30 ? ' one' : ''}" data-k="${x.k}" title="${esc(calTip(x.e))}" style="top:${y(x.a - d0)}px;height:${h}px;left:${x.l * w}%;width:calc(${w}% - 2px)"><b>${esc(hmShow(calHm(x.e.start)))}</b> <span>${esc(x.e.name)}</span></div>`;
+        return `<div class="${calCls(x.e, now)}${h < 30 ? ' one' : ''}" data-k="${x.k}" title="${esc(calTip(x.e))}" style="top:${y(x.a - d0)}px;height:${h}px;left:${x.l * w}%;width:calc(${w}% - 2px)"><b>${esc(hmShow(calFrom(x.e)))}</b> <span>${esc(x.e.name)}</span></div>`;
       }).join('') + (date === today ? `<i class="cal-now" style="top:${y(now - d0)}px"></i>` : '') + '</div>';
     }
     const old = g.querySelector('.cal-scroll'), top = old ? old.scrollTop : 0;
@@ -114,7 +115,7 @@ function calRender() {
       for (const [e, k] of by.get(date) || []) { const id = e.id || `t${k}`, l = lines.get(id); if (l) { l.n++; if (l.e.skipped && !e.skipped) { l.e = e; l.k = k; } if (e.end > l.last) l.last = e.end; } else lines.set(id, { e, k, n: 1, last: e.end }); }
       const all = [...lines.values()], few = all.length > room ? all.slice(0, Math.max(0, room - 1)) : all;
       cells += `<div class="cal-cell${d.getMonth() === m.getMonth() ? '' : ' out'}${date === today ? ' today' : ''}" data-date="${date}"><button class="cal-dn" title="This week">${d.getDate()}</button>`
-        + few.map(l => `<div class="${calCls({ ...l.e, end: l.last }, now)} line" data-k="${l.k}" title="${esc(calTip(l.e))}${l.n > 1 ? `\n${l.n} times on this day` : ''}"><b>${esc(hmShow(calHm(l.e.start)))}${l.n > 1 ? ` ×${l.n}` : ''}</b> <span>${esc(l.e.name)}</span></div>`).join('')
+        + few.map(l => `<div class="${calCls({ ...l.e, end: l.last }, now)} line" data-k="${l.k}" title="${esc(calTip(l.e))}${l.n > 1 ? `\n${l.n} times on this day` : ''}"><b>${esc(hmShow(calFrom(l.e)))}${l.n > 1 ? ` ×${l.n}` : ''}</b> <span>${esc(l.e.name)}</span></div>`).join('')
         + (all.length > few.length ? `<button class="cal-more" title="Show the week">+${all.length - few.length} more</button>` : '') + '</div>';
     }
     g.innerHTML = `<div class="cal-month"><div class="cal-mh">${[1, 2, 3, 4, 5, 6, 0].map(d => `<span>${DAYS[d]}</span>`).join('')}</div><div class="cal-cells" style="grid-template-rows:repeat(${rows},minmax(0,1fr))">${cells}</div></div>`;

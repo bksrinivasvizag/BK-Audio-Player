@@ -254,7 +254,7 @@ const schedAudio = new Audio();   // scheduled songs on another sound card, alon
 schedAudio.preload = 'auto';
 // Loop one repeats the song — never a scheduled one (it plays once), nor with "Sleep: after this song"
 // — nor while a schedule waits for the song to end
-const wantLoop = () => S.loopMode === 'one' && S.sleep?.mode !== 'end' && !S.queue[S.current]?.sched && !(initDone && schedSoft());
+const wantLoop = () => S.loopMode === 'one' && S.sleep?.mode !== 'end' && !S.queue[S.current]?.sched && !S.queue[S.current]?.stopAfter && !(initDone && schedSoft());
 
 let initDone = false;   // never save before the saved settings/queue have been loaded
 function saveNow() {
@@ -2125,13 +2125,25 @@ audio.addEventListener('seeking', () => {
 });
 // paused (or stopped) while the part was fading out: the fade stops, nothing else is started
 audio.addEventListener('pause', () => { if (cutting) { cutting = null; cancelFade(); } });   // (its own pause at the end comes after the next song has started)
+// ---- a time of day, as it is kept: 'HH:MM' — and 'HH:MM:SS' only when it has seconds (07:00:30), so the times saved
+// before the boxes had seconds stay what they are. The boxes always show the seconds, 00 at first ----
+const TOD = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
+const todOf = (v) => { v = String(v || ''); return TOD.test(v) ? v.replace(/^(\d\d:\d\d):00$/, '$1') : ''; };      // (from a box, or saved: '' when it is none)
+const todSecs = (t) => { const [h, m, s = 0] = t.split(':').map(Number); return h * 3600 + m * 60 + s; };
+const todAt = (t, day = new Date(), plus = 0) => { const [h, m, s = 0] = t.split(':').map(Number); return new Date(day.getFullYear(), day.getMonth(), day.getDate() + plus, h, m, s).getTime(); };
+const todWhole = (...boxes) => { for (const b of boxes) if (b.value) b.value = b.value.slice(0, 5); };      // (a box used again: its seconds are 00 again)
+// an empty box: the first digit typed fills in the rest with 00 (hours and minutes typed are a time, as before)
+
+document.addEventListener('keydown', (e) => {
+  const b = e.target;
+  if (b && b.type === 'time' && !b.value && !b.validity.badInput && /^\d$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) b.value = '00:00:00';
+}, true);
 // ---- a folder entry: plays for a length of time (e.playFor seconds) or until a time of day (e.playUntil 'HH:MM') ----
 // until a time of day: its end is the next time it is that time — if that is more than 12 hours away, the time has
 // passed (it plays its usual songs)
 function puEnd(hm, from = Date.now()) {
-  if (!/^\d\d:\d\d$/.test(hm || '')) return 0;
-  const [h, m] = hm.split(':').map(Number), d = new Date(from); d.setHours(h, m, 0, 0);
-  let at = d.getTime(); if (at <= from) at += 86400000;
+  if (!TOD.test(hm || '')) return 0;
+  let at = todAt(hm, new Date(from)); if (at <= from) at += 86400000;
   return at - from <= 12 * 3600000 ? at : 0;
 }
 const pfTimed = (e) => !!(e && (e.playFor || e.playUntil));
@@ -2271,14 +2283,14 @@ function tmShow() {
   $('#tmForLine').hidden = until; $('#tmUntilLine').hidden = !until;
   const FF = Math.max(0.5, Math.min(S.fadeLen, 4)), usual = fold ? foWords(foOf(tmList[0])) : '';
   if (until) {
-    const hm = $('#tmUntil').value, end = puEnd(hm);
+    const hm = todOf($('#tmUntil').value), end = puEnd(hm);
     $('#tmUntilIn').textContent = end ? `— ${fmtTime(Math.round((end - Date.now()) / 1000))} from now` : '';
-    $('#tmCutNote').textContent = !/^\d\d:\d\d$/.test(hm) ? 'Type the time of day.'
+    $('#tmCutNote').textContent = !hm ? 'Type the time of day.'
       : `Songs from this folder keep playing until ${hmShow(hm)} by the clock. When its usual songs (${usual}) have played, more are picked. At ${hmShow(hm)} the song playing fades out (${FF} s). If the folder starts after ${hmShow(hm)}, it plays its usual songs.`;
   } else $('#tmCutNote').textContent = !cs ? 'Type the time — at least 5 seconds.' : fold
     ? `Songs from this folder keep playing for ${fmtTime(cs)} in all. When its usual songs (${usual}) have played, more are picked. Then the song playing fades out (${FF} s).`
     : `It plays the first ${fmtTime(cs)}, then fades out (${F} s). A song shorter than that plays to its end.`;
-  const wUntil = tmWt === 'until', whm = $('#tmWaitUntil').value, wOk = /^\d\d:\d\d$/.test(whm), wEnd = wOk ? puEnd(whm) : 0;
+  const wUntil = tmWt === 'until', whm = todOf($('#tmWaitUntil').value), wOk = !!whm, wEnd = wOk ? puEnd(whm) : 0;
   $('#tmWtKind').querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === tmWt));
   const wNext = tmWt === 'next', nx = waitNextE(tmList[0]);
   // "until the next song's set time" can be chosen only when a song of the queue has been given a time
@@ -2314,11 +2326,11 @@ $('#tmCancel').onclick = () => closeModals();
 $('#tmSave').onclick = () => {
   const cs = msRead('tmCut', 5), ws = msRead('tmWait');
   const cut = tmMode === 'cut', wait = cut ? tmAfter === 'wait' : true;
-  const fold = isFolderEntry(tmList[0]), until = cut && fold && tmPf === 'until', hm = $('#tmUntil').value;
-  if (until && !/^\d\d:\d\d$/.test(hm)) { toast('Type the time of day'); $('#tmUntil').focus(); return; }
+  const fold = isFolderEntry(tmList[0]), until = cut && fold && tmPf === 'until', hm = todOf($('#tmUntil').value);
+  if (until && !hm) { toast('Type the time of day'); $('#tmUntil').focus(); return; }
   if (cut && !until && !cs) { toast('Type how much of it plays — at least 5 seconds'); $('#tmCutM').focus(); return; }
-  const wUntil = wait && tmWt === 'until', wNext = wait && tmWt === 'next', whm = $('#tmWaitUntil').value;
-  if (wUntil && !/^\d\d:\d\d$/.test(whm)) { toast('Type the time of day the next song plays at'); $('#tmWaitUntil').focus(); return; }
+  const wUntil = wait && tmWt === 'until', wNext = wait && tmWt === 'next', whm = todOf($('#tmWaitUntil').value);
+  if (wUntil && !whm) { toast('Type the time of day the next song plays at'); $('#tmWaitUntil').focus(); return; }
   if (wait && !wUntil && !wNext && !ws) { toast('Type how long to wait'); $('#tmWaitM').focus(); return; }
   for (const t of tmList) {
     if (cut) {
@@ -2333,11 +2345,25 @@ $('#tmSave').onclick = () => {
     else if (tmAfter === 'stop') t.stopAfter = true;
     else delete t.stopAfter;
   }
-  if (tmList.includes(S.queue[S.current])) cutFor = null;          // (the playing song: its part counts from where it is, if that is further)
+  if (tmList.includes(S.queue[S.current])) { cutFor = null; audio.loop = wantLoop(); }      // (the playing song: its part counts from where it is, if that is further)
   closeModals(); renderQueue(); save();
   const who = tmList.length === 1 ? `“${tmList[0].name}”` : `${tmList.length} songs`;
   toast(`${who}: ${cut ? `plays ${fold ? pfWords(tmList[0]) : fmtTime(cs)}, then ` : 'after it, '}${wait ? `${wNext ? 'silence until the next song’s set time' : wUntil ? `silence until ${hmShow(whm)}` : `${fmtTime(ws)} of silence`}, then the next song` : tmAfter === 'stop' ? 'the music stops' : 'the next song'}`);
 };
+// right-click › Stop after this song (on) / Don’t stop after it: when it has finished the music stops, and the next song is
+// ready and waits for Play (songEnded). It takes the place of a wait after it.
+function stopAfterSet(list, on) {
+  const waits = on && list.some(hasWait), now = on && gapUntil > Date.now() && list.includes(gapAfter);
+  for (const t of list) {
+    if (on) { t.stopAfter = true; delete t.waitAfter; delete t.waitUntil; delete t.waitNext; delete t.waitFill; }
+    else delete t.stopAfter;
+  }
+  audio.loop = wantLoop();
+  if (now) stop();                                 // (it has finished, and its wait is running: stopped now)
+  renderQueue(); save();
+  const who = list.length === 1 ? `“${list[0].name}”` : `each of the ${list.length} songs`;
+  toast(!on ? `After ${who} the next song plays` : now ? `Stopped after ${who} — press Play (Space) for the next one` : `The music stops after ${who}${waits ? ' (instead of the wait)' : ''} — the next song waits for Play`);
+}
 // the right-click items (one song, or the selected songs)
 function timingMenu(list) {
   const folders = list.filter(t => isFolderEntry(t));
@@ -2361,7 +2387,8 @@ function timingMenu(list) {
     one && t.cut > 0 && { label: 'Play the whole song', icon: 'undo', reset: true, action: () => { delete t.cut; redraw(); toast(`“${t.name}” plays to its end`); } },
     { label: one && hasWait(t) ? `Waits ${waitWords(t)} after it — change…` : 'Wait after this song…', icon: 'hourglass', action: () => openTiming(songs, 'wait') },
     one && hasWait(t) && { label: 'No wait after it', icon: 'undo', reset: true, action: () => { delete t.waitAfter; delete t.waitUntil; delete t.waitNext; delete t.waitFill; redraw(); toast(`After “${t.name}” the next song plays at once`); } },
-    one && t.stopAfter && { label: 'Don’t stop after it', icon: 'undo', reset: true, action: () => { delete t.stopAfter; redraw(); toast(`After “${t.name}” the next song plays`); } },
+    songs.every(x => x.stopAfter) ? { label: `Don’t stop after ${one ? 'it' : 'them'}`, icon: 'undo', reset: true, action: () => stopAfterSet(songs, false) }
+      : !songs.every(isLive) && { label: one ? 'Stop after this song' : 'Stop after each of these songs', icon: 'stop', action: () => stopAfterSet(songs, true) },
   ];
 }
 // ================= PLAY AT A SPECIFIC TIME =================
@@ -2370,7 +2397,8 @@ function timingMenu(list) {
 // fades out and it plays (also when nothing plays then); then the queue goes on after it. Right-click › Play at a
 // specific time…; beside it in the queue its time, × cancels it. A schedule playing then goes first: it plays right after it.
 // Or › End at a specific time… (t.endAt, below): the time a song finishes.
-const atLabel = (ms) => { const d = new Date(ms), today = new Date(); return `${d.toDateString() === today.toDateString() ? '' : 'tomorrow '}${tlClock(ms)}`; };
+const atClock = (ms) => { const s = Math.floor((ms + 50) / 1000) * 1000; return clockFmt(s, s % 60000 !== 0); };      // (its seconds only when it has some: 07:11, 07:11:30)
+const atLabel = (ms) => { const d = new Date(ms), today = new Date(); return `${d.toDateString() === today.toDateString() ? '' : 'tomorrow '}${atClock(ms)}`; };
 function atTag(t) {
   if (!t.playAt) return '';
   const tip = t.endAt ? `Ends at ${atLabel(t.endAt)}, so it starts at ${tlClockS(t.playAt)}` : `Plays at ${atLabel(t.playAt)}`;
@@ -2613,7 +2641,7 @@ function atCheck(waited) {
   if (!due.length || schedRun) return;                 // (a schedule playing: right after it)
   // too late to end at its time (the computer slept, a schedule played): it is not started
   for (const t of due.filter(t => t.endAt && now - t.playAt > END_LATE)) {
-    toast(`“${t.name}” did not start: it is too late for it to end at ${tlClock(t.endAt)} — it plays in its turn`); plog(`⤼ “${t.name}” — too late to end at ${tlClock(t.endAt)}: its set time is cancelled`);
+    toast(`“${t.name}” did not start: it is too late for it to end at ${atClock(t.endAt)} — it plays in its turn`); plog(`⤼ “${t.name}” — too late to end at ${atClock(t.endAt)}: its set time is cancelled`);
     due = due.filter(x => x !== t); atClear(t);
     { const c = S.queue[S.current], i = S.queue.indexOf(t);
       if (c && i < S.current) {      // (above the playing song its turn would never come: it plays next)
@@ -2667,8 +2695,8 @@ function atCheck(waited) {
   if (cur) S.current = S.queue.indexOf(cur);
   if (sel) S.selected = S.queue.indexOf(sel);
   renderQueue(); save();
-  toast(`${endAt ? `“${e.name}” starts, to end at ${tlClock(endAt)}` : `${label}: “${e.name}” plays now (its set time)`}${more.length ? ` — then ${more.length === 1 ? `“${more[0].name}”` : `${more.length} more set for that time`}` : ''}`);
-  plog(`⏰ “${e.name}”${isFolderEntry(e) ? ' (folder)' : ''} — ${endAt ? `starts at ${tlClockS(startAt)}, to end at ${tlClock(endAt)}` : `its set time, ${label}`}`);
+  toast(`${endAt ? `“${e.name}” starts, to end at ${atClock(endAt)}` : `${label}: “${e.name}” plays now (its set time)`}${more.length ? ` — then ${more.length === 1 ? `“${more[0].name}”` : `${more.length} more set for that time`}` : ''}`);
+  plog(`⏰ “${e.name}”${isFolderEntry(e) ? ' (folder)' : ''} — ${endAt ? `starts at ${tlClockS(startAt)}, to end at ${atClock(endAt)}` : `its set time, ${label}`}`);
   plogWhy = `“${e.name}” started at its set time`;
   const faded = music && !fading;
   // (something else starts while the music fades out for it — a schedule, a song started by hand: its time is not lost, it plays right after)
@@ -2762,6 +2790,7 @@ function plogCutWhy(t) {
 }
 // ---- the dialog ----
 var atList = [], atEnd = false, atBusy = false;      // (atEnd: the time chosen is when the song ends)
+const atHms = (d, secs = true) => [d.getHours(), d.getMinutes(), secs ? d.getSeconds() : 0].map(n => String(n).padStart(2, '0')).join(':');
 function openPlayAt(list, end = false) {
   atList = list.filter(t => t && !t.sched && !t.ff);
   if (!atList.length) return;
@@ -2770,8 +2799,8 @@ function openPlayAt(list, end = false) {
   $('#atHead').textContent = atEnd ? 'End it at' : 'Play it at';
   $('#atTime').setAttribute('aria-label', atEnd ? 'The time it ends at' : 'The time it plays at');
   $('#atTitle').textContent = `${atEnd ? 'End' : 'Play'} at a specific time — ${atList.length === 1 ? t.name || 'song' : atList.length + ' entries'}`;
-  const d = new Date(atEnd ? t.endAt || Date.now() + (endSecs(t) + 600) * 1000 : (!t.endAt && t.playAt) || Date.now() + 10 * 60000);
-  $('#atTime').value = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const was = atEnd ? t.endAt : !t.endAt && t.playAt;      // (not set yet: a whole minute is suggested)
+  $('#atTime').value = atHms(new Date(was || Date.now() + (atEnd ? endSecs(t) + 600 : 600) * 1000), !!was);
   $('#atRemove').hidden = !t.playAt;
   atBusy = atEnd;
   if (atEnd) endLearn(t).catch(() => {}).then(() => { if (atEnd && atList[0] === t) { atBusy = false; atShow(); } });
@@ -2781,8 +2810,8 @@ function openPlayAt(list, end = false) {
 }
 function atWhen() {
   const v = $('#atTime').value; if (!/^\d\d:\d\d/.test(v)) return 0;
-  const [h, m] = v.split(':').map(Number), now = new Date();
-  let at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0).getTime();
+  const [h, m, s = 0] = v.split(':').map(Number), now = new Date();
+  let at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, s).getTime();
   if (at <= Date.now()) at += 86400000;              // (past today: tomorrow)
   if (atEnd && at - endSecs(atList[0]) * 1000 <= Date.now()) at += 86400000;      // (it is too long to end then today)
   return at;
@@ -2792,19 +2821,18 @@ function atShow() {
   $('#atQuick').querySelectorAll('[data-in]').forEach(b => { b.disabled = atEnd && b.dataset.in * 60 - 60 <= secs; });      // (sooner than the song is long)
   if (atEnd) {
     const day = (ms) => (new Date(ms).toDateString() === new Date().toDateString() ? 'today' : 'tomorrow'), start = at - secs * 1000;
-    const [h, m] = $('#atTime').value.split(':').map(Number), today = new Date().setHours(h, m, 0, 0);
+    const [h, m, s = 0] = $('#atTime').value.split(':').map(Number), today = new Date().setHours(h, m, s, 0);
     $('#atNote').textContent = !at ? 'Choose the time.' : atBusy ? 'Reading the length of the song…' : !secs ? 'The length of this song can’t be read, so its start can’t be worked out.'
-      : `${today > Date.now() && at > today + 1000 ? `Too late to end at ${tlClock(at)} today. ` : ''}It plays for ${fmtTime(Math.round(secs))}: it starts ${day(start)} at ${tlClockS(start)} and ends ${day(at)} at ${tlClock(at)}. The song playing then fades out just before. It stays in its place in the queue: the songs below it play after it.`;
+      : `${today > Date.now() && at > today + 1000 ? `Too late to end at ${atClock(at)} today. ` : ''}It plays for ${fmtTime(Math.round(secs))}: it starts ${day(start)} at ${tlClockS(start)} and ends ${day(at)} at ${atClock(at)}. The song playing then fades out just before. It stays in its place in the queue: the songs below it play after it.`;
     return;
   }
-  $('#atNote').textContent = at ? `${new Date(at).toDateString() === new Date().toDateString() ? 'Today' : 'Tomorrow'} at ${tlClock(at)} — in ${fmtTime(Math.round((at - Date.now()) / 1000))}. It stays in its place in the queue: the songs above it play until then, the songs below it play after it. At ${tlClock(at)} the playing song fades out and it plays — also if nothing is playing then.` : 'Choose the time.';
+  $('#atNote').textContent = at ? `${new Date(at).toDateString() === new Date().toDateString() ? 'Today' : 'Tomorrow'} at ${atClock(at)} — in ${fmtTime(Math.round((at - Date.now()) / 1000))}. It stays in its place in the queue: the songs above it play until then, the songs below it play after it. At ${atClock(at)} the playing song fades out and it plays — also if nothing is playing then.` : 'Choose the time.';
 }
 $('#atTime').addEventListener('input', atShow);
 $('#atTime').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#atSave').click(); });
 $('#atQuick').addEventListener('click', (e) => {
   const b = e.target.closest('[data-in]'); if (!b) return;
-  const d = new Date(Date.now() + +b.dataset.in * 60000);
-  $('#atTime').value = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; atShow();
+  $('#atTime').value = atHms(new Date(Date.now() + +b.dataset.in * 60000), false); atShow();
 });
 $('#atCancel').onclick = () => closeModals();
 $('#atRemove').onclick = () => { for (const t of atList) atClear(t); closeModals(); renderQueue(); save(); toast(atList.length === 1 ? atOff(atList[0]).replace(/^t/, 'T') : 'The set times are cancelled — they play in their turn'); };
@@ -2858,10 +2886,10 @@ function clockFmt(ms, secs = false) {
   const d = new Date(ms), h = d.getHours(), m = String(d.getMinutes()).padStart(2, '0'), x = secs ? ':' + String(d.getSeconds()).padStart(2, '0') : '';
   return S.clock12 ? `${h % 12 || 12}:${m}${x} ${h < 12 ? 'AM' : 'PM'}` : `${String(h).padStart(2, '0')}:${m}${x}`;
 }
-function hmShow(hm) {      // 'HH:MM' (as the Scheduler gives it) → as the player shows times
-  if (!S.clock12 || !/^\d\d:\d\d$/.test(hm || '')) return hm || '';
-  const [h, m] = hm.split(':').map(Number);
-  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+function hmShow(hm) {      // 'HH:MM' or 'HH:MM:SS' (as the Scheduler gives it) → as the player shows times
+  if (!S.clock12 || !TOD.test(hm || '')) return hm || '';
+  const h = +hm.slice(0, 2);
+  return `${h % 12 || 12}${hm.slice(2)} ${h < 12 ? 'AM' : 'PM'}`;
 }
 function setClock12(on) {
   S.clock12 = !!on;
@@ -3722,14 +3750,13 @@ $('#sleepSel').addEventListener('change', (e) => { setSleep(e.target.value); if 
 // ================= STOP THE MUSIC AT A TIME OF DAY =================
 // (“Stop at…”, above the heart) At a set time whatever plays fades out and stops; the queue does not go on. Off
 // unless a time is set — and several can be set (07:00 every day, 10:00 every day, 22:30 once…): the dialog keeps
-// their list. stopAts: [{ id, time 'HH:MM', kind 'end' (silent at the time: the fade starts before it) | 'start'
+// their list. stopAts: [{ id, time 'HH:MM' or 'HH:MM:SS', kind 'end' (silent at the time: the fade starts before it) | 'start'
 // (the fade starts at the time), fade (seconds), daily, at (ms — “the next time only”) }] — kept in the settings
 var stopAts = [];
 const stopAtDone = {};          // id → the time (ms) it last stopped the music at
 let stopAtSig = '';
-const SA_TIME = /^\d\d:\d\d$/;
 const stopAtFade = (c) => Math.max(1, Math.min(300, Math.round(+(c && c.fade)) || 10));
-const stopAtDayTime = (hm, plusDays = 0) => { const [h, m] = hm.split(':').map(Number), d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + plusDays, h, m, 0, 0).getTime(); };
+const stopAtDayTime = (hm, plusDays = 0) => todAt(hm, new Date(), plusDays);
 // the next time `hm` comes (today, or tomorrow when it has passed)
 const stopAtNextOf = (hm, now = Date.now()) => { const t = stopAtDayTime(hm); return t > now + 1000 ? t : stopAtDayTime(hm, 1); };
 // when c stops the music next (ms)
@@ -3746,7 +3773,7 @@ function stopAtNext(now = Date.now()) {
 }
 const stopAtTime = () => { const n = stopAtNext(); return n ? n.at : 0; };
 const stopAtClean = (c) => ({
-  id: c.id || 'sa' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), time: c.time, kind: c.kind === 'start' ? 'start' : 'end',
+  id: c.id || 'sa' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), time: todOf(c.time), kind: c.kind === 'start' ? 'start' : 'end',
   fade: stopAtFade(c), daily: !!c.daily, ...(c.daily ? {} : { at: +c.at || stopAtNextOf(c.time) }),
 });
 function stopAtSave() {
@@ -3846,7 +3873,7 @@ function stopAtDlg() {
   $('#saFormH').textContent = ed ? `Change ${hmShow(ed.time)}` : stopAts.length ? 'Add another time' : 'Set a time';
   $('#saKind').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === it.kind));
   $('#saRepeat').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (it.daily ? 'daily' : 'once')));
-  const ok = SA_TIME.test(it.time || ''), at = ok ? stopAtNextOf(it.time) : 0, f = stopAtFade(it);
+  const ok = TOD.test(it.time || ''), at = ok ? stopAtNextOf(it.time) : 0, f = stopAtFade(it);
   $('#saIn').textContent = ok ? `in ${stopAtIn(at - Date.now())}${stopAtDayWord(at)}` : '';
   $('#saSave').disabled = !ok; $('#saSave').textContent = ed ? 'Save the change' : stopAts.length ? 'Add this time' : 'Set';
   $('#saNew').hidden = !ed;
@@ -3856,7 +3883,7 @@ function stopAtDlg() {
     + ` The queue does not go on after it — press Play to start again.${it.daily ? ' It does this every day until it is taken out.' : ' It does this once, then it leaves the list.'} Songs of the Scheduler still play at their times.`;
 }
 $('#stopAtBtn').onclick = stopAtOpen;
-$('#saTime').addEventListener('input', (e) => { if (saItem) { saItem.time = e.target.value; stopAtDlg(); } });
+$('#saTime').addEventListener('input', (e) => { if (saItem) { saItem.time = todOf(e.target.value); stopAtDlg(); } });
 $('#saFade').addEventListener('input', (e) => { if (saItem) { saItem.fade = e.target.value; stopAtDlg(); } });
 $('#saFade').addEventListener('change', (e) => { if (saItem) { saItem.fade = stopAtFade(saItem); e.target.value = saItem.fade; stopAtDlg(); } });
 $('#saKind').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b && saItem) { saItem.kind = b.dataset.v; stopAtDlg(); } });
@@ -3873,7 +3900,7 @@ $('#saCancel').onclick = () => { saItem = null; saEdit = ''; closeModals(); };
 $('#saOff').onclick = () => { saEdit = ''; stopAtClear(); stopAtForm(null); stopAtDlg(); };
 // (the dialog stays open: the next time can be added straight away)
 $('#saSave').onclick = () => {
-  const it = saItem; if (!it || !SA_TIME.test(it.time || '')) return;
+  const it = saItem; if (!it || !TOD.test(it.time || '')) return;
   stopAtPut({ ...it, id: saEdit || '', at: 0 });
   saEdit = ''; stopAtForm(null); stopAtDlg();
 };
@@ -6155,7 +6182,7 @@ const appReady = (async function init() {
       if (t) takeTiming(t, x);
       // a set time: kept while it is still to come (a time that passed while the player was closed is dropped)
       if (t && +x.at > Date.now() - 60000) { t.playAt = +x.at; if (+x.ea > t.playAt) t.endAt = +x.ea; if (x.ap) t.atPass = true; if (typeof x.gf === 'string') t.gapFill = x.gf; }
-      else if (t && x.at) setTimeout(() => toast(`“${t.name}” was set to ${+x.ea ? `end at ${tlClock(+x.ea)}, so to start` : 'play'} at ${tlClock(+x.at)} — that time passed while the player was closed`), 1500);
+      else if (t && x.at) setTimeout(() => toast(`“${t.name}” was set to ${+x.ea ? `end at ${atClock(+x.ea)}, so to start` : 'play'} at ${atClock(+x.at)} — that time passed while the player was closed`), 1500);
     }
     renderQueue(); probeDurations(); ytFetchMissing();
     const cur = cfg.current >= 0 && S.queue[cfg.current] ? cfg.current : -1;
@@ -6259,8 +6286,9 @@ function takeTiming(t, x) {
   if (w >= 1 && w <= 36000) t.waitAfter = w;
   else if (+x.stop) t.stopAfter = true;
   const pf = Math.round(+x.pf); if (isFolderEntry(t) && pf >= 5 && pf <= 36000) t.playFor = pf;
-  if (isFolderEntry(t) && /^\d\d:\d\d$/.test(x.pu || '')) { t.playUntil = x.pu; delete t.playFor; }
-  if (/^([01]\d|2[0-3]):[0-5]\d$/.test(x.wu || '')) { t.waitUntil = x.wu; delete t.waitAfter; delete t.stopAfter; }      // (a wait until a time of day)
+  const pu = todOf(x.pu), wu = todOf(x.wu);
+  if (isFolderEntry(t) && pu) { t.playUntil = pu; delete t.playFor; }
+  if (wu) { t.waitUntil = wu; delete t.waitAfter; delete t.stopAfter; }      // (a wait until a time of day)
   else if (+x.wn) { t.waitNext = true; delete t.waitAfter; delete t.stopAfter; }                                           // (… or until the next song's set time)
   if (x.wf && hasWait(t)) t.waitFill = typeof x.wf === 'string' ? x.wf : '*';      // (… and what plays in it)
   return t;
@@ -7039,7 +7067,7 @@ function schedStart(item, tracks, label, endAt, ended = null) {
     S.queue.splice(last + 1, 0, ...entries);
     run.tallies.push(tally);
     schedEndArm(run);
-    renderQueue(); toast(`Scheduled ${atTime}: “${title}” plays after the scheduled songs${endAt ? ` (until ${hhmm(endAt)})` : ''}`);
+    renderQueue(); toast(`Scheduled ${atTime}: “${title}” plays after the scheduled songs${endAt ? ` (until ${atClock(endAt)})` : ''}`);
     return;
   }
   if (fading && fadeThen && fadeThen.back) fadeThen.back();      // (a set time came just now: that song plays right after the scheduled ones)
@@ -7062,8 +7090,8 @@ function schedStart(item, tracks, label, endAt, ended = null) {
   if (waitE) { if (S.current >= run.at) S.current += entries.length; if (S.selected >= run.at) S.selected += entries.length; }
   renderQueue(); schedShowNow();
   const fadeMs = playing && startAt ? startAt - Date.now() : 0;      // (> 0: the music fades out until its time)
-  toast(fadeMs > 250 ? `Scheduled ${atTime}: “${title}” — the music fades out for ${Math.round(fadeMs / 1000)} s${endAt ? `, it plays until ${hhmm(endAt)}` : ''}`
-    : `Scheduled ${atTime}: “${title}”${endAt ? ` until ${hhmm(endAt)}` : ''}`);
+  toast(fadeMs > 250 ? `Scheduled ${atTime}: “${title}” — the music fades out for ${Math.round(fadeMs / 1000)} s${endAt ? `, it plays until ${atClock(endAt)}` : ''}`
+    : `Scheduled ${atTime}: “${title}”${endAt ? ` until ${atClock(endAt)}` : ''}`);
   // the end time: the scheduled songs stop (a live stream would play on), then what the schedule says
   schedEndArm(run);
   const go = () => {
@@ -7104,7 +7132,7 @@ function schedEndDue(run) {
   if (schedRun !== run) return;
   const songs = runSongs(run), out = songs.filter(t => t.sched.end && t.sched.end <= Date.now());
   if (!out.length) return schedEndArm(run);
-  const at = hhmm(out[0].sched.end), how = `stopped at its end time ${at}`;
+  const at = atClock(out[0].sched.end), how = `stopped at its end time ${at}`;
   toast(`Schedule “${out[0].sched.name}” ended at ${at}`);
   if (out.length === songs.length) return schedAdvance({ all: true, how, why: 'its end time came' });
   // another schedule's songs are still to come: only these leave
@@ -7300,7 +7328,7 @@ function schedSongMenu(e, t) {
     run && { label: `After it: ${afterTxt.resume}`, icon: run.after === 'resume' ? 'check' : 'dot', disabled: run.after === 'resume', action: () => setAfter('resume') },
     run && { label: `After it: ${afterTxt.next}`, icon: run.after === 'next' ? 'check' : 'dot', disabled: run.after === 'next', action: () => setAfter('next') },
     run && { label: `After it: ${afterTxt.stop}`, icon: run.after === 'stop' ? 'check' : 'dot', disabled: run.after === 'stop', action: () => setAfter('stop') },
-    run && t.sched.end && { label: `Play all its songs (not stopped at ${hhmm(t.sched.end)})`, icon: 'refresh', action: () => { for (const x of runSongs(run)) if (x.sched.id === id && x.sched.time === time) delete x.sched.end; schedEndArm(run); toast(`“${title}”: all its songs play`); } },
+    run && t.sched.end && { label: `Play all its songs (not stopped at ${atClock(t.sched.end)})`, icon: 'refresh', action: () => { for (const x of runSongs(run)) if (x.sched.id === id && x.sched.time === time) delete x.sched.end; schedEndArm(run); toast(`“${title}”: all its songs play`); } },
     run && songs.length > 2 && { label: 'Shuffle the songs still to come', icon: 'shuffle', action: () => schedShuffleRest(run) },
     run && { label: 'Keep its songs in the queue (as ordinary songs)', icon: 'list', action: () => schedKeepSongs(run, title) },
     '-',
@@ -7382,7 +7410,7 @@ async function schedAlongside(item, tracks, label, title, endAt = 0) {
   if (schedAlong !== a) return;        // stopped meanwhile
   schedAudio.volume = Math.pow(clamp(item.volume === undefined ? 80 : +item.volume, 0, 100) / 100, 2);
   schedAudio.loop = false; schedAudio.defaultPlaybackRate = schedAudio.playbackRate = 1;
-  toast(`Scheduled ${meta.finish ? `to end at ${label}` : label}: “${title}” on ${dev.label}${endAt ? ` until ${hhmm(endAt)}` : ''}`);
+  toast(`Scheduled ${meta.finish ? `to end at ${label}` : label}: “${title}” on ${dev.label}${endAt ? ` until ${atClock(endAt)}` : ''}`);
   alongEndArm(a);      // the end time: it stops there too
   alongNext();
 }
@@ -7397,7 +7425,7 @@ function alongEndDue(a) {
   const from = Math.max(0, a.i), rest = a.list.slice(from), over = (t) => !!t.asched.end && t.asched.end <= Date.now();
   const out = rest.filter(over), stay = rest.filter(t => !over(t));
   if (!out.length) return alongEndArm(a);
-  const at = hhmm(out[0].asched.end), how = `stopped at its end time ${at}`;
+  const at = atClock(out[0].asched.end), how = `stopped at its end time ${at}`;
   toast(`Schedule “${out[0].asched.name}” on ${a.card} ended at ${at}`);
   if (!stay.length) {
     alongEnded(a, how, 'its end time came');
@@ -7511,8 +7539,7 @@ function tlSchedLen(s) {
   }
   else { secs = (s.count || 1) * TL_EST; est = true; }
   if (s.until) {
-    const [h, m] = s.until.split(':').map(Number), d = new Date(s.at);
-    let end = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m).getTime();
+    let end = todAt(s.until, new Date(s.at));
     if (end <= s.at) end += 86400000;
     const span = (end - s.at) / 1000;
     if (live || span < secs) { secs = span; est = false; }
@@ -7773,7 +7800,7 @@ function tlRowTime(t) {
   if (!tlStart || !isShown('tlQueue')) return '';
   const at = tlStart.get(t);
   // (a set time shows itself; if a schedule playing then makes it start later, the tooltip says so)
-  if (t.playAt) return `<span class="qtime set" title="${t.endAt ? `Starts at ${tlClockS(t.playAt)}, to end at ${tlClock(t.endAt)}` : `Set to play at ${tlClock(t.playAt)}`}${at && at - t.playAt > 60000 ? ` — about ${tlClock(at)}, right after the schedule playing then` : ''}">${tlClock(t.playAt)}</span>`;
+  if (t.playAt) return `<span class="qtime set" title="${t.endAt ? `Starts at ${tlClockS(t.playAt)}, to end at ${atClock(t.endAt)}` : `Set to play at ${atClock(t.playAt)}`}${at && at - t.playAt > 60000 ? ` — about ${tlClock(at)}, right after the schedule playing then` : ''}">${tlClock(t.playAt)}</span>`;
   return at ? `<span class="qtime" title="Starts about ${tlClock(at)}">${tlClock(at)}</span>` : '<span class="qtime"></span>';
 }
 function tlRowCut(t) {
@@ -8251,8 +8278,8 @@ $('#schedList').addEventListener('click', async (e) => {
 // that much earlier. seLen: how long this schedule's songs play, asked again when they change
 let seKind = 'start', seLen = { sig: '' };
 const seRule = (it) => JSON.stringify([it.folder || '', it.perRun, it.order, it.limit, it.minutes]);
-// when songs of `secs` seconds start, to end at t ('HH:MM')
-function finishStart(t, secs) { const [h, m] = t.split(':').map(Number), d = new Date(); d.setHours(h, m, 0, 0); return clockFmt(d.getTime() - secs * 1000, true); }
+// when songs of `secs` seconds start, to end at t
+const finishStart = (t, secs) => clockFmt(todAt(t) - secs * 1000, true);
 function seLengthAsk() {
   const it = seItem; if (!it || !it.finish.length) return;
   const fold = it.source === 'folder';
@@ -8294,7 +8321,7 @@ function editSchedule(it) {
   seItem.finish = Array.isArray(seItem.finish) ? seItem.finish : [];
   seItem.savedRule = it ? seRule(seItem) : '';
   seKind = 'start'; seLen = { sig: '' };
-  $('#seUntil').value = '';
+  $('#seUntil').value = ''; todWhole($('#seTime'));
   seItem.ui = seItem.repeat === 'date' && SCHED && seItem.date === SCHED.today ? 'today' : seItem.repeat;
   if (!seItem.date && SCHED) seItem.date = SCHED.today;
   $('#schedTitle').textContent = it ? 'Edit schedule' : 'New schedule';
@@ -8544,8 +8571,9 @@ $('#seNewRound').onclick = async () => {
 };
 $('#seTimeKind').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b || !seItem) return; seKind = b.dataset.k; renderEditor(); $('#seTime').focus(); });
 $('#seTimeAdd').onclick = () => {
-  const byEnd = seKind === 'end', t = $('#seTime').value, u = byEnd ? '' : $('#seUntil').value;
-  if (!/^\d{2}:\d{2}$/.test(t)) { toast('Choose a time'); return; }
+  const byEnd = seKind === 'end', t = todOf($('#seTime').value), u = byEnd ? '' : todOf($('#seUntil').value);
+  if (!t) { toast('Choose a time'); return; }
+  if (!byEnd && !u && $('#seUntil').validity.badInput) { toast('Finish the “until” time, or empty it'); return; }
   if (u && u === t) { toast('The end time is the same as the start'); return; }
   if (byEnd && seItem.source !== 'folder' && seItem.songs.some(s => liveLinkOf(s.path))) { toast('A YouTube live has no length, so it can’t use “Ends at” — use “Starts at” with “until”'); return; }
   if (!seItem.times.includes(t)) seItem.times.push(t);
@@ -8553,7 +8581,7 @@ $('#seTimeAdd').onclick = () => {
   if (byEnd) seItem.finish.push(t);
   seItem.ends = { ...(seItem.ends || {}) };
   if (u) seItem.ends[t] = u; else delete seItem.ends[t];
-  $('#seUntil').value = '';
+  $('#seUntil').value = ''; todWhole($('#seTime'));
   renderEditor();
 };
 $('#seTimes').addEventListener('click', (e) => {
@@ -8652,11 +8680,11 @@ function initOptions(cfg) {
   schedWarn = !!cfg.schedOverlapWarn;
   trimOn = !!cfg.trimSilence;
   const k = cfg.keepAwake || {};
-  awake = { mode: ['always', 'hours'].includes(k.mode) ? k.mode : 'off', from: /^\d\d:\d\d$/.test(k.from || '') ? k.from : '05:00', to: /^\d\d:\d\d$/.test(k.to || '') ? k.to : '22:00', screen: !!k.screen };
+  awake = { mode: ['always', 'hours'].includes(k.mode) ? k.mode : 'off', from: todOf(k.from) || '05:00', to: todOf(k.to) || '22:00', screen: !!k.screen };
   { const f = cfg.fillFolder || {}; fill = { on: !!f.on, folder: String(f.folder || ''), order: f.order === 'name' ? 'name' : 'random', gaps: typeof f.gaps === 'boolean' ? f.gaps : null, soft: Math.max(1, Math.min(30, Math.round(+f.soft) || 5)) }; fillShow(); }
   recBounds = cfg.recBounds || null;
   stickWins = cfg.stickWins && typeof cfg.stickWins === 'object' ? { ...cfg.stickWins } : {};
-  stopAts = (Array.isArray(cfg.stopAt) ? cfg.stopAt : []).filter(c => c && typeof c === 'object' && SA_TIME.test(c.time || '')).map(stopAtClean);
+  stopAts = (Array.isArray(cfg.stopAt) ? cfg.stopAt : []).filter(c => c && typeof c === 'object' && TOD.test(c.time || '')).map(stopAtClean);
   stopAtTick(); stopAtShow();
   recScheds = (Array.isArray(cfg.recSchedules) ? cfg.recSchedules : []).map(recSchedClean).filter(Boolean);
   recSchedRuns = cfg.recSchedRuns && typeof cfg.recSchedRuns === 'object' ? cfg.recSchedRuns : {};
@@ -8871,7 +8899,7 @@ $('#schedWarnSet').addEventListener('change', (e) => { schedWarn = e.target.chec
 // how long a time of a schedule lasts: { m: minutes, sure } — until its end time, else the length of its songs (4 minutes
 // for one not measured yet)
 function schedTimeLen(it, t) {
-  const mins = (x) => +x.slice(0, 2) * 60 + +x.slice(3, 5);
+  const mins = (x) => todSecs(x) / 60;
   const e = it.ends && it.ends[t];
   if (e) { let d = mins(e) - mins(t); if (d <= 0) d += 1440; return { m: d, sure: true }; }
   if ((it.finish || []).includes(t) && it.runSecs > 0) return { m: it.runSecs / 60, sure: true };
@@ -8881,7 +8909,7 @@ function schedTimeLen(it, t) {
   return { m: Math.max(1, secs / 60), sure };
 }
 function schedOverlaps(item, others = (SCHED && SCHED.items) || []) {
-  const mins = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+  const mins = (t) => todSecs(t) / 60;
   const hm = (m) => { m = ((Math.round(m) % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
   const lenOf = schedTimeLen;
   const days = (it) => it.repeat === 'daily' ? [0, 1, 2, 3, 4, 5, 6] : it.repeat === 'days' ? (it.days || []) : it.repeat === 'date' && /^\d{4}-\d\d-\d\d$/.test(it.date || '') ? [new Date(it.date + 'T12:00:00').getDay()] : [];
@@ -8889,7 +8917,7 @@ function schedOverlaps(item, others = (SCHED && SCHED.items) || []) {
   const span = (it, t) => {
     const l = lenOf(it, t);
     if ((it.finish || []).includes(t)) return { a: mins(t) - l.m, b: mins(t), txt: `${l.sure ? '' : 'about '}${hm(mins(t) - l.m)}–${t}` };      // (“ends at”)
-    return { a: mins(t), b: mins(t) + l.m, txt: `${t}–${l.sure ? '' : 'about '}${hm(mins(t) + l.m)}` };
+    return { a: mins(t), b: mins(t) + l.m, txt: `${t}–${(it.ends && it.ends[t]) || `${l.sure ? '' : 'about '}${hm(mins(t) + l.m)}`}` };
   };
   const out = [], title = (it) => it.name || (it.rotation && it.rotation.folderName) || (it.songs && it.songs[0] && it.songs[0].name) || 'a schedule';
   for (const o of others) {
@@ -8919,7 +8947,7 @@ async function showAwake() {
   $('#awakeNote').hidden = false;
 }
 function saveAwake() {
-  awake = { mode: $('#awakeMode').value, from: $('#awakeFrom').value || '05:00', to: $('#awakeTo').value || '22:00', screen: $('#awakeScreen').checked };
+  awake = { mode: $('#awakeMode').value, from: todOf($('#awakeFrom').value) || '05:00', to: todOf($('#awakeTo').value) || '22:00', screen: $('#awakeScreen').checked };
   api.setConfig({ keepAwake: awake });
   setTimeout(showAwake, 300);
 }
@@ -9326,7 +9354,7 @@ async function openRecorder() {
         <div class="t">Stop the recording by itself</div>
         <span class="seg" id="recTmKind"><button type="button" data-v="len">After a length of time</button><button type="button" data-v="at">At a time of day</button></span>
         <div class="rec-tm-line" id="recTmLenLine"><input type="number" id="recTmH" min="0" max="23" step="1" value="1" aria-label="Hours"><span>h</span><input type="number" id="recTmM" min="0" max="59" step="1" value="0" aria-label="Minutes"><span>min from now</span></div>
-        <div class="rec-tm-line" id="recTmAtLine" hidden><input type="time" id="recTmAt" step="60" aria-label="Time of day"></div>
+        <div class="rec-tm-line" id="recTmAtLine" hidden><span class="t-box"><span class="t-hms" aria-hidden="true"><i>HH</i><i>MM</i><i>SS</i></span><input type="time" id="recTmAt" step="1" title="Hours : minutes : seconds" aria-label="Time of day"></span></div>
         <div class="sub" id="recTmNote"></div>
         <div class="rec-ask-btns"><button id="recTmOff" class="off" hidden>${svg('undo')}<span>Turn it off</span></button><button id="recTmNo">Cancel</button><button id="recTmYes" class="rec-go">${svg('timer')}<span>Set</span></button></div>
       </div></div>
@@ -9436,18 +9464,17 @@ function recTmWhen() {
     const h = Math.max(0, Math.min(23, Math.floor(+recEl('recTmH').value || 0))), m = Math.max(0, Math.min(59, Math.floor(+recEl('recTmM').value || 0)));
     return h || m ? Date.now() + (h * 60 + m) * 60000 : 0;
   }
-  const v = recEl('recTmAt').value;
-  if (!HM.test(v)) return 0;
-  const d = new Date(); d.setHours(+v.slice(0, 2), +v.slice(3, 5), 0, 0);
-  if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);      // (that time has passed today: tomorrow)
-  return d.getTime();
+  const v = todOf(recEl('recTmAt').value);
+  if (!v) return 0;
+  const at = todAt(v);
+  return at > Date.now() ? at : todAt(v, new Date(), 1);      // (that time has passed today: tomorrow)
 }
 function recTmShow() {
   if (!recEl('recTm')) return;
   for (const b of recEl('recTmKind').querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === recTmKind);
   recEl('recTmLenLine').hidden = recTmKind !== 'len'; recEl('recTmAtLine').hidden = recTmKind !== 'at';
   const at = recTmWhen(), cur = recStopTime();
-  recEl('recTmNote').textContent = (at ? `It stops and saves at ${hmOf(at)}${recStopDay(at)} — in ${recStopLeft(at)}.` : recTmKind === 'len' ? 'Type how long it goes on recording from now.' : 'Type the time of day it stops at.')
+  recEl('recTmNote').textContent = (at ? `It stops and saves at ${recTmKind === 'len' ? hmOf(at).slice(0, 5) : hmOf(at)}${recStopDay(at)} — in ${recStopLeft(at)}.` : recTmKind === 'len' ? 'Type how long it goes on recording from now.' : 'Type the time of day it stops at.')
     + (cur ? ` Set now: ${hmOf(cur)}${recStopDay(cur)}${rec.sched && rec.sched.endAt ? ' (its schedule)' : ''}.` : '');
   recEl('recTmYes').disabled = !at;
   recEl('recTmOff').hidden = !cur;
@@ -9458,6 +9485,7 @@ function recTmOpen() {
   const cur = recStopTime();
   if (cur) { recTmKind = 'at'; recEl('recTmAt').value = hmOf(cur); }
   else if (!recEl('recTmAt').value) { const d = new Date(Date.now() + 3600000); d.setMinutes(0, 0, 0); recEl('recTmAt').value = hmOf(d.getTime()); }
+  else todWhole(recEl('recTmAt'));
   recTmShow();
   recEl('recTm').hidden = false;
   const f = recEl(recTmKind === 'len' ? 'recTmH' : 'recTmAt'); f.focus(); if (f.select) f.select();
@@ -9547,18 +9575,19 @@ $('#recBtn').onclick = openRecorder;
 
 // ---------- Recording schedules: the Recorder starts by itself at set times, and stops after a number of minutes or
 // at a time of the clock (they are listed in the Scheduler's window, under the schedules that play) ----------
-// one: { id, name, file: 'auto' | 'name', fileName, times: [{ t: 'HH:MM', stop: 'minutes' | 'time' | 'manual', minutes, until: 'HH:MM' }],
+// one: { id, name, file: 'auto' | 'name', fileName, times: [{ t: 'HH:MM' or 'HH:MM:SS', stop: 'minutes' | 'time' | 'manual', minutes, until: as t }],
 //        repeat: 'daily' | 'date' | 'days', date: 'YYYY-MM-DD', days: [0 = Sunday … 6], enabled }
 var recScheds = [], recSchedRuns = {}, rsItem = null, recSchedBusy = false, recSchedMaster = { on: true, at: 0 };
-const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
-const hmOf = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const HM = TOD;
+const hmOf = (ms) => todOf(atHms(new Date(ms)));      // ('HH:MM', with its seconds when it has some)
 const ymdOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function recSchedClean(x) {
   if (!x || typeof x !== 'object') return null;
   const seen = new Set(), times = [];
-  for (const e of Array.isArray(x.times) ? x.times : []) {
-    if (!e || !HM.test(e.t) || seen.has(e.t)) continue;
-    const stop = e.stop === 'time' && HM.test(e.until) && e.until !== e.t ? 'time' : e.stop === 'manual' ? 'manual' : e.stop === 'minutes' || e.stop === undefined ? 'minutes' : 'manual';
+  for (const e0 of Array.isArray(x.times) ? x.times : []) {
+    const e = e0 && { ...e0, t: todOf(e0.t), until: todOf(e0.until) };
+    if (!e || !e.t || seen.has(e.t)) continue;
+    const stop = e.stop === 'time' && e.until && e.until !== e.t ? 'time' : e.stop === 'manual' ? 'manual' : e.stop === 'minutes' || e.stop === undefined ? 'minutes' : 'manual';
     seen.add(e.t);
     times.push({ t: e.t, stop, minutes: Math.max(1, Math.min(1440, Math.round(+e.minutes) || 60)), until: stop === 'time' ? e.until : '' });
   }
@@ -9576,10 +9605,10 @@ const recSchedFile = (it, at = new Date()) => it.file === 'name' && it.fileName 
 const recSchedDay = (it, d) => it.repeat === 'daily' ? true : it.repeat === 'date' ? ymdOf(d) === it.date : it.days.includes(d.getDay());
 // a time of a schedule on a day: when it starts, when it ends by itself (0: it doesn't), and its name for "done"
 function recSchedOcc(it, e, day) {
-  const [h, m] = e.t.split(':').map(Number), start = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m, 0, 0).getTime();
+  const start = todAt(e.t, day);
   let end = 0;
   if (e.stop === 'minutes') end = start + e.minutes * 60000;
-  else if (e.stop === 'time') { const [uh, um] = e.until.split(':').map(Number); end = new Date(day.getFullYear(), day.getMonth(), day.getDate() + (e.until <= e.t ? 1 : 0), uh, um, 0, 0).getTime(); }
+  else if (e.stop === 'time') end = todAt(e.until, day, e.until <= e.t ? 1 : 0);
   return { it, e, start, end, key: `${it.id}|${ymdOf(day)}|${e.t}` };
 }
 // what should be recording at this moment: a time that has begun and not ended (one that stops by itself may start
@@ -9663,7 +9692,7 @@ async function recSchedTick() {
     recUi();
   } catch {} finally { recSchedBusy = false; }
 }
-setInterval(recSchedTick, 1000);
+setInterval(recSchedTick, 250);
 
 // ---- the list, in the Scheduler's window ----
 function renderRecScheds() {
@@ -9707,6 +9736,7 @@ function editRecSched(it) {
   $('#schedTitle').textContent = it ? 'Edit recording schedule' : 'New recording schedule';
   $('#rsName').value = rsItem.name; $('#rsEnabled').checked = rsItem.enabled; $('#rsDate').value = rsItem.date || '';
   $('#rsFileName').value = rsItem.fileName || '';
+  todWhole($('#rsTime'), $('#rsUntil'));
   $('#rsProblem').hidden = true;
   renderRecSchedEditor();
   $('#rsName').focus();
@@ -9717,8 +9747,7 @@ function renderRecSchedEditor() {
     : '<span class="sub">No time yet — choose the start and the stop below and press “Add this time”.</span>';
   $('#rsFile').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.f === it.file));
   $('#rsFileNameRow').hidden = it.file !== 'name';
-  const at = new Date(), t0 = it.times[0] ? it.times[0].t : $('#rsTime').value;          // (the example: the first time's own start)
-  if (HM.test(t0)) { const [h, m] = t0.split(':').map(Number); at.setHours(h, m, 0, 0); }
+  const t0 = it.times[0] ? it.times[0].t : todOf($('#rsTime').value), at = new Date(t0 ? todAt(t0) : Date.now());          // (the example: the first time's own start)
   const own = recSchedFileClean($('#rsFileName').value);
   $('#rsFileNote').textContent = it.file === 'name' && !own ? 'Type the start of the name: the date and the time follow it.'
     : `For example: “${recFileName(at, it.file === 'name' ? own : recCfg.prefix)}.${recCfg.format}”${it.file === 'auto' ? ' — the usual name of a recording; its start can be changed in Settings › Recording.' : ''}`;
@@ -9742,10 +9771,10 @@ $('#rsFileName').addEventListener('input', () => { rsProblem(''); renderRecSched
 $('#rsTime').addEventListener('change', () => renderRecSchedEditor());
 // the time in the boxes, as an entry — or the reason it can't be one
 function rsTimeEntry() {
-  const t = $('#rsTime').value, stop = rsItem.stop;
-  if (!HM.test(t)) return { error: 'Choose the time the recording starts.' };
+  const t = todOf($('#rsTime').value), stop = rsItem.stop;
+  if (!t) return { error: 'Choose the time the recording starts.' };
   if (stop === 'minutes') { const n = Math.round(+$('#rsMinutes').value); if (!(n >= 1 && n <= 1440)) return { error: 'Minutes: a number from 1 to 1440 (24 hours).' }; return { t, stop, minutes: n, until: '' }; }
-  if (stop === 'time') { const u = $('#rsUntil').value; if (!HM.test(u)) return { error: 'Choose the time the recording stops.' }; if (u === t) return { error: 'The stop time is the same as the start.' }; return { t, stop, minutes: 60, until: u }; }
+  if (stop === 'time') { const u = todOf($('#rsUntil').value); if (!u) return { error: 'Choose the time the recording stops.' }; if (u === t) return { error: 'The stop time is the same as the start.' }; return { t, stop, minutes: 60, until: u }; }
   return { t, stop: 'manual', minutes: 60, until: '' };
 }
 $('#rsTimeAdd').onclick = () => {
@@ -9754,6 +9783,7 @@ $('#rsTimeAdd').onclick = () => {
   if (e.error) return rsProblem(e.error);
   rsProblem('');
   rsItem.times = [...rsItem.times.filter(x => x.t !== e.t), e].sort((a, b) => a.t.localeCompare(b.t));
+  todWhole($('#rsTime'), $('#rsUntil'));
   renderRecSchedEditor();
 };
 $('#rsTimes').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (!b || !rsItem) return; rsItem.times = rsItem.times.filter(x => x.t !== b.dataset.t); renderRecSchedEditor(); });

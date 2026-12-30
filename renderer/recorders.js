@@ -13,8 +13,9 @@ function rackClean(x, n) {
   x = x && typeof x === 'object' ? x : {};
   const seen = new Set(), times = [];
   for (const e of Array.isArray(x.times) ? x.times : []) {
-    if (!e || !HM.test(e.t) || seen.has(e.t)) continue;
-    seen.add(e.t); times.push({ t: e.t, until: HM.test(e.until) && e.until !== e.t ? e.until : '' });
+    const t = todOf(e && e.t), until = todOf(e && e.until);
+    if (!t || seen.has(t)) continue;
+    seen.add(t); times.push({ t, until: until !== t ? until : '' });
   }
   const one = (v, list, def) => (v !== undefined && list.includes(+v) ? +v : def);
   return { use: n === 0 || !!x.use,              // (Recorder 1 is always there; 2 and 3 are turned on in Settings › Recording)
@@ -166,7 +167,7 @@ async function rackTick(u, second) {
     }
     if (!second) return;
     // a few seconds before its time the source is opened, so the recording begins on time; otherwise it is let go
-    const nx = recSchedNext(item, now), at = nx && nx.today ? new Date(`${nx.date}T${nx.time}:00`).getTime() : 0;
+    const nx = recSchedNext(item, now), at = nx && nx.today ? todAt(nx.time) : 0;
     if (at && at - now < 10000) { if (!u.inp) await rackListen(u).catch(() => {}); }
     else if (u.inp) await rackLetGo(u);
   } catch (err) { console.error('recorder', u.n + 1, err); } finally { u.busy = false; }
@@ -299,7 +300,7 @@ function rackEdit(n) {
 function rackEditShow() {
   if (!rk) return;
   const c = rk.c, u = rack[rk.n];
-  $('#rkTimes').innerHTML = c.times.map((e, i) => `<div class="rk-time" data-i="${i}"><label>from <input type="time" step="60" data-k="t" value="${esc(e.t)}"></label><label>to <input type="time" step="60" data-k="until" value="${esc(e.until)}" title="Empty: it records until you press Stop"></label><span class="sub">${esc(rackSpanWords(e))}</span><button class="icon-btn small" data-act="del" title="Take this time out">${icon('x')}</button></div>`).join('');
+  $('#rkTimes').innerHTML = c.times.map((e, i) => `<div class="rk-time" data-i="${i}"><label>from <span class="t-box"><span class="t-hms" aria-hidden="true"><i>HH</i><i>MM</i><i>SS</i></span><input type="time" step="1" data-k="t" value="${esc(e.t)}" title="Hours : minutes : seconds"></span></label><label>to <span class="t-box"><span class="t-hms" aria-hidden="true"><i>HH</i><i>MM</i><i>SS</i></span><input type="time" step="1" data-k="until" value="${esc(e.until)}" title="Hours : minutes. Empty: it records until you press Stop"></span></label><span class="sub">${esc(rackSpanWords(e))}</span><button class="icon-btn small" data-act="del" title="Take this time out">${icon('x')}</button></div>`).join('');
   rackEditNotes();
   $('#rkRepeat').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.r === c.repeat));
   $('#rkDays').hidden = c.repeat !== 'days'; $('#rkDays').querySelectorAll('button').forEach(b => b.classList.toggle('on', c.days.includes(+b.dataset.d)));
@@ -311,8 +312,9 @@ function rackEditShow() {
 const rackSpanWords = (e) => {
   if (!HM.test(e.t)) return '';
   if (!HM.test(e.until) || e.until === e.t) return 'until you press Stop';
-  const m = (s) => +s.slice(0, 2) * 60 + +s.slice(3, 5); let d = m(e.until) - m(e.t); const next = d <= 0; if (next) d += 1440;
-  return `${d >= 60 ? Math.floor(d / 60) + ' h ' : ''}${d % 60 ? d % 60 + ' min' : ''}`.trim() + (next ? ', until the next day' : '');
+  let d = todSecs(e.until) - todSecs(e.t); const next = d <= 0; if (next) d += 86400;
+  const h = Math.floor(d / 3600), m = Math.floor(d % 3600 / 60), s = d % 60;
+  return [h && h + ' h', m && m + ' min', s && s + ' s'].filter(Boolean).join(' ') + (next ? ', until the next day' : '');
 };
 function rackEditNotes() {
   const c = rk.c, u = rack[rk.n];
@@ -349,7 +351,7 @@ $('#rkChoose').onclick = async () => { const f = await api.rack.choose(rk.c.fold
 $('#rkOn').addEventListener('change', (e) => { rk.c.enabled = e.target.checked; if (rk.c.enabled && !rk.c.times.length) rackAddTime(); rackEditShow(); });
 $('#rkTimes').addEventListener('input', (e) => {
   const row = e.target.closest('.rk-time'), k = e.target.dataset.k; if (!row || !k) return;
-  const t = rk.c.times[+row.dataset.i]; t[k] = e.target.value; row.querySelector('.sub').textContent = rackSpanWords(t); $('#rkProblem').hidden = true;
+  const t = rk.c.times[+row.dataset.i]; t[k] = todOf(e.target.value); row.querySelector('.sub').textContent = rackSpanWords(t); $('#rkProblem').hidden = true;
 });
 $('#rkTimes').addEventListener('click', (e) => { if (!e.target.closest('[data-act="del"]')) return; rk.c.times.splice(+e.target.closest('.rk-time').dataset.i, 1); rackEditShow(); });
 // a new row: an hour that begins where the last one ends (the first: the next full hour)

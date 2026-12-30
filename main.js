@@ -1248,7 +1248,7 @@ setInterval(() => {
 ipcMain.handle('rec:open', async () => { const d = recDir(); await fsp.mkdir(d, { recursive: true }).catch(() => {}); return shell.openPath(d); });
 
 // ---------- keep the computer awake (Settings › Running unattended — off until it is turned on) ----------
-// config.keepAwake: { mode: 'off' | 'always' | 'hours', from: 'HH:MM', to: 'HH:MM', screen: bool }. Windows / macOS
+// config.keepAwake: { mode: 'off' | 'always' | 'hours', from: 'HH:MM' or 'HH:MM:SS', to: the same, screen: bool }. Windows / macOS
 // are asked not to go to sleep while the player is open (the screen may still turn off, unless “screen” is on).
 // A computer that is already asleep can't be woken by the player: the hours must begin while it is still awake.
 let awakeId = null, awakeKind = '';
@@ -1257,8 +1257,8 @@ function awakeWanted(now = new Date()) {
   if (!k || !k.mode || k.mode === 'off') return '';
   let on = k.mode === 'always';
   if (k.mode === 'hours') {
-    const mins = (s) => { const m = /^(\d\d):(\d\d)$/.exec(String(s || '')); return m ? +m[1] * 60 + +m[2] : null; };
-    const f = mins(k.from), t = mins(k.to), n = now.getHours() * 60 + now.getMinutes();
+    const secs = (s) => { const m = /^(\d\d):(\d\d)(?::(\d\d))?$/.exec(String(s || '')); return m ? +m[1] * 3600 + +m[2] * 60 + +(m[3] || 0) : null; };
+    const f = secs(k.from), t = secs(k.to), n = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
     on = f !== null && t !== null && (f === t || (f < t ? n >= f && n < t : n >= f || n < t));       // (from 22:00 to 06:00: over midnight)
   }
   return on ? (k.screen ? 'prevent-display-sleep' : 'prevent-app-suspension') : '';
@@ -1270,7 +1270,7 @@ function awakeCheck() {
   if (want) { try { awakeId = powerSaveBlocker.start(want); } catch { awakeId = null; } }
   awakeKind = awakeId !== null ? want : '';
 }
-app.whenReady().then(() => { awakeCheck(); setInterval(awakeCheck, 30000); });
+app.whenReady().then(() => { awakeCheck(); setInterval(awakeCheck, 1000); });
 ipcMain.handle('awake:state', () => { awakeCheck(); return { on: awakeId !== null && powerSaveBlocker.isStarted(awakeId), screen: awakeKind === 'prevent-display-sleep' }; });
 
 // ---------- silence at the start and end of a song (Settings › Playback — off until it is turned on; silence.js) ----------
@@ -1374,13 +1374,21 @@ async function userPlFolder() {
 const plFolderNow = () => (config.playlistFolder && plFolderSeen.f === config.playlistFolder && plFolderSeen.ok ? config.playlistFolder : null);   // (the last answer)
 const isM3U = (f) => /\.m3u8?$/i.test(f);
 
+// a time of day in a playlist file: pu=0700 — and its seconds, when it has some, beside it (pus=30: 07:00:30), so an
+// older version of the player still reads the 07:00
+const dayTimeOut = (k, t) => { const m = /^(\d\d):(\d\d)(?::(\d\d))?$/.exec(t || ''); return m ? `,${k}=${m[1]}${m[2]}${+m[3] ? `,${k}s=${m[3]}` : ''}` : ''; };
+const dayTimeIn = (v, s) => {      // → 'HH:MM', or 'HH:MM:SS' when it has seconds; '' when it is none
+  if (typeof v === 'number') v = v >= 0 ? String(v).padStart(4, '0').replace(/^(\d\d)(\d\d)$/, '$1:$2') + (s >= 1 && s <= 59 ? ':' + String(s).padStart(2, '0') : '') : '';
+  return /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(v || '') ? v.replace(/^(\d\d:\d\d):00$/, '$1') : '';
+};
 // items are paths, or {path, name} (YouTube links keep their titles)
+
 function m3uEntries(items) {
   return items.map(it => {
     const p = typeof it === 'string' ? it : it.path;
     const title = (typeof it === 'object' && it.name) || (fq.isFolderLine(p) ? path.basename((fq.parse(p) || {}).folder || '') || 'Folder'
       : isYtLink(p) ? 'YouTube' : path.basename(p, path.extname(p)));
-    const tm = typeof it === 'object' && it && (it.cut || it.wait || it.stop || it.pf || it.pu || it.wu || it.wn) ? `#BKTIMING:cut=${Math.round(+it.cut || 0)},wait=${Math.round(+it.wait || 0)},stop=${it.stop ? 1 : 0},pf=${Math.round(+it.pf || 0)}${/^\d\d:\d\d$/.test(it.pu || '') ? `,pu=${it.pu.replace(':', '')}` : ''}${/^\d\d:\d\d$/.test(it.wu || '') ? `,wu=${it.wu.replace(':', '')}` : ''}${it.wn ? ',wn=1' : ''}${it.wf && typeof it.wf !== 'string' ? ',wf=1' : ''}\n${typeof it.wf === 'string' ? `#BKWAITFILL:${it.wf.replace(/[\r\n]+/g, ' ')}\n` : ''}` : '';
+    const tm = typeof it === 'object' && it && (it.cut || it.wait || it.stop || it.pf || it.pu || it.wu || it.wn) ? `#BKTIMING:cut=${Math.round(+it.cut || 0)},wait=${Math.round(+it.wait || 0)},stop=${it.stop ? 1 : 0},pf=${Math.round(+it.pf || 0)}${dayTimeOut('pu', it.pu)}${dayTimeOut('wu', it.wu)}${it.wn ? ',wn=1' : ''}${it.wf && typeof it.wf !== 'string' ? ',wf=1' : ''}\n${typeof it.wf === 'string' ? `#BKWAITFILL:${it.wf.replace(/[\r\n]+/g, ' ')}\n` : ''}` : '';
     return `#EXTINF:-1,${String(title).replace(/[\r\n]+/g, ' ')}\n${tm}${p}`;
   }).join('\n');
 }
@@ -1396,12 +1404,12 @@ function withTiming(t, tm) {
   if (w >= 1 && w <= 36000) t.waitAfter = w;
   else if (+tm.stop) t.stopAfter = true;
   const pf = Math.round(+tm.pf); if (t.kind === 'folder' && pf >= 5 && pf <= 36000) t.playFor = pf;
-  // until a time of day: 'HH:MM' (in a playlist file: pu=HHMM)
-  let pu = tm.pu; if (typeof pu === 'number' && pu > 0) pu = String(pu).padStart(4, '0').replace(/^(\d\d)(\d\d)$/, '$1:$2');
-  if (t.kind === 'folder' && /^\d\d:\d\d$/.test(pu || '')) { t.playUntil = pu; delete t.playFor; }
-  // a wait until a time of day, in place of a wait for a length of time (in a playlist file: wu=HHMM — 00:00 is wu=0000)
-  let wu = tm.wu; if (typeof wu === 'number' && wu >= 0) wu = String(wu).padStart(4, '0').replace(/^(\d\d)(\d\d)$/, '$1:$2');
-  if (/^([01]\d|2[0-3]):[0-5]\d$/.test(wu || '')) { t.waitUntil = wu; delete t.waitAfter; delete t.stopAfter; }
+  // until a time of day: 'HH:MM' or 'HH:MM:SS' (in a playlist file: pu=HHMM, pus=SS — 00:00 is pu=0000)
+  const pu = dayTimeIn(tm.pu, tm.pus);
+  if (t.kind === 'folder' && pu) { t.playUntil = pu; delete t.playFor; }
+  // a wait until a time of day, in place of a wait for a length of time (in a playlist file: wu=HHMM, wus=SS)
+  const wu = dayTimeIn(tm.wu, tm.wus);
+  if (wu) { t.waitUntil = wu; delete t.waitAfter; delete t.stopAfter; }
   else if (+tm.wn) { t.waitNext = true; delete t.waitAfter; delete t.stopAfter; }        // (a wait until the next song's set time)
   if (tm.wf && (t.waitAfter || t.waitUntil || t.waitNext)) t.waitFill = typeof tm.wf === 'string' && !/^\d$/.test(tm.wf) ? tm.wf : '*';      // (music plays in it: a folder, or the default folder)
   return t;

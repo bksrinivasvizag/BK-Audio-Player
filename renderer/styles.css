@@ -1130,6 +1130,22 @@ body.cue-off [data-act="cue"], body.cue-off #cueRow, body.cue-off .cue-only,   /
 .qat .qat-x svg { width: 10px !important; height: 10px !important; }
 .theme-serene .qat { color: #8a6500; }
 .at-time { font: 600 calc(20px * var(--fs)) inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--input); color: var(--text); }
+/* a time box: HH, MM (and SS) above it, each over its own number — the numbers stand in columns of that width */
+.t-box { position: relative; display: inline-flex; --tw: calc(24px * var(--fs)); --tc: calc(8px * var(--fs)); --tp: 9px; }
+.t-box:has(.at-time) { --tp: 11px; }
+/* (the theme's colours, also for its clock button; all its numbers fit in it) */
+.t-box input { padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--input); color: var(--text); font-variant-numeric: tabular-nums; color-scheme: dark; }
+.theme-serene .t-box input { color-scheme: light; border-radius: 10px; }
+.theme-serene-dark .t-box input { border-radius: 10px; }
+.t-box input.at-time { padding: 6px 10px; }
+.t-box input::-webkit-datetime-edit { min-width: max-content; }
+.t-hms { position: absolute; left: var(--tp); bottom: calc(100% + 3px); display: flex; pointer-events: none; line-height: 1; }
+.t-hms i { width: var(--tw); text-align: center; font-style: normal; font-size: calc(10.5px * var(--fs)); font-weight: 700; color: var(--muted); }
+.t-hms i + i { margin-left: var(--tc); }
+.t-box input::-webkit-datetime-edit-hour-field, .t-box input::-webkit-datetime-edit-minute-field, .t-box input::-webkit-datetime-edit-second-field { display: inline-block; width: var(--tw); padding: 1px 0; text-align: center; }
+.t-box input::-webkit-datetime-edit-text { display: inline-block; width: var(--tc); padding: 1px 0; text-align: center; }
+/* (room for them above the row, also when it is broken into two) */
+.tm-line:has(.t-box), .awake-hours, .rec-tm-line:has(.t-box), .rk-time, .se-time-row { padding-top: calc(15px * var(--fs)); row-gap: calc(18px * var(--fs)) !important; }
 .tl-track .b-timed { background: #60a5fa; }
 .tl-row.k-timed { background: rgba(96, 165, 250, .10); box-shadow: inset 3px 0 0 #60a5fa; }
 .tl-row.k-timed .tl-time, .tl-row.k-timed .tl-ic svg { color: #60a5fa; }
@@ -1577,6 +1593,11 @@ body:not(.win-barred) .rec-window .rec-box > .icon-btn.info-corner { right: 30px
 .rk-time label { display: inline-flex; align-items: center; gap: 6px; }
 .rk-time input, #rkDate { padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--input); color: var(--text); }
 .rk-time .sub { flex: 1; min-width: 0; }
+@media (max-width: 580px) {      /* (a narrow window: how long it is, on a line of its own) */
+  .rk-time { flex-wrap: wrap; }
+  .rk-time .sub { order: 3; flex: 1 0 100%; margin-top: calc(-13px * var(--fs)); }
+  .rk-time .icon-btn { margin-left: auto; }
+}
 .rk-days { margin-top: 10px; }
 #rkDays[hidden] { display: none; }
 .rk-warn { margin-top: 14px; }
